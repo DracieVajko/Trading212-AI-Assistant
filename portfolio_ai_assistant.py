@@ -519,17 +519,22 @@ def main() -> int:
                 _dt_cfg.validate()
                 _state_root = ROOT / _dt_cfg.state_dir
                 ensure_state_root(_state_root)
+                _ran_premarket = False
                 if not (_state_root / "trader" / "watchlist.json").is_file():
                     run_premarket(
                         _dt_cfg, runner=run_tool, state_root=_state_root,
                         discovery_cfg=raw_settings.get("discovery2", {}),
                     )
-                # Apply every run, even when an existing scanner watchlist is reused.
-                apply_shortlist_to_watchlist(
-                    _state_root,
-                    raw_settings.get("discovery2", {}),
-                    portfolio_symbols=[],
-                )
+                    _ran_premarket = True
+                # Premarket already applies the shortlist when it runs. Only the
+                # reused-watchlist case needs the explicit call so manual tickers
+                # appear on every run, without a second scoring/spark pass.
+                if not _ran_premarket:
+                    apply_shortlist_to_watchlist(
+                        _state_root,
+                        raw_settings.get("discovery2", {}),
+                        portfolio_symbols=[],
+                    )
                 _payload = run_planning(_dt_cfg, runner=run_tool, state_root=_state_root)
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")

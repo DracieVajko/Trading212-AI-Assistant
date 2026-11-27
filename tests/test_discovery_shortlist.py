@@ -18,6 +18,9 @@ from investment_engine.day_trader.config import DayTraderConfig
 from investment_engine.day_trader.runner import ToolResult
 from investment_engine.day_trader.state import ensure_state_root, write_json
 from investment_engine.discovery import shortlist as sl
+import investment_engine.day_trader as dt
+import investment_engine.history as hist
+import portfolio_ai_assistant as pa
 
 
 LOGGER_NAME = sl.__name__
@@ -446,6 +449,67 @@ def test_plan_path_applies_shortlist():
     assert src.count('discovery_cfg=raw_settings.get("discovery2", {})') == 2
     assert "from investment_engine.discovery.shortlist import apply_shortlist_to_watchlist" in src
     assert src.index("apply_shortlist_to_watchlist(") < src.index("run_planning(")
+
+
+def _run_plan_cli(monkeypatch, tmp_path, *, watchlist_exists: bool) -> list[tuple[str, object]]:
+    """Drive main() with --day-trader-plan offline and record the stub call order."""
+    import sys
+
+    state_root = tmp_path / "state"
+    (state_root / "trader").mkdir(parents=True)
+    if watchlist_exists:
+        (state_root / "trader" / "watchlist.json").write_text(
+            json.dumps({"hits": [{"symbol": "AAPL"}]}), encoding="utf-8"
+        )
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "settings": {
+            "day_trader": {"state_dir": str(state_root)},
+            "discovery2": {"enabled": True, "manual_tickers": ["PDD"]},
+        }
+    }), encoding="utf-8")
+
+    order: list[tuple[str, object]] = []
+
+    def fake_premarket(config, runner=None, state_root=None, discovery_cfg=None):
+        order.append(("premarket", discovery_cfg))
+        return {"status": "OK"}
+
+    def fake_planning(config, runner=None, state_root=None):
+        order.append(("planning", None))
+        return {"plan_status": "OK", "plan_symbol": "PDD", "status": "OK"}
+
+    def fake_apply(root, discovery_cfg=None, **kwargs):
+        order.append(("shortlist", discovery_cfg))
+        return {"applied": True, "symbols": ["PDD"]}
+
+    monkeypatch.setattr(dt, "run_premarket", fake_premarket)
+    monkeypatch.setattr(dt, "run_planning", fake_planning)
+    # main() holds the helper in its own module namespace; patch that binding.
+    monkeypatch.setattr(pa, "apply_shortlist_to_watchlist", fake_apply)
+    monkeypatch.setattr(pa, "ensure_project_cwd", lambda: None)
+    monkeypatch.setattr(pa, "load_secrets", lambda: None)
+    monkeypatch.setattr(pa, "setup_logging", lambda folder: tmp_path / "run.log")
+    monkeypatch.setattr(pa, "setup_debug_layer", lambda run_id: tmp_path / "debug")
+    monkeypatch.setattr(hist, "ensure_history_readme", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["prog", "--config", str(cfg_path), "--day-trader-plan"])
+
+    assert pa.main() == 0
+    return order
+
+
+def test_plan_runtime_applies_shortlist_once_when_premarket_runs(monkeypatch, tmp_path):
+    """No explicit helper call when premarket already applied the shortlist."""
+    order = _run_plan_cli(monkeypatch, tmp_path, watchlist_exists=False)
+    assert [name for name, _ in order] == ["premarket", "planning"]
+    assert order[0][1] == {"enabled": True, "manual_tickers": ["PDD"]}
+
+
+def test_plan_runtime_applies_shortlist_when_watchlist_reused(monkeypatch, tmp_path):
+    """A reused scanner watchlist gets the explicit shortlist before planning."""
+    order = _run_plan_cli(monkeypatch, tmp_path, watchlist_exists=True)
+    assert [name for name, _ in order] == ["shortlist", "planning"]
+    assert order[0][1] == {"enabled": True, "manual_tickers": ["PDD"]}
 
 
 def test_premarket_import_has_no_shortlist_cycle():
