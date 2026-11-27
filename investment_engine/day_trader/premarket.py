@@ -30,6 +30,7 @@ def run_premarket(
     state_root: str | Path = "data/day_trader",
     vendor_root: str | Path | None = None,
     portfolio_symbols: list[str] | None = None,
+    discovery_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the premarket read-only pack. Never raises."""
     state_root = ensure_state_root(state_root)
@@ -91,6 +92,21 @@ def run_premarket(
         write_json(trader_dir / "watchlist.json", watchlist)
     else:
         errors.append({"stage": "scanner_daily", "error": (res.stderr or "scanner failed")[:300]})
+
+    # 1b. Discovery 2 shortlist after the scanner: the helper replaces
+    # watchlist.json in place and fails open when disabled or on any error.
+    # Re-read the file so news/analyst and the payload see the shortlist.
+    if discovery_cfg is not None:
+        # Lazy import: shortlist imports day_trader.config, so a module-level
+        # import here would close the package init cycle in either direction.
+        from investment_engine.discovery.shortlist import apply_shortlist_to_watchlist
+
+        apply_shortlist_to_watchlist(
+            state_root, discovery_cfg, portfolio_symbols=portfolio_symbols or []
+        )
+        watchlist = read_json(trader_dir / "watchlist.json", {}) or {}
+        if not isinstance(watchlist, dict):
+            watchlist = {}
 
     hits = [h for h in (watchlist.get("hits") or []) if isinstance(h, dict) and h.get("symbol")]
     symbols = [str(h["symbol"]).upper() for h in hits[: config.watchlist_limit]]

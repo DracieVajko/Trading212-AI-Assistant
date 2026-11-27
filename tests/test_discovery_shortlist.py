@@ -13,7 +13,9 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from investment_engine.day_trader import premarket as pm
 from investment_engine.day_trader.config import DayTraderConfig
+from investment_engine.day_trader.runner import ToolResult
 from investment_engine.day_trader.state import ensure_state_root, write_json
 from investment_engine.discovery import shortlist as sl
 
@@ -378,3 +380,108 @@ def test_apply_shortlist_no_candidates_keeps_watchlist(tmp_path):
     assert result["applied"] is False
     assert result["reason"] == "no_candidates"
     assert (tmp_path / "trader" / "watchlist.json").read_bytes() == original
+
+
+# ------------------------------------- premarket / plan-path integration
+
+
+def _scanner_runner(calls: list[tuple[str, list[str]]]):
+    """A runner whose daily scanner yields AAPL/TSLA and whose tools are empty."""
+    def fake_runner(script, args, timeout, json_mode, cwd, env):
+        calls.append((str(script), list(args)))
+        if "scan.py" in str(script):
+            return ToolResult(True, 0, payload={
+                "generated_at": "scanner-run",
+                "hits": [
+                    {"symbol": "AAPL", "setups": ["breakout_20d"]},
+                    {"symbol": "TSLA", "setups": []},
+                ],
+                "symbols": ["AAPL", "TSLA"],
+            })
+        return ToolResult(True, 0, payload={})
+
+    return fake_runner
+
+
+def test_premarket_applies_shortlist(tmp_path, monkeypatch):
+    """premarket re-reads the shortlisted watchlist before news/analyst."""
+    calls: list[tuple[str, list[str]]] = []
+    seen: dict[str, object] = {}
+
+    def fake_apply(state_root, discovery_cfg=None, **kwargs):
+        seen["cfg"] = discovery_cfg
+        seen["kwargs"] = kwargs
+        path = Path(state_root) / "trader" / "watchlist.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["hits"] = [{"symbol": "PDD", "source": "manual"}]
+        doc["symbols"] = ["PDD"]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return {"applied": True, "symbols": ["PDD"], "reason": "ok"}
+
+    monkeypatch.setattr(sl, "apply_shortlist_to_watchlist", fake_apply)
+    payload = pm.run_premarket(
+        DayTraderConfig(), _scanner_runner(calls), tmp_path,
+        discovery_cfg={"enabled": True, "manual_tickers": ["PDD"]},
+    )
+
+    assert seen["cfg"] == {"enabled": True, "manual_tickers": ["PDD"]}
+    assert seen["kwargs"].get("portfolio_symbols") == []
+    assert payload["symbols"] == ["PDD"]
+    assert payload["watchlist"]["symbols"] == ["PDD"]
+    on_disk = json.loads((tmp_path / "trader" / "watchlist.json").read_text(encoding="utf-8"))
+    assert on_disk["symbols"] == ["PDD"]
+    # News and analyst must receive the shortlisted symbol, not scanner hits.
+    news = [args for script, args in calls if "news.py" in script]
+    analyst = [args for script, args in calls if "facts.py" in script]
+    assert len(news) == 1 and "PDD" in news[0][1] and "AAPL" not in news[0][1]
+    assert len(analyst) == 1 and analyst[0][0] == "PDD"
+
+
+def test_plan_path_applies_shortlist():
+    """The main path wires discovery2 into both premarket calls and the plan."""
+    src = (Path(__file__).resolve().parents[1] / "portfolio_ai_assistant.py").read_text(
+        encoding="utf-8"
+    )
+    assert src.count("run_premarket(") == 2
+    assert src.count('discovery_cfg=raw_settings.get("discovery2", {})') == 2
+    assert "from investment_engine.discovery.shortlist import apply_shortlist_to_watchlist" in src
+    assert src.index("apply_shortlist_to_watchlist(") < src.index("run_planning(")
+
+
+def test_premarket_import_has_no_shortlist_cycle():
+    """Importing shortlist first must not cycle back through day_trader."""
+    import subprocess
+    import sys
+
+    script = (
+        "from investment_engine.discovery import shortlist; "
+        "import investment_engine.day_trader as dt; "
+        "assert callable(dt.run_premarket); print('OK')"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_disabled_keeps_scanner_watchlist(tmp_path, monkeypatch):
+    """With discovery2 disabled, the real helper leaves the scanner watchlist."""
+    calls: list[tuple[str, list[str]]] = []
+
+    def explode(*args, **kwargs):
+        raise AssertionError("disabled shortlist must not fetch data")
+
+    monkeypatch.setattr(sl, "load_closes", explode)
+    payload = pm.run_premarket(
+        DayTraderConfig(), _scanner_runner(calls), tmp_path,
+        discovery_cfg={"enabled": False},
+    )
+
+    assert payload["symbols"] == ["AAPL", "TSLA"]
+    on_disk = json.loads((tmp_path / "trader" / "watchlist.json").read_text(encoding="utf-8"))
+    assert [h["symbol"] for h in on_disk["hits"]] == ["AAPL", "TSLA"]
+    assert not (tmp_path / "trader" / "discovery_shortlist.json").exists()

@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from investment_engine.config.settings import EngineSettings
+from investment_engine.discovery.shortlist import apply_shortlist_to_watchlist
 from investment_engine.main import run_engine
 from investment_engine.reporting.report_structure import (
     setup_debug_layer,
@@ -480,6 +481,7 @@ def main() -> int:
                 _payload = run_premarket(
                     _dt_cfg, runner=run_tool, state_root=_state_root,
                     portfolio_symbols=_portfolio_symbols,
+                    discovery_cfg=raw_settings.get("discovery2", {}),
                 )
                 _mode = runtime_mode(_day_trader_mode)
                 _out = write_day_trader_report(
@@ -518,7 +520,16 @@ def main() -> int:
                 _state_root = ROOT / _dt_cfg.state_dir
                 ensure_state_root(_state_root)
                 if not (_state_root / "trader" / "watchlist.json").is_file():
-                    run_premarket(_dt_cfg, runner=run_tool, state_root=_state_root)
+                    run_premarket(
+                        _dt_cfg, runner=run_tool, state_root=_state_root,
+                        discovery_cfg=raw_settings.get("discovery2", {}),
+                    )
+                # Apply every run, even when an existing scanner watchlist is reused.
+                apply_shortlist_to_watchlist(
+                    _state_root,
+                    raw_settings.get("discovery2", {}),
+                    portfolio_symbols=[],
+                )
                 _payload = run_planning(_dt_cfg, runner=run_tool, state_root=_state_root)
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")
