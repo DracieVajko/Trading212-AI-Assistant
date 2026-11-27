@@ -94,3 +94,67 @@ def test_main_dispatch(cfg_path):
     assert tickers.main(["remove", "pdd"]) == 0
     assert _manual(cfg_path) == ["EXI2.DE"]
     assert tickers.main(["list"]) == 0
+
+
+@pytest.mark.parametrize("command", ["add", "remove"])
+def test_malformed_config_is_not_overwritten(cfg_path, command):
+    """An existing but unparseable config must refuse the write, not be reset."""
+    cfg_path.write_text("{ this is not json", encoding="utf-8")
+    before = cfg_path.read_text(encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="config|JSON"):
+        getattr(tickers, f"cmd_{command}")(_args(["AAPL"]))
+
+    assert cfg_path.read_text(encoding="utf-8") == before
+
+
+def test_unreadable_config_is_not_overwritten(cfg_path, monkeypatch):
+    """A transient read error must refuse the write, not silently reset config."""
+    from pathlib import Path
+
+    real_read_text = Path.read_text
+
+    def _boom(self, *a, **kw):
+        if self == cfg_path:
+            raise PermissionError("simulated unreadable config")
+        return real_read_text(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "read_text", _boom)
+    before = b'{"settings": {}}'
+
+    with pytest.raises(SystemExit, match="config|read"):
+        tickers.cmd_add(_args(["AAPL"]))
+
+    assert cfg_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [[], {"settings": []}, {"settings": {"discovery2": []}}],
+)
+def test_wrong_shaped_config_is_not_overwritten(cfg_path, payload):
+    """Malformed config shapes must not be silently replaced by a fresh config."""
+    cfg_path.write_text(json.dumps(payload), encoding="utf-8")
+    before = cfg_path.read_text(encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="config"):
+        tickers.cmd_add(_args(["AAPL"]))
+
+    assert cfg_path.read_text(encoding="utf-8") == before
+
+
+def test_non_discovery2_settings_preserved(cfg_path):
+    """Normal add/remove must leave unrelated config sections untouched."""
+    payload = {
+        "settings": {"day_trader": {"execution": {"limit": 3}}},
+        "other": {"keep": ["a", "b"]},
+    }
+    _write_config(cfg_path, payload)
+
+    tickers.cmd_add(_args(["AAPL"]))
+    tickers.cmd_remove(_args(["aapl"]))
+
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert cfg["settings"]["day_trader"] == {"execution": {"limit": 3}}
+    assert cfg["other"] == {"keep": ["a", "b"]}
+    assert cfg["settings"]["discovery2"]["manual_tickers"] == []

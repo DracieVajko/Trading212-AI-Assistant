@@ -33,25 +33,52 @@ _SHORTLIST_PATH = ROOT / "data" / "day_trader" / "trader" / "discovery_shortlist
 
 
 def load_config() -> dict[str, Any]:
-    """Load the config, materialising the discovery2 defaults in memory."""
+    """Load the config, materialising the discovery2 defaults in memory.
+
+    An existing config that cannot be read, parsed, or has an unexpected shape
+    is a hard error: silently resetting it would let the next save overwrite
+    unrelated settings. Missing keys are fine; malformed existing data is not.
+    """
     cfg: Any = {}
     if CONFIG_PATH.is_file():
         try:
-            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            cfg = {}
-    if not isinstance(cfg, dict):
-        cfg = {}
+            raw = CONFIG_PATH.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SystemExit(
+                f"cannot read config {CONFIG_PATH}: {type(exc).__name__}; refusing to write"
+            ) from exc
+        try:
+            cfg = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(
+                f"cannot parse config {CONFIG_PATH}: invalid JSON "
+                f"(line {exc.lineno}, column {exc.colno}); refusing to write"
+            ) from exc
+        if not isinstance(cfg, dict):
+            raise SystemExit(
+                f"cannot use config {CONFIG_PATH}: top level must be a JSON object; "
+                "refusing to write"
+            )
 
     settings = cfg.get("settings")
-    if not isinstance(settings, dict):
+    if settings is None:
         settings = {}
         cfg["settings"] = settings
+    elif not isinstance(settings, dict):
+        raise SystemExit(
+            f"cannot use config {CONFIG_PATH}: 'settings' must be a JSON object; "
+            "refusing to write"
+        )
 
     discovery2 = settings.get("discovery2")
-    if not isinstance(discovery2, dict):
+    if discovery2 is None:
         discovery2 = {}
         settings["discovery2"] = discovery2
+    elif not isinstance(discovery2, dict):
+        raise SystemExit(
+            f"cannot use config {CONFIG_PATH}: 'settings.discovery2' must be a JSON object; "
+            "refusing to write"
+        )
 
     for key, value in _DEFAULTS.items():
         discovery2.setdefault(key, value)
