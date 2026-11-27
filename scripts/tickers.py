@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -139,6 +140,13 @@ def automatic_sources() -> list[str]:
     ``build_universe``; no broker is contacted and no secrets are read. Tests
     inject an empty list by monkeypatching this function.
     """
+    # Invoked by path (``py -3.12 scripts/tickers.py list``), sys.path[0] is
+    # scripts/ rather than the project root, so the production package cannot
+    # be imported. Add the root once before the lazy import; importing as a
+    # module (``-m scripts.tickers``) already has it and needs no change.
+    root = str(ROOT)
+    if root not in sys.path:
+        sys.path.insert(0, root)
     from investment_engine.discovery.universe import build_universe
 
     return build_universe()

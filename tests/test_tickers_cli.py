@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -158,3 +162,38 @@ def test_non_discovery2_settings_preserved(cfg_path):
     assert cfg["settings"]["day_trader"] == {"execution": {"limit": 3}}
     assert cfg["other"] == {"keep": ["a", "b"]}
     assert cfg["settings"]["discovery2"]["manual_tickers"] == []
+
+
+def test_list_by_path_imports_engine_and_uses_sources(tmp_path):
+    """Regression for the documented `py -3.12 scripts/tickers.py list` form.
+
+    Running the file by path puts scripts/ (not the repo root) on sys.path[0].
+    A sitecustomize module makes requests.get fail at interpreter startup, so
+    the universe builder must use its offline fallback; no network is reached.
+    Without the sys.path fix, cmd_list prints the "unavailable" fallback.
+    """
+    root = Path(__file__).resolve().parents[1]
+    (tmp_path / "sitecustomize.py").write_text(
+        "import requests\n"
+        "def _offline_get(*args, **kwargs):\n"
+        "    raise RuntimeError('offline regression test')\n"
+        "requests.get = _offline_get\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    pythonpath = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(tmp_path) + (os.pathsep + pythonpath if pythonpath else "")
+
+    proc = subprocess.run(
+        [sys.executable, str(root / "scripts" / "tickers.py"), "list"],
+        cwd=str(root),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "unavailable" not in proc.stdout
+    assert "Automatic tickers (" in proc.stdout
+    assert "AAPL" in proc.stdout  # offline fallback universe is used
