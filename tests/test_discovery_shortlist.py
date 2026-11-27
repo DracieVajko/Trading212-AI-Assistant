@@ -19,6 +19,7 @@ from investment_engine.day_trader.runner import ToolResult
 from investment_engine.day_trader.state import ensure_state_root, write_json
 from investment_engine.discovery import shortlist as sl
 import investment_engine.day_trader as dt
+import investment_engine.day_trader.broker.t212_orders as t212_orders
 import investment_engine.history as hist
 import portfolio_ai_assistant as pa
 
@@ -451,8 +452,11 @@ def test_plan_path_applies_shortlist():
     assert src.index("apply_shortlist_to_watchlist(") < src.index("run_planning(")
 
 
-def _run_plan_cli(monkeypatch, tmp_path, *, watchlist_exists: bool) -> list[tuple[str, object]]:
-    """Drive main() with --day-trader-plan offline and record the stub call order."""
+def _run_plan_cli(
+    monkeypatch, tmp_path, *, watchlist_exists: bool,
+    flags: tuple[str, ...] = ("--day-trader-plan",),
+) -> list[tuple[str, object]]:
+    """Drive main() with day-trader flags offline and record the stub call order."""
     import sys
 
     state_root = tmp_path / "state"
@@ -471,7 +475,7 @@ def _run_plan_cli(monkeypatch, tmp_path, *, watchlist_exists: bool) -> list[tupl
 
     order: list[tuple[str, object]] = []
 
-    def fake_premarket(config, runner=None, state_root=None, discovery_cfg=None):
+    def fake_premarket(config, runner=None, state_root=None, discovery_cfg=None, **kwargs):
         order.append(("premarket", discovery_cfg))
         return {"status": "OK"}
 
@@ -483,8 +487,21 @@ def _run_plan_cli(monkeypatch, tmp_path, *, watchlist_exists: bool) -> list[tupl
         order.append(("shortlist", discovery_cfg))
         return {"applied": True, "symbols": ["PDD"]}
 
+    def fake_report(root, payload, out_dir):
+        order.append(("report", None))
+        return tmp_path / "report.md"
+
+    class FakeClient:
+        def __init__(self, environment, api_key, api_secret=""):
+            pass
+
+        def get_positions(self):
+            return [{"instrument": {"ticker": "AAPL"}}]
+
     monkeypatch.setattr(dt, "run_premarket", fake_premarket)
     monkeypatch.setattr(dt, "run_planning", fake_planning)
+    monkeypatch.setattr(dt, "write_day_trader_report", fake_report)
+    monkeypatch.setattr(t212_orders, "T212OrderClient", FakeClient)
     # main() holds the helper in its own module namespace; patch that binding.
     monkeypatch.setattr(pa, "apply_shortlist_to_watchlist", fake_apply)
     monkeypatch.setattr(pa, "ensure_project_cwd", lambda: None)
@@ -492,7 +509,7 @@ def _run_plan_cli(monkeypatch, tmp_path, *, watchlist_exists: bool) -> list[tupl
     monkeypatch.setattr(pa, "setup_logging", lambda folder: tmp_path / "run.log")
     monkeypatch.setattr(pa, "setup_debug_layer", lambda run_id: tmp_path / "debug")
     monkeypatch.setattr(hist, "ensure_history_readme", lambda: None)
-    monkeypatch.setattr(sys, "argv", ["prog", "--config", str(cfg_path), "--day-trader-plan"])
+    monkeypatch.setattr(sys, "argv", ["prog", "--config", str(cfg_path), *flags])
 
     assert pa.main() == 0
     return order
@@ -510,6 +527,17 @@ def test_plan_runtime_applies_shortlist_when_watchlist_reused(monkeypatch, tmp_p
     order = _run_plan_cli(monkeypatch, tmp_path, watchlist_exists=True)
     assert [name for name, _ in order] == ["shortlist", "planning"]
     assert order[0][1] == {"enabled": True, "manual_tickers": ["PDD"]}
+
+
+def test_combined_flags_apply_shortlist_once(monkeypatch, tmp_path):
+    """Brief + plan in one invocation: premarket scores once, plan reuses it."""
+    order = _run_plan_cli(
+        monkeypatch, tmp_path, watchlist_exists=True,
+        flags=("--day-trader", "--day-trader-plan"),
+    )
+    relevant = [(name, cfg) for name, cfg in order if name in ("premarket", "shortlist", "planning")]
+    assert [name for name, _ in relevant] == ["premarket", "planning"]
+    assert relevant[0][1] == {"enabled": True, "manual_tickers": ["PDD"]}
 
 
 def test_premarket_import_has_no_shortlist_cycle():

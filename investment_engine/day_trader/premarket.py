@@ -96,17 +96,19 @@ def run_premarket(
     # 1b. Discovery 2 shortlist after the scanner: the helper replaces
     # watchlist.json in place and fails open when disabled or on any error.
     # Re-read the file so news/analyst and the payload see the shortlist.
-    if discovery_cfg is not None:
-        # Lazy import: shortlist imports day_trader.config, so a module-level
-        # import here would close the package init cycle in either direction.
-        from investment_engine.discovery.shortlist import apply_shortlist_to_watchlist
+    # Call unconditionally: when discovery_cfg is None/{} the helper loads
+    # portfolio_config.json itself, so callers that omit the arg still get
+    # the shortlist (and CLI-driven config edits take effect).
+    # Lazy import: shortlist imports day_trader.config, so a module-level
+    # import here would close the package init cycle in either direction.
+    from investment_engine.discovery.shortlist import apply_shortlist_to_watchlist
 
-        apply_shortlist_to_watchlist(
-            state_root, discovery_cfg, portfolio_symbols=portfolio_symbols or []
-        )
-        watchlist = read_json(trader_dir / "watchlist.json", {}) or {}
-        if not isinstance(watchlist, dict):
-            watchlist = {}
+    apply_shortlist_to_watchlist(
+        state_root, discovery_cfg, portfolio_symbols=portfolio_symbols or []
+    )
+    watchlist = read_json(trader_dir / "watchlist.json", {}) or {}
+    if not isinstance(watchlist, dict):
+        watchlist = {}
 
     hits = [h for h in (watchlist.get("hits") or []) if isinstance(h, dict) and h.get("symbol")]
     symbols = [str(h["symbol"]).upper() for h in hits[: config.watchlist_limit]]

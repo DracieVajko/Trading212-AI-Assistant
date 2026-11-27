@@ -445,6 +445,10 @@ def main() -> int:
 
         _did_day_trader = False
         _day_trader_mode = None
+        # One shortlist pass per invocation. The brief and plan blocks share
+        # this flag: premarket applies the shortlist itself, so a later plan
+        # block must not score the already-shortlisted hits a second time.
+        _shortlist_applied = False
         if args.day_trader or (raw_settings.get("day_trader", {}) or {}).get("auto_run", False):
             from investment_engine.day_trader import DayTraderConfig, run_premarket, write_day_trader_report
             from investment_engine.day_trader.runner import run_tool
@@ -483,6 +487,7 @@ def main() -> int:
                     portfolio_symbols=_portfolio_symbols,
                     discovery_cfg=raw_settings.get("discovery2", {}),
                 )
+                _shortlist_applied = True
                 _mode = runtime_mode(_day_trader_mode)
                 _out = write_day_trader_report(
                     _state_root, _payload, ROOT / "reports" / "day_trader" / _mode
@@ -526,15 +531,18 @@ def main() -> int:
                         discovery_cfg=raw_settings.get("discovery2", {}),
                     )
                     _ran_premarket = True
-                # Premarket already applies the shortlist when it runs. Only the
-                # reused-watchlist case needs the explicit call so manual tickers
-                # appear on every run, without a second scoring/spark pass.
-                if not _ran_premarket:
+                    _shortlist_applied = True
+                # Premarket already applies the shortlist when it runs (in this
+                # block or in the brief block above). Only a reused watchlist
+                # with no premarket this invocation needs the explicit call, so
+                # manual tickers appear on every run without a second pass.
+                if not _ran_premarket and not _shortlist_applied:
                     apply_shortlist_to_watchlist(
                         _state_root,
                         raw_settings.get("discovery2", {}),
                         portfolio_symbols=[],
                     )
+                    _shortlist_applied = True
                 _payload = run_planning(_dt_cfg, runner=run_tool, state_root=_state_root)
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")
