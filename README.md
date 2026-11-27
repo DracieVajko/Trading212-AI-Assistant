@@ -187,6 +187,31 @@ run_t212_analysis.bat  # T212 analysis only
 - `symbol_aliases` - T212 internal ticker → Yahoo Finance mappings
 - `ai_backends` - LM Studio / Ollama model configuration
 
+### Discovery 2 shortlist (manual tickers)
+
+Discovery 2 builds a light shortlist of symbols for the day-trader watchlist.
+It is **enabled by default**: when `settings.discovery2` is absent from your
+local `portfolio_config.json`, the built-in defaults apply (`enabled: true`,
+`shortlist_size: 8`, `sector_etfs_enabled: true`, `manual_tickers: []`). Set
+`settings.discovery2.enabled` to `false` to opt out.
+
+Manual tickers live in `settings.discovery2.manual_tickers` and are managed
+with a small local CLI:
+
+```bash
+py -3.12 scripts/tickers.py add SYMBOL        # add one or more symbols
+py -3.12 scripts/tickers.py remove SYMBOL     # remove one or more symbols
+py -3.12 scripts/tickers.py list              # show manual + automatic sources
+```
+
+Manual tickers are **analysed in every run** — they are forced into the
+shortlist regardless of score, even when a run reuses an existing watchlist.
+Discovery 2 only ranks and selects symbols; **it never places orders** (any
+execution still goes through the day-trader gates and order ledger). The CLI
+edits only the gitignored config file; it never reads secrets or contacts a
+broker. `list` shows the manual list, the automatic universe and, when present,
+the last shortlist at `data/day_trader/trader/discovery_shortlist.json`.
+
 ### Secret storage (new)
 
 Credentials are **never** stored in the project tree. They live in an external
