@@ -76,7 +76,9 @@ def test_manual_and_daytrader_sources_unified(monkeypatch):
             "extra_symbols": ["ZZZ"],
             "include_portfolio": True,
             "include_sp500": True,
-            "max_symbols": 10,
+            # Room for 1 manual + 19 reserved ETFs + extras/portfolio; with a
+            # smaller cap the reserved set alone would fill the universe.
+            "max_symbols": 30,
         }
     })
     dcfg = {"manual_tickers": ["PDD"]}
@@ -85,7 +87,8 @@ def test_manual_and_daytrader_sources_unified(monkeypatch):
         cfg, discovery_cfg=dcfg, portfolio_symbols=["NVDA"]
     )
 
-    assert result[:5] == ["PDD", "ZZZ", "NVDA", "SPY", "QQQ"]
+    assert result[0] == "PDD"
+    assert result[1:1 + len(u.SECTOR_ETF_UNIVERSE)] == u.SECTOR_ETF_UNIVERSE
     for sym in ("PDD", "ZZZ", "SPY", "QQQ", "NVDA"):
         assert result.count(sym) == 1
     assert {"SMH", "XLE"} <= set(result)  # sector ETFs on by default
@@ -112,6 +115,60 @@ def test_build_tracked_universe_caps_and_keeps_manual_first(monkeypatch):
         discovery_cfg={"manual_tickers": ["PDD"], "sector_etfs_enabled": False},
     )
     assert result == ["PDD", "AAPL", "MSFT"]
+
+
+def test_sector_etfs_survive_large_automatic_list(monkeypatch):
+    """A full Wikipedia fetch must not push the reserved ETF bundle past the cap."""
+    automatic = [f"AUTO{i:04d}" for i in range(600)]
+    monkeypatch.setattr(_STUB_UNIVERSE, lambda **kwargs: list(automatic))
+    cfg = DayTraderConfig.from_mapping({
+        "universe": {"extra_symbols": [], "max_symbols": 500}
+    })
+    result = u.build_tracked_universe(
+        cfg, discovery_cfg={"sector_etfs_enabled": True, "manual_tickers": []}
+    )
+    assert len(result) == 500
+    assert set(u.SECTOR_ETF_UNIVERSE) <= set(result)
+
+
+def test_manual_count_above_cap_expands_effective_cap(monkeypatch, caplog):
+    """Every reserved manual ticker survives even when max_symbols is smaller."""
+    import logging
+
+    manual = ["PDD", "EXI2.DE", "ZZZ", "AAA", "BBB"]
+    monkeypatch.setattr(_STUB_UNIVERSE, lambda **kwargs: ["AAPL"])
+    cfg = DayTraderConfig.from_mapping({
+        "universe": {"extra_symbols": [], "max_symbols": 3}
+    })
+    with caplog.at_level(logging.WARNING, logger=u.__name__):
+        result = u.build_tracked_universe(
+            cfg,
+            discovery_cfg={"manual_tickers": manual, "sector_etfs_enabled": False},
+        )
+    assert result == manual
+    assert "max_symbols" in caplog.text
+
+
+def test_reserved_entries_come_first_and_dedupe(monkeypatch):
+    """Reserved entries lead; duplicates from later sources are not re-added."""
+    monkeypatch.setattr(_STUB_UNIVERSE, lambda **kwargs: ["SPY", "QQQ", "AAPL"])
+    cfg = DayTraderConfig.from_mapping({
+        "universe": {
+            "extra_symbols": ["ZZZ"],
+            "include_portfolio": True,
+            "include_sp500": True,
+            "max_symbols": 50,
+        }
+    })
+    result = u.build_tracked_universe(
+        cfg,
+        discovery_cfg={"manual_tickers": ["PDD"], "sector_etfs_enabled": True},
+        portfolio_symbols=["NVDA"],
+    )
+    assert result[:1 + len(u.SECTOR_ETF_UNIVERSE)] == ["PDD", *u.SECTOR_ETF_UNIVERSE]
+    assert result[1 + len(u.SECTOR_ETF_UNIVERSE):] == ["ZZZ", "NVDA", "AAPL"]
+    assert result.count("SPY") == 1
+    assert result.count("QQQ") == 1
 
 
 def test_day_trader_builder_delegates_discovery_cfg(monkeypatch):

@@ -22,7 +22,13 @@ def test_build_universe_prioritises_extras_and_portfolio(monkeypatch):
             "max_symbols": 10,
         }
     })
-    symbols = build_universe_symbols(cfg, portfolio_symbols=["NVDA_US_EQ"])
+    # Sector ETFs are reserved entries now; disable them so this test keeps
+    # checking extras/portfolio priority rather than the reserved bundle.
+    symbols = build_universe_symbols(
+        cfg,
+        portfolio_symbols=["NVDA_US_EQ"],
+        discovery_cfg={"sector_etfs_enabled": False, "manual_tickers": []},
+    )
     assert symbols[0] == "EXI2.DE"
     assert "NVDA" in symbols
     assert "AAPL" in symbols
@@ -37,7 +43,11 @@ def test_build_universe_cap(monkeypatch):
     cfg = DayTraderConfig.from_mapping({
         "universe": {"extra_symbols": ["EXI2.DE"], "max_symbols": 3}
     })
-    symbols = build_universe_symbols(cfg, portfolio_symbols=None)
+    symbols = build_universe_symbols(
+        cfg,
+        portfolio_symbols=None,
+        discovery_cfg={"sector_etfs_enabled": False, "manual_tickers": []},
+    )
     assert len(symbols) == 3
     assert symbols[0] == "EXI2.DE"
 

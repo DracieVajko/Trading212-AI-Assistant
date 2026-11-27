@@ -258,12 +258,14 @@ def build_tracked_universe(
 ) -> list[str]:
     """Build the single tracked universe shared by Discovery 2 and day trader.
 
-    Order: manual tickers, config extras, portfolio holdings (when enabled),
-    automatic sources and finally the sector ETF bundle. Manual tickers are
-    placed first and are never excluded, so a tight ``max_symbols`` cap cannot
-    drop them. ``discovery_cfg`` is optional: when omitted, the local config
-    (or its safe defaults) is used, so existing day-trader call sites keep
-    working without changes.
+    Reserved entries — manual tickers and, when enabled, the sector ETF bundle
+    — are added first and are never excluded by automatic sources. Extras,
+    portfolio holdings and automatic sources then fill the remaining slots up
+    to ``config.universe.max_symbols``. If the reserved set itself is larger
+    than the cap, the effective cap expands to the reserved count and a
+    warning is logged. ``discovery_cfg`` is optional: when omitted, the local
+    config (or its safe defaults) is used, so existing day-trader call sites
+    keep working without changes.
     """
     cfg = load_discovery_cfg() if discovery_cfg is None else discovery_cfg
 
@@ -282,9 +284,15 @@ def build_tracked_universe(
         seen.add(key)
         ordered.append(s)
 
-    # 1) user-managed manual tickers — always kept, never excluded.
+    # 1) reserved entries: user-managed manual tickers and the sector ETF
+    # bundle. They lead the list so a large automatic fetch cannot push them
+    # past the cap.
     for sym in cfg.get("manual_tickers", []) or []:
         add(sym)
+    if cfg.get("sector_etfs_enabled", True):
+        for sym in SECTOR_ETF_UNIVERSE:
+            add(sym)
+    reserved_count = len(ordered)
 
     # 2) explicit extras (ETFs, EU, China, etc.).
     for sym in config.universe.extra_symbols or []:
@@ -310,9 +318,11 @@ def build_tracked_universe(
         except Exception as exc:
             logger.warning("Universe fetch failed: %s", type(exc).__name__)
 
-    # 5) sector ETF bundle (enabled by default).
-    if cfg.get("sector_etfs_enabled", True):
-        for sym in SECTOR_ETF_UNIVERSE:
-            add(sym)
-
-    return ordered[: max(1, int(config.universe.max_symbols or 500))]
+    cap = max(1, int(config.universe.max_symbols or 500))
+    if reserved_count > cap:
+        logger.warning(
+            "discovery2: reserved tickers (%d) exceed max_symbols (%d); expanding cap",
+            reserved_count, cap,
+        )
+        cap = reserved_count
+    return ordered[:cap]
