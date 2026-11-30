@@ -264,12 +264,12 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 
 ### Fáza 0 — Foundations
 
-- [ ] I1.1 Navrhnúť schému `bars` (symbol, date, OHLCV, adjusted, source,
+- [x] I1.1 Navrhnúť schému `bars` (symbol, date, OHLCV, adjusted, source,
   fetched_at, unique constraint).
-- [ ] I1.2 Implementovať `investment_engine/research/price_store.py`.
-- [ ] I1.3 Testy: upsert idempotencia, chýbajúce dni, split/dividend flag,
+- [x] I1.2 Implementovať `investment_engine/research/price_store.py`.
+- [x] I1.3 Testy: upsert idempotencia, chýbajúce dni, split/dividend flag,
   prázdny výsledok, žiadny network.
-- [ ] I1.4 Backfill z `yfinance` do `data/market_data.db` (manuálne, raz).
+- [x] I1.4 Backfill z `yfinance` do `data/market_data.db` (manuálne, raz).
 - [ ] I2.1 Implementovať `investment_engine/research/outcomes.py`.
 - [ ] I2.2 `scripts/score_signals.py` s `--horizons 1,5,20`, `--benchmark SPY`.
 - [ ] I2.3 Zapisovať do `signal_outcomes` idempotentne (unique signal_id+horizon).

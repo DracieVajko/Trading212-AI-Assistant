@@ -176,6 +176,35 @@ def missing_ranges(
     return ranges
 
 
+def fetch_bars(symbol: str, start: str, end: str | None = None) -> pd.DataFrame:
+    """Fetch raw daily OHLCV from yfinance.
+
+    The import is lazy so this module stays network-free at import time.
+    Failures degrade to an empty frame; callers decide whether to log or skip.
+    ``Adj Close`` is intentionally ignored: raw OHLCV is stored with
+    ``adjusted=False`` to avoid mixing adjusted close with unadjusted OHLC.
+    """
+    import yfinance as yf
+
+    empty = pd.DataFrame(columns=_COLUMNS, index=pd.DatetimeIndex([], name="date"))
+    try:
+        raw = yf.Ticker(symbol).history(start=start, end=end, auto_adjust=False)
+    except Exception as exc:  # network/format failure: degrade, never invent data
+        logger.warning("price_store: fetch %s failed: %s", symbol, exc)
+        return empty
+    if raw is None or raw.empty:
+        return empty
+
+    frame = pd.DataFrame(index=pd.to_datetime(raw.index))
+    for target, source in (("open", "Open"), ("high", "High"), ("low", "Low")):
+        frame[target] = raw[source] if source in raw.columns else np.nan
+    frame["close"] = raw["Close"] if "Close" in raw.columns else np.nan
+    frame["volume"] = raw["Volume"] if "Volume" in raw.columns else np.nan
+    frame.index.name = "date"
+    frame.attrs["adjusted"] = False
+    return frame
+
+
 def freshness(
     symbol: str,
     db_path: str | Path = DEFAULT_DB_PATH,
