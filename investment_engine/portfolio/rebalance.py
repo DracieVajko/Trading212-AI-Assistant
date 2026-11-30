@@ -27,6 +27,7 @@ def compute_deltas(
     results: list[dict[str, Any]] = []
     reserved_cash = total_equity_eur * cash_reserve_pct / 100.0
     available_cash = max(0.0, cash_eur - reserved_cash)
+    spent = 0.0
 
     for symbol, target_weight in target_weights.items():
         symbol = str(symbol).upper()
@@ -53,7 +54,7 @@ def compute_deltas(
             results.append({"symbol": symbol, "status": "skip_sell_cap", "delta": delta,
                             "current_qty": current_qty, "target_qty": target_qty})
             continue
-        if delta > 0 and delta * price > available_cash:
+        if delta > 0 and (delta * price + spent) > available_cash:
             results.append({"symbol": symbol, "status": "skip_no_cash", "delta": delta,
                             "current_qty": current_qty, "target_qty": target_qty})
             continue
@@ -61,6 +62,8 @@ def compute_deltas(
             results.append({"symbol": symbol, "status": "skip_max_position", "delta": delta,
                             "current_qty": current_qty, "target_qty": target_qty})
             continue
+        if delta > 0:
+            spent += delta * price
         results.append(
             {
                 "symbol": symbol,
@@ -101,10 +104,13 @@ def execute_demo(
     deltas: list[dict[str, Any]],
     order_fn,
 ) -> list[dict[str, Any]]:
-    """Execute ok deltas via an injected order function (guard/ledger live in caller).
+    """Execute ok deltas via an injected order function.
 
-    No broker import here; ``order_fn(symbol, side, quantity, price)`` is
-    supplied by the caller and must enforce the guard, ledger, cap and GTC exits.
+    Contract: ``order_fn(symbol, side, quantity, price)`` MUST enforce the
+    existing order guard, ledger, 100 EUR sell cap, one-order-per-symbol+side/day
+    and GTC exits before any broker call. This module never imports a broker
+    and cannot verify that contract itself; callers are responsible.
+
     Returns a copy of ``deltas`` annotated with ``executed`` and ``reason``.
     """
     out: list[dict[str, Any]] = []

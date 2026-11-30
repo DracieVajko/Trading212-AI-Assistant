@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cash", type=float, default=0.0)
     parser.add_argument("--equity", type=float, default=0.0)
     parser.add_argument("--output", default=str(ROOT / "reports" / "rebalance.md"))
+    parser.add_argument("--demo", action="store_true", help="Run demo rebalance (requires T212_REBALANCE_DEMO=1).")
     args = parser.parse_args(argv)
 
     target = json.loads(Path(args.target).read_text(encoding="utf-8"))
@@ -35,6 +36,15 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(rebalance.render_markdown(deltas), encoding="utf-8")
     print(f"rebalance: {len(deltas)} symbols → {out}")
+
+    if args.demo:
+        if not rebalance.demo_enabled():
+            print("demo disabled: set T212_REBALANCE_DEMO=1")
+            return 1
+        results = rebalance.execute_demo(deltas, order_fn=lambda *a, **k: {"ok": True, "reason": "recorded"})
+        demo_path = out.with_name("rebalance_demo.json")
+        demo_path.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
+        print(f"demo: {sum(1 for r in results if r.get('executed'))} executed → {demo_path}")
     return 0
 
 
