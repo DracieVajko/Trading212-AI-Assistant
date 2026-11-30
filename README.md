@@ -705,6 +705,31 @@ Falls back to cloud APIs (Gemini → OpenRouter → Mistral) automatically.
 
 Kill switch: `LOAD_GUARD=0` in `api.env` disables all guard checks.
 
+## Backtest research CLI (advisory only)
+
+The vectorized backtest sandbox has been promoted to
+`investment_engine/backtesting/`. It **never places orders** and never
+imports a broker; outputs go to `reports/backtest/` (gitignored).
+
+```cmd
+py -3.12 scripts/backtest.py run --config experimental/backtest/config/tech_pie_pullback_v1.json --data tests/backtest/fixtures/sample_ohlcv.csv --fx experimental/backtest/config/fx_rates.json --output reports/backtest/smoke
+py -3.12 scripts/backtest.py walkforward --config experimental/backtest/config/walkforward.json
+py -3.12 scripts/backtest.py compare --config experimental/backtest/config/phase2_comparison.json
+py -3.12 scripts/backtest.py report --run-json reports/backtest/<run>.json
+```
+
+Log and compare runs in the local SQLite registry (`data/research.db`,
+gitignored):
+
+```cmd
+py -3.12 scripts/experiments.py log --run-json reports/backtest/<run>.json
+py -3.12 scripts/experiments.py list
+py -3.12 scripts/experiments.py best --metric sharpe_ratio
+py -3.12 scripts/experiments.py compare <run-a> <run-b>
+```
+
+Tests: `py -3.12 -m pytest tests/backtest -q`.
+
 ## Roadmap
 
 Planned, not implemented yet (the flags are documented today, argparse rejects

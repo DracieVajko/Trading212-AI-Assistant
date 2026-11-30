@@ -282,24 +282,24 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 ### Fáza 1 — Research loop
 
 - [x] I5.1 Presunúť sandbox moduly do `investment_engine/backtesting/`.
-- [ ] I5.2 Zachovať `experimental/backtest` ako tenký wrapper alebo redirect.
-- [ ] I5.3 Aktualizovať importy a `experimental/README.md`.
+- [x] I5.2 Zachovať `experimental/backtest` ako tenký wrapper alebo redirect.
+- [x] I5.3 Aktualizovať importy a `experimental/README.md`.
 - [x] I5.4 Spustiť `pytest experimental/tests` a nové `tests/test_backtest_*`.
-- [ ] I6.1 CLI `scripts/backtest.py run --config ...`.
-- [ ] I6.2 CLI `scripts/backtest.py walkforward --config ...`.
-- [ ] I6.3 CLI `scripts/backtest.py compare --runs ...`.
-- [ ] I6.4 README + runbook.
-- [ ] I7.1 Schéma `research.db`: `experiments`, `runs`, `run_params`,
+- [x] I6.1 CLI `scripts/backtest.py run --config ...`.
+- [x] I6.2 CLI `scripts/backtest.py walkforward --config ...`.
+- [x] I6.3 CLI `scripts/backtest.py compare --runs ...`.
+- [x] I6.4 README + runbook.
+- [x] I7.1 Schéma `research.db`: `experiments`, `runs`, `run_params`,
   `run_metrics`, `artifacts`.
-- [ ] I7.2 `scripts/experiments.py log|list|compare|best`.
-- [ ] I7.3 Deterministický `run_id` z config+data+strategy+git commit.
-- [ ] I7.4 Testy: temp DB, duplicate run, zlé dáta, žiadne secrets.
-- [ ] I8.1 Tear sheet generátor z `Metrics` + equity curve.
-- [ ] I8.2 Markdown verzia povinná, HTML voliteľná.
+- [x] I7.2 `scripts/experiments.py log|list|compare|best`.
+- [x] I7.3 Deterministický `run_id` z config+data+strategy+git commit.
+- [x] I7.4 Testy: temp DB, duplicate run, zlé dáta, žiadne secrets.
+- [x] I8.1 Tear sheet generátor z `Metrics` + equity curve.
+- [x] I8.2 Markdown verzia povinná, HTML voliteľná.
 - [ ] I8.3 Princíp výberu KPI: žiadna jedna metrika nevypovedá celý príbeh;
   uvažuj Sharpe, Sortino, Calmar, max DD, turnover, transaction costs,
   information ratio a tracking error spolu.
-- [ ] I9.1 Rozhodnúť, či sandbox testy patria do hlavného suite.
+- [x] I9.1 Rozhodnúť, či sandbox testy patria do hlavného suite.
 
 ### Fáza 2 — Decision quality
 

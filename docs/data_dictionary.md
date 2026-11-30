@@ -66,12 +66,28 @@ Append-only order records (demo and live), one row per executed order.
 Append-only verdicts (stance, confidence, reasoning), scored once by
 `scripts/score_decisions.py`; results land in `history/decision_outcomes.jsonl`.
 
-## `data/research.db` — planned (Fáza 1)
+## `data/research.db` — experiment registry (Fáza 1)
 
-Not created by Fáza 0. Will hold:
-- `experiments`: strategy name, description.
-- `runs`: deterministic run_id, config/data hashes, git commit, date range.
-- `run_params`, `run_metrics`, `artifacts`: experiment tracking (MLflow-lite).
+Writer: `investment_engine/backtesting/experiments.py`, `scripts/experiments.py`
+Readers: `scripts/experiments.py list|compare|best`.
+
+### `experiments`
+| Column | Type | Meaning |
+|---|---|---|
+| name | TEXT PK | Strategy/experiment name |
+| description | TEXT | Optional note |
+
+### `runs`
+| Column | Type | Meaning |
+|---|---|---|
+| run_id | TEXT PK | Deterministic 12-char hash or supplied id |
+| created_at / git_commit | TEXT | Provenance |
+| experiment / config_hash / data_hash | TEXT | Identity and inputs |
+| start_date / end_date | TEXT | Backtest window |
+| metrics_json / params_json | TEXT | JSON metrics and params |
+| artifact_dir / notes | TEXT | Output location and notes |
+
+Retention: local, gitignored. Runs are never overwritten (duplicate id skipped).
 
 ## Retention and safety
 
