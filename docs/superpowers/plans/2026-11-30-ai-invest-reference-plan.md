@@ -275,7 +275,7 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 - [x] I2.3 Zapisovať do `signal_outcomes` idempotentne (unique signal_id+horizon).
 - [ ] I2.4 Testy: forward return, benchmark alignment, missing price,
   duplicate skip, offline fixture.
-- [ ] I3.1 `docs/data_dictionary.md` pre `market_data.db`,
+- [x] I3.1 `docs/data_dictionary.md` pre `market_data.db`,
   `portfolio_signals.db`, `history.db`, `research.db`.
 - [ ] I4.1 Rozhodnúť a zapísať osud vectorbt engine (ADR).
 
