@@ -139,3 +139,56 @@ def execute_demo(
         annotated["reason"] = str(result.get("reason", "unknown"))
         out.append(annotated)
     return out
+
+
+def live_enabled() -> bool:
+    import os
+
+    return (
+        os.getenv("T212_LIVE_ORDER_ENABLED", "").strip() == "1"
+        and os.getenv("T212_LIVE_ACK", "").strip() == "I_UNDERSTAND_LIVE_TRADING"
+        and os.getenv("T212_LIVE_BUY_AUTO_APPROVE", "").strip() == "1"
+    )
+
+
+def execute_live(
+    deltas: list[dict[str, Any]],
+    order_fn,
+) -> list[dict[str, Any]]:
+    """Execute ok deltas via an injected order function on the LIVE account.
+
+    Contract: ``order_fn(symbol, side, quantity, price)`` MUST enforce the
+    existing order guard, ledger, 100 EUR sell cap, one-order-per-symbol+side/day
+    and GTC exits before any broker call. This module never imports a broker
+    and cannot verify that contract itself; callers are responsible.
+
+    Live is gated by three env flags (T212_LIVE_ORDER_ENABLED=1,
+    T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING,
+    T212_LIVE_BUY_AUTO_APPROVE=1). Without all three, nothing executes.
+    """
+    out: list[dict[str, Any]] = []
+    if not live_enabled():
+        for row in deltas:
+            annotated = dict(row)
+            annotated["executed"] = False
+            annotated["reason"] = "live_disabled"
+            out.append(annotated)
+        return out
+    for row in deltas:
+        annotated = dict(row)
+        if row.get("status") != "ok":
+            annotated["executed"] = False
+            annotated["reason"] = "not_ok"
+            out.append(annotated)
+            continue
+        side = row.get("side", "HOLD")
+        quantity = int(row.get("delta", 0))
+        price = float(row.get("delta_value_eur", 0.0)) / max(abs(quantity), 1)
+        try:
+            result = order_fn(row["symbol"], side, quantity, price)
+        except Exception as exc:
+            result = {"ok": False, "reason": type(exc).__name__}
+        annotated["executed"] = bool(result.get("ok", False))
+        annotated["reason"] = str(result.get("reason", "unknown"))
+        out.append(annotated)
+    return out

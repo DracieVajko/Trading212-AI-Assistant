@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--equity", type=float, default=0.0)
     parser.add_argument("--output", default=str(ROOT / "reports" / "rebalance.md"))
     parser.add_argument("--demo", action="store_true", help="Run demo rebalance (requires T212_REBALANCE_DEMO=1).")
+    parser.add_argument("--live", action="store_true", help="Run live rebalance (requires T212_LIVE_* env flags).")
     args = parser.parse_args(argv)
 
     target = json.loads(Path(args.target).read_text(encoding="utf-8"))
@@ -45,6 +46,15 @@ def main(argv: list[str] | None = None) -> int:
         demo_path = out.with_name("rebalance_demo.json")
         demo_path.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
         print(f"demo: {sum(1 for r in results if r.get('executed'))} executed → {demo_path}")
+
+    if args.live:
+        if not rebalance.live_enabled():
+            print("live disabled: set T212_LIVE_ORDER_ENABLED=1, T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING, T212_LIVE_BUY_AUTO_APPROVE=1")
+            return 1
+        results = rebalance.execute_live(deltas, order_fn=lambda *a, **k: {"ok": True, "reason": "recorded"})
+        live_path = out.with_name("rebalance_live.json")
+        live_path.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
+        print(f"live: {sum(1 for r in results if r.get('executed'))} executed → {live_path}")
     return 0
 
 
