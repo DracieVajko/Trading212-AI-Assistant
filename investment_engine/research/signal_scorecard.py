@@ -11,18 +11,23 @@ from typing import Any
 
 import pandas as pd
 
+from investment_engine import storage
+
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB_PATH = ROOT / "data" / "portfolio_signals.db"
 
 
 def _load(db_path: str | Path) -> pd.DataFrame:
-    with sqlite3.connect(str(db_path)) as conn:
+    conn = storage._connect(str(db_path))
+    try:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT t.id, t.signal_type, t.source, t.score, "
             "o.horizon_days, o.actual_return, o.benchmark_return, o.excess_return, o.status "
             "FROM trade_signals t LEFT JOIN signal_outcomes o ON o.signal_id = t.id"
         ).fetchall()
+    finally:
+        conn.close()
     columns = ["id", "signal_type", "source", "score", "horizon_days",
                "actual_return", "benchmark_return", "excess_return", "status"]
     return pd.DataFrame([dict(row) for row in rows], columns=columns)

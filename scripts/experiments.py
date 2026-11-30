@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
 
     champ = sub.add_parser("champion", help="Compare champion with challenger on the same window.")
     champ.add_argument("run_ids", nargs=2)
+    champ.add_argument("--experiment", default=None)
 
     best = sub.add_parser("best", help="Show the best run by metric.")
     best.add_argument("--metric", default="sharpe_ratio")
@@ -63,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "champion":
         result = experiments.champion_challenger(
-            args.experiment or "", args.run_ids[0], args.run_ids[1], db
+            getattr(args, "experiment", None), args.run_ids[0], args.run_ids[1], db
         )
         print(json.dumps(result, sort_keys=True, default=str))
         return 0

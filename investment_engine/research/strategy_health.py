@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pandas as pd
-
 
 def _clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
     return max(low, min(high, float(value)))
@@ -87,14 +85,19 @@ def evaluate(inputs: dict[str, Any], thresholds: dict[str, Any] | None = None) -
         float(inputs.get("metrics", {}).get("exposure", 0.0)),
         float(inputs.get("metrics", {}).get("liquidity", 1.0)),
     )
+    metrics = inputs.get("metrics", {}) or {}
     reasons: list[str] = []
-    if float(inputs.get("drawdown", 0.0)) > float(thresholds.get("drawdown_max", 0.2)):
+    drawdown = float(inputs.get("drawdown", metrics.get("drawdown", 0.0)))
+    sharpe = float(inputs.get("sharpe", metrics.get("sharpe", 0.0)))
+    hit_rate = float(inputs.get("hit_rate", metrics.get("hit_rate", 0.0)))
+    stale_days = int(inputs.get("stale_days", metrics.get("stale_days", 0)))
+    if drawdown > float(thresholds.get("drawdown_max", 0.2)):
         reasons.append("drawdown above threshold")
-    if float(inputs.get("sharpe", 0.0)) < float(thresholds.get("sharpe_min", 1.0)):
+    if sharpe < float(thresholds.get("sharpe_min", 1.0)):
         reasons.append("sharpe below threshold")
-    if float(inputs.get("hit_rate", 0.0)) < float(thresholds.get("hit_rate_min", 0.5)):
+    if hit_rate < float(thresholds.get("hit_rate_min", 0.5)):
         reasons.append("hit rate below threshold")
-    if int(inputs.get("stale_days", 0)) > int(thresholds.get("stale_days_max", 5)):
+    if stale_days > int(thresholds.get("stale_days_max", 5)):
         reasons.append("stale data")
     if drifts:
         reasons.append("weight drift")

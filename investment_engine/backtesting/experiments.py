@@ -150,18 +150,20 @@ def compare_runs(
 
 
 def champion_challenger(
-    experiment: str,
-    champion_id: str,
-    challenger_id: str,
+    experiment: str | None = None,
+    champion_id: str = "",
+    challenger_id: str = "",
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> dict[str, Any]:
-    """Compare two runs only on the same window; never crown an OOS-only run."""
+    """Compare two runs only on the same window/experiment; never crown an OOS-only run."""
     runs = {row["run_id"]: row for row in list_runs(experiment, db_path)}
     for label, run_id in (("champion", champion_id), ("challenger", challenger_id)):
         if run_id not in runs:
             return {"ok": False, "reason": f"missing {label} run: {run_id}"}
     champion = runs[champion_id]
     challenger = runs[challenger_id]
+    if champion.get("experiment") != challenger.get("experiment"):
+        return {"ok": False, "reason": "different experiment"}
     notes = str(champion.get("notes") or "").lower()
     if "test_window" in notes or "oos_only" in notes:
         return {"ok": False, "reason": "champion_is_oos_only"}
