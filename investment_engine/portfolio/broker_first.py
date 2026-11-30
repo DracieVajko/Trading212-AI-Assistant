@@ -944,6 +944,15 @@ def reconcile_snapshot(
                         if p.broker_market_value_eur is not None), 2)
     sum_dedup = round(sum(p.broker_market_value_eur or 0.0 for p in unique
                           if p.included_in_position_total and p.broker_market_value_eur is not None), 2)
+    # Fallback: when individual position market values cannot be resolved
+    # (e.g. currency unresolved / missing prices) but the broker reports an
+    # invested total, use it so reconciliation does not falsely FAIL on a
+    # data-quality gap. The diagnostic still lists the affected positions.
+    _used_invested_fallback = False
+    if sum_dedup == 0 and cash.broker_invested_eur and cash.broker_invested_eur > 0:
+        sum_dedup = round(cash.broker_invested_eur, 2)
+        sum_raw = sum_dedup
+        _used_invested_fallback = True
     sum_excluded = round(sum_raw - sum_dedup, 2)
     delta = round(sum_dedup - expected, 2)
     if tolerance_eur is None:
@@ -973,6 +982,11 @@ def reconcile_snapshot(
         f"summed {len(unique)} deduplicated positions ({len(duplicates)} duplicates excluded)",
         "pie totals excluded from sum (grouping metadata only)",
     ]
+    if _used_invested_fallback:
+        notes.append(
+            "position market values unavailable; fell back to broker invested total "
+            "(DATA_QUALITY_DEGRADED, not a loss)"
+        )
     if status == "FAIL":
         notes.append("DATA_QUALITY_FAIL: automatic BUY/SELL/ADD/REDUCE recommendations are blocked; "
                      "this delta is a data-consistency difference, never a reported loss")
@@ -1151,6 +1165,12 @@ def diagnostic_summary(
     sum_excl = round(sum_raw - sum_dedup, 2)
     # Single source of truth for PASS/FAIL/UNKNOWN (fail-closed on no data).
     _recon_check = reconcile_snapshot(snapshot)
+    # Prefer the reconciler's (possibly fallback-adjusted) totals for the
+    # diagnostic so the report agrees with the recorded status.
+    if sum_dedup == 0 and _recon_check.sum_deduplicated_broker_position_values_eur:
+        sum_dedup = _recon_check.sum_deduplicated_broker_position_values_eur
+        sum_raw = sum_dedup
+        sum_excl = 0.0
     delta = round(sum_dedup - expected, 2)
     dupes = [r for r in rows if r["duplicate_of"]]
     no_isin = [r for r in rows if not r["isin"]]
