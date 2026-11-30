@@ -305,7 +305,8 @@ def recover_aborted_runs(reports_dir: str | Path) -> list[str]:
             _lv.emit_event({"event": "run_recovered_aborted", "run_id": run_id,
                             "stages_completed": stages})
             recovered.append(run_id)
-        except Exception:
+        except Exception as exc:
+            logger.debug("aborted run recovery skipped: %s", type(exc).__name__)
             continue
     return recovered
 

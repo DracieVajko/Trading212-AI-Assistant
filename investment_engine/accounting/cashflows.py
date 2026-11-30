@@ -326,7 +326,8 @@ def _extract_next_params(payload: Any) -> dict[str, str] | None:
                 params = {k: v[0] for k, v in qs.items() if v}
                 if params:
                     return params
-            except Exception:
+            except Exception as exc:
+                logger.debug("pagination key %s skipped: %s", key, type(exc).__name__)
                 continue
     return None
 

@@ -7,8 +7,11 @@ never gain network/client imports (guarded by tests).
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 ADVISORY_GUARD = "> Advisory only — not executed. Confirm manually outside this program."
 
@@ -229,8 +232,8 @@ def build_plans(*, committee_decisions: list[dict[str, Any]],
                     report_day=str(report_day or ""))
                 plan["ladder"] = {k: v for k, v in _ladder.items()
                                   if k not in ("proceeds_destinations",)}
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("advisory action ladder skipped: %s", type(exc).__name__)
             # Funding transparency (advisory only): what the sale would free.
             plan["estimated_proceeds_eur"] = plan["indicative_notional_eur"]
             try:

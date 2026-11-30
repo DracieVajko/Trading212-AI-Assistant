@@ -157,12 +157,13 @@ def run_screener(
                     candidates.at[row.name, "pullback_depth_pct"] = pullback.get("pullback_depth_pct")
                     candidates.at[row.name, "breakout_status"] = breakout.get("status")
                     candidates.at[row.name, "breakout_strength"] = breakout.get("breakout_strength")
-            except Exception:
+            except Exception as exc:
                 # Per-ticker failure must not break the whole screener
+                logger.debug("relative-strength ticker skipped: %s", type(exc).__name__)
                 continue
-    except Exception:
+    except Exception as exc:
         # If benchmark fetch fails, skip RS enrichment entirely
-        pass
+        logger.debug("relative-strength enrichment skipped: %s", type(exc).__name__)
 
     # Compute price targets for each candidate
     try:

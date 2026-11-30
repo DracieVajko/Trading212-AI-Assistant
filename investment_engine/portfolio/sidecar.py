@@ -5,9 +5,12 @@ No account calculations are altered. Target weights are never invented.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _VALID_HORIZONS = {"short_term", "long_term"}
 _VALID_EXECUTION_MODES = {"pie_only", "mixed"}
@@ -163,7 +166,8 @@ def load_sidecar_registry(config_dir: str | Path = "PIEs/config") -> PieSidecarR
             cfg = PieSidecarConfig.from_dict(data, raw_path=str(json_path))
             # Use pie_id as key; also store variant for case-insensitive lookup
             registry.configs[cfg.pie_id] = cfg
-        except Exception:
+        except Exception as exc:
             # Skip invalid sidecar, do not crash
+            logger.debug("pie sidecar skipped (%s): %s", json_path.name, type(exc).__name__)
             continue
     return registry

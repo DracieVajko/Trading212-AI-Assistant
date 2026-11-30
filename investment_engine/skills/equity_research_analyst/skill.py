@@ -130,8 +130,8 @@ def run(inputs: dict[str, Any], provider=None, settings=None, language: str = "E
             pnl = float(row.get("pnl_pct", 0) or 0)
             if pnl < 0:
                 risks.append(f"position P&L {pnl:+.1f}% — review, no averaging-down endorsement")
-        except (TypeError, ValueError):
-            pass
+        except (TypeError, ValueError) as exc:
+            logger.debug("equity note P&L parse skipped: %s", type(exc).__name__)
         scenarios = _build_scenarios(catalysts, risks, thesis)
         what_would_change = _what_would_change(earn, risks, catalysts)
         what_changed = ("new evidence this run: " + "; ".join(catalysts[:2])
