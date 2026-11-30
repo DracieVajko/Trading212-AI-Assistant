@@ -747,7 +747,7 @@ venv, never imported by production).
 py -3.12 scripts/rebalance.py --target target_weights.json --positions positions.json --prices prices.json --cash 1000 --equity 2000 --output reports/rebalance.md
 ```
 
-Advisory by default (no orders). Demo mode only with `T212_REBALANCE_DEMO=1`, which still routes every order through the existing guard/ledger/caps. Live rebalance is not implemented.
+Advisory by default (no orders). Demo mode only with `T212_REBALANCE_DEMO=1`. Live mode only with `T212_LIVE_ORDER_ENABLED=1`, `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`, `T212_LIVE_BUY_AUTO_APPROVE=1`. Every mode routes orders through the existing guard/ledger/caps.
 
 ## Decision quality and strategy health (advisory only)
 
