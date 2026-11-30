@@ -40,6 +40,11 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
     ```cmd
     py -3.12 scripts/rebalance.py --target target_weights.json --positions positions.json --prices prices.json --cash 1000 --equity 2000 --output reports/rebalance.md
     ```
+14. ML baseline (disabled by default; needs `ML_BASELINE_ENABLED=1`):
+    ```cmd
+    set ML_BASELINE_ENABLED=1
+    py -3.12 scripts/ml_baseline.py --features features.csv --labels labels.csv --output reports/ml_baseline.md
+    ```
     Backtest results are advisory research only — they never reach the broker.
 
 Exit codes: `0` ok · `1` report/LLM-stage failure · `2` config/flag error.

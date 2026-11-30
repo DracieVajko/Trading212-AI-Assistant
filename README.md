@@ -730,6 +730,17 @@ py -3.12 scripts/experiments.py compare <run-a> <run-b>
 
 Tests: `py -3.12 -m pytest tests/backtest -q`.
 
+## ML baseline (disabled by default)
+
+```cmd
+set ML_BASELINE_ENABLED=1
+py -3.12 scripts/ml_baseline.py --features features.csv --labels labels.csv --output reports/ml_baseline.md
+```
+
+Pure-numpy logistic regression + walk-forward. Advisory only; never runs in the
+scheduled pipeline. Optional RL experiments live in `experimental/rl/` (separate
+venv, never imported by production).
+
 ## Target-position rebalance (advisory → demo)
 
 ```cmd

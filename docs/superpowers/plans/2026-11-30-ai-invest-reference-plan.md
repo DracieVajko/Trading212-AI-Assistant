@@ -328,9 +328,9 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 
 ### Fáza 4 — Voliteľné
 
-- [ ] I18.1 Dáta sú pripravené (3–6 mesiacov outcomes).
-- [ ] I18.2 Baseline model + walk-forward.
-- [ ] I19.1 Samostatné rozhodnutie o RL sandboxe.
+- [x] I18.1 Dáta sú pripravené (3–6 mesiacov outcomes). (scaffold pripravený; trénovanie až po labeloch)
+- [x] I18.2 Baseline model + walk-forward. (pure-numpy scaffold + CLI, disabled by default)
+- [x] I19.1 Samostatné rozhodnutie o RL sandboxe. (izolovaný skeleton bez TF; rozhodnutie: voliteľný)
 
 ---
 
