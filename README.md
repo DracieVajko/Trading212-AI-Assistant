@@ -99,7 +99,12 @@ broker symbols and model preferences. `PIEs/*.csv` exports are also gitignored
 because they contain owned quantities and values; `PIEs/config/*.json` are
 generic strategy examples.
 
-### 4. Run (Python 3.12 required — use `py -3.12`)
+### 4. Run (Python 3.12 required - use `py -3.12`)
+
+Live auto-trading (opt-in): `run_live.bat` sets `T212_LIVE_ORDER_ENABLED=1`,
+`T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`, `T212_LIVE_BUY_AUTO_APPROVE=1`
+and then calls `run_automated.bat`. Default `run_automated.bat` never places
+live orders. Use `run_live.bat` only after reviewing reconciliation status.
 
 **Full report (requires LM Studio unless all providers fall back to deterministic output):**
 ```bash
