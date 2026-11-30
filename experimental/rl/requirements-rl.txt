@@ -1,0 +1,6 @@
+# Optional - install into a SEPARATE venv, never into the main environment.
+# tensorflow>=2.13
+# ray[rllib]>=2.9
+# gym>=0.26
+# tensortrade
+
