@@ -121,6 +121,49 @@ def test_limit(tmp_path: Path) -> None:
     assert len(_outcomes(signals_db)) == 2
 
 
+def test_limit_batches_unscored_signals(tmp_path: Path) -> None:
+    signals_db = tmp_path / "signals.db"
+    prices_db = tmp_path / "prices.db"
+    _setup(signals_db, prices_db, count=3)
+    first = score_signals.main([
+        "--signals-db", str(signals_db), "--prices-db", str(prices_db),
+        "--benchmark", "SPY", "--horizons", "1,2", "--limit", "1",
+    ])
+    assert first == 0
+    assert len(_outcomes(signals_db)) == 2
+    second = score_signals.main([
+        "--signals-db", str(signals_db), "--prices-db", str(prices_db),
+        "--benchmark", "SPY", "--horizons", "1,2", "--limit", "1",
+    ])
+    assert second == 0
+    assert len(_outcomes(signals_db)) == 4
+
+
+def test_retry_missing_after_backfill(tmp_path: Path) -> None:
+    signals_db = tmp_path / "signals.db"
+    prices_db = tmp_path / "prices.db"
+    _setup(signals_db, prices_db)
+    with sqlite3.connect(prices_db) as conn:
+        conn.execute("DELETE FROM bars WHERE symbol = 'AAPL'")
+    first = score_signals.main([
+        "--signals-db", str(signals_db), "--prices-db", str(prices_db),
+        "--benchmark", "SPY", "--horizons", "1,2",
+    ])
+    assert first == 0
+    assert all(r["status"] == "missing_data" for r in _outcomes(signals_db))
+
+    price_store.upsert_bars("AAPL", _bars(list(range(10, 20))), db_path=prices_db)
+    second = score_signals.main([
+        "--signals-db", str(signals_db), "--prices-db", str(prices_db),
+        "--benchmark", "SPY", "--horizons", "1,2", "--retry-missing",
+    ])
+    assert second == 0
+    rows = _outcomes(signals_db)
+    assert len(rows) == 2
+    assert all(r["status"] == "ok" for r in rows)
+    assert all(r["actual_return"] is not None for r in rows)
+
+
 def test_offline(tmp_path: Path) -> None:
     signals_db = tmp_path / "signals.db"
     prices_db = tmp_path / "prices.db"

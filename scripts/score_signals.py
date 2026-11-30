@@ -30,6 +30,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=None, help="Maximum number of signals to process.")
     parser.add_argument("--dry-run", action="store_true", help="Compute without writing.")
     parser.add_argument(
+        "--retry-missing",
+        action="store_true",
+        help="Recompute signals whose outcomes have status missing_data (e.g. after a price backfill).",
+    )
+    parser.add_argument(
         "--signals-db",
         default=str(ROOT / "data" / "portfolio_signals.db"),
         help="Signals/outcomes SQLite path.",
@@ -49,7 +54,18 @@ def main(argv: list[str] | None = None) -> int:
     storage._connect(signals_db).close()  # ensure tables + migrations exist
     with sqlite3.connect(str(signals_db)) as conn:
         conn.row_factory = sqlite3.Row
-        sql = "SELECT id, ticker, timestamp FROM trade_signals ORDER BY id"
+        if args.retry_missing:
+            sql = (
+                "SELECT DISTINCT t.id, t.ticker, t.timestamp FROM trade_signals t "
+                "JOIN signal_outcomes o ON o.signal_id = t.id "
+                "WHERE o.status = 'missing_data' ORDER BY t.id"
+            )
+        else:
+            sql = (
+                "SELECT id, ticker, timestamp FROM trade_signals t "
+                "WHERE NOT EXISTS (SELECT 1 FROM signal_outcomes o WHERE o.signal_id = t.id) "
+                "ORDER BY id"
+            )
         if args.limit is not None:
             sql += " LIMIT ?"
             rows = conn.execute(sql, (args.limit,)).fetchall()
@@ -57,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
             rows = conn.execute(sql).fetchall()
 
     benchmark_bars = price_store.get_bars(args.benchmark, db_path=args.prices_db)
-    processed = inserted = skipped = missing = 0
+    processed = inserted = skipped = missing = missing_benchmark = 0
     for row in rows:
         bars = price_store.get_bars(row["ticker"], db_path=args.prices_db)
         scored = outcomes.score_signal(
@@ -70,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         for record in scored:
             if record["status"] == "missing_data":
                 missing += 1
+            elif record["status"] == "missing_benchmark":
+                missing_benchmark += 1
             if not args.dry_run:
                 written = storage.store_signal_outcome(
                     signal_id=int(record["signal_id"]),
@@ -79,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                     excess_return=record["excess"],
                     status=str(record["status"]),
                     db_path=str(signals_db),
+                    replace=args.retry_missing,
                 )
                 if written:
                     inserted += 1
@@ -88,7 +107,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = "DRY-RUN" if args.dry_run else "WRITE"
     print(
         f"score_signals [{mode}]: processed={processed} inserted={inserted} "
-        f"skipped={skipped} missing_data={missing} horizons={list(horizons)}"
+        f"skipped={skipped} missing_data={missing} "
+        f"missing_benchmark={missing_benchmark} horizons={list(horizons)}"
     )
     return 0
 

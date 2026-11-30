@@ -32,7 +32,9 @@ def forward_return(
     if len(later) == 0:
         return None
     entry_pos = bars.index.get_loc(later[0])
-    exit_pos = entry_pos + horizon_days
+    # Entry is the open of the first session after ``as_of``; that session is
+    # already exposure day 1, so a 1-day horizon exits at its own close.
+    exit_pos = entry_pos + horizon_days - 1
     if exit_pos >= len(bars):
         return None
     entry_price = bars["open"].iloc[entry_pos]

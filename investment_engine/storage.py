@@ -156,17 +156,28 @@ def store_signal_outcome(
     status: str = "ok",
     evaluated_at: str | None = None,
     db_path: str = DEFAULT_DB_PATH,
+    replace: bool = False,
 ) -> bool:
-    """Store one outcome. Returns False when (signal_id, horizon) already exists."""
+    """Store one outcome. Returns False when (signal_id, horizon) exists and ``replace`` is False."""
     conn = _connect(db_path)
     try:
         existing = conn.execute(
             "SELECT 1 FROM signal_outcomes WHERE signal_id = ? AND horizon_days = ?",
             (signal_id, horizon_days),
         ).fetchone()
-        if existing:
+        if existing and not replace:
             return False
         stamp = evaluated_at or datetime.now().isoformat()
+        if existing:
+            conn.execute(
+                "UPDATE signal_outcomes SET actual_return = ?, benchmark_return = ?, "
+                "excess_return = ?, evaluated_at = ?, status = ?, computed_at = ? "
+                "WHERE signal_id = ? AND horizon_days = ?",
+                (actual_return, benchmark_return, excess_return, stamp, status,
+                 datetime.now().isoformat(), signal_id, horizon_days),
+            )
+            conn.commit()
+            return True
         conn.execute(
             "INSERT INTO signal_outcomes (signal_id, horizon_days, actual_return, "
             "benchmark_return, excess_return, evaluated_at, status, computed_at) "

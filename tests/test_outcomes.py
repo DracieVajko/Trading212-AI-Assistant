@@ -23,8 +23,10 @@ def _bars() -> pd.DataFrame:
 
 
 def test_forward_return_basic() -> None:
+    # Entry at the open of the next session (Jan 2), exit at the close two
+    # sessions later (Jan 3) — not three sessions as the old code did.
     value = outcomes.forward_return(_bars(), "2024-01-01", 2)
-    assert value == pytest.approx(13.5 / 11.0 - 1.0)
+    assert value == pytest.approx(12.5 / 11.0 - 1.0)
 
 
 def test_forward_return_missing() -> None:
@@ -35,7 +37,7 @@ def test_forward_return_missing() -> None:
 
 def test_benchmark_return_basic() -> None:
     value = outcomes.benchmark_return(_bars(), "2024-01-01", 2)
-    assert value == pytest.approx(13.5 / 11.0 - 1.0)
+    assert value == pytest.approx(12.5 / 11.0 - 1.0)
 
 
 def test_score_signal_ok() -> None:
