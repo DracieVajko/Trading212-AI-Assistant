@@ -277,7 +277,7 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
   duplicate skip, offline fixture.
 - [x] I3.1 `docs/data_dictionary.md` pre `market_data.db`,
   `portfolio_signals.db`, `history.db`, `research.db`.
-- [ ] I4.1 Rozhodnúť a zapísať osud vectorbt engine (ADR).
+- [x] I4.1 Rozhodnúť a zapísať osud vectorbt engine (ADR).
 
 ### Fáza 1 — Research loop
 
