@@ -28,7 +28,18 @@ def _connect(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     _create_tables(conn)
+    _migrate_signal_outcomes(conn)
     return conn
+
+
+def _migrate_signal_outcomes(conn: sqlite3.Connection) -> None:
+    """Add newer outcome columns to databases created by older versions."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(signal_outcomes)").fetchall()}
+    if "status" not in columns:
+        conn.execute("ALTER TABLE signal_outcomes ADD COLUMN status TEXT DEFAULT 'ok'")
+    if "computed_at" not in columns:
+        conn.execute("ALTER TABLE signal_outcomes ADD COLUMN computed_at TEXT")
+    conn.commit()
 
 
 def _create_tables(conn: sqlite3.Connection) -> None:
@@ -65,6 +76,9 @@ def _create_tables(conn: sqlite3.Connection) -> None:
             benchmark_return REAL,
             excess_return REAL,
             evaluated_at TEXT,
+            status TEXT DEFAULT 'ok',
+            computed_at TEXT,
+            UNIQUE (signal_id, horizon_days),
             FOREIGN KEY (signal_id) REFERENCES trade_signals(id)
         );
 
@@ -129,6 +143,42 @@ def store_trade_signal(run_id: str, ticker: str, signal_type: str, score: float,
     except Exception as exc:
         logger.warning("storage: failed to store signal: %s", type(exc).__name__)
         return 0
+    finally:
+        conn.close()
+
+
+def store_signal_outcome(
+    signal_id: int,
+    horizon_days: int,
+    actual_return: float | None = None,
+    benchmark_return: float | None = None,
+    excess_return: float | None = None,
+    status: str = "ok",
+    evaluated_at: str | None = None,
+    db_path: str = DEFAULT_DB_PATH,
+) -> bool:
+    """Store one outcome. Returns False when (signal_id, horizon) already exists."""
+    conn = _connect(db_path)
+    try:
+        existing = conn.execute(
+            "SELECT 1 FROM signal_outcomes WHERE signal_id = ? AND horizon_days = ?",
+            (signal_id, horizon_days),
+        ).fetchone()
+        if existing:
+            return False
+        stamp = evaluated_at or datetime.now().isoformat()
+        conn.execute(
+            "INSERT INTO signal_outcomes (signal_id, horizon_days, actual_return, "
+            "benchmark_return, excess_return, evaluated_at, status, computed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (signal_id, horizon_days, actual_return, benchmark_return,
+             excess_return, stamp, status, datetime.now().isoformat()),
+        )
+        conn.commit()
+        return True
+    except Exception as exc:
+        logger.warning("storage: failed to store outcome: %s", type(exc).__name__)
+        return False
     finally:
         conn.close()
 

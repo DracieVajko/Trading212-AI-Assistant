@@ -271,8 +271,8 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
   prázdny výsledok, žiadny network.
 - [x] I1.4 Backfill z `yfinance` do `data/market_data.db` (manuálne, raz).
 - [x] I2.1 Implementovať `investment_engine/research/outcomes.py`.
-- [ ] I2.2 `scripts/score_signals.py` s `--horizons 1,5,20`, `--benchmark SPY`.
-- [ ] I2.3 Zapisovať do `signal_outcomes` idempotentne (unique signal_id+horizon).
+- [x] I2.2 `scripts/score_signals.py` s `--horizons 1,5,20`, `--benchmark SPY`.
+- [x] I2.3 Zapisovať do `signal_outcomes` idempotentne (unique signal_id+horizon).
 - [ ] I2.4 Testy: forward return, benchmark alignment, missing price,
   duplicate skip, offline fixture.
 - [ ] I3.1 `docs/data_dictionary.md` pre `market_data.db`,
