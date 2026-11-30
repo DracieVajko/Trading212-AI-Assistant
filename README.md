@@ -730,6 +730,16 @@ py -3.12 scripts/experiments.py compare <run-a> <run-b>
 
 Tests: `py -3.12 -m pytest tests/backtest -q`.
 
+## Decision quality and strategy health (advisory only)
+
+```cmd
+py -3.12 scripts/signal_scorecard.py --db data/portfolio_signals.db --output reports/signal_scorecard.md
+py -3.12 scripts/strategy_health.py --input reports/strategy_health_input.json --output reports/strategy_health.md
+py -3.12 scripts/data_health.py --symbols AAPL MSFT --db data/market_data.db --as-of 2024-01-05 --output reports/data_health
+```
+
+These reports are advisory: no orders, no broker calls, no schedulers.
+
 ## Roadmap
 
 Planned, not implemented yet (the flags are documented today, argparse rejects

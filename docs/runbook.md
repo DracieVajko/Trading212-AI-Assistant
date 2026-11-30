@@ -25,7 +25,12 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
    (also `--analyze`, `--export <path>`). Read-only.
 10. Cleanup old artifacts: `cleanup.bat` (respects 30-day retention; never touches sources).
 11. Advisory backtest research: run one strategy, log the run, render a tear sheet:
+12. Decision quality (advisory, offline):
     ```cmd
+    py -3.12 scripts/signal_scorecard.py --db data/portfolio_signals.db --output reports/signal_scorecard.md
+    py -3.12 scripts/strategy_health.py --input reports/strategy_health_input.json --output reports/strategy_health.md
+    py -3.12 scripts/data_health.py --symbols AAPL MSFT --db data/market_data.db --output reports/data_health
+    ```    ```cmd
     py -3.12 scripts/backtest.py run --config experimental/backtest/config/tech_pie_pullback_v1.json --data tests/backtest/fixtures/sample_ohlcv.csv --fx experimental/backtest/config/fx_rates.json --output reports/backtest/smoke
     py -3.12 scripts/experiments.py log --run-json reports/backtest/smoke/run_<hash>.json
     py -3.12 scripts/backtest.py report --run-json reports/backtest/smoke/run_<hash>.json

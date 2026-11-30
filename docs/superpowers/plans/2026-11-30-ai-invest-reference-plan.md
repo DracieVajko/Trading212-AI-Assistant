@@ -303,19 +303,19 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 
 ### Fáza 2 — Decision quality
 
-- [ ] I10.1 Scorecard agregácie (hit rate, excess, IC).
-- [ ] I10.2 Report `reports/signal_scorecard.md`.
-- [ ] I11.1 Champion/challenger porovnanie na rovnakom okne.
-- [ ] I11.2 Pravidlo: žiadny tuning na testovacom okne.
-- [ ] I12.1 `scripts/strategy_health.py`.
-- [ ] I12.2 Prahy: drawdown, Sharpe delta, hit-rate delta, stale data.
-- [ ] I12.3 Weight drift monitor: cieľové váhy vs aktuálne váhy; alert pri
+- [x] I10.1 Scorecard agregácie (hit rate, excess, IC).
+- [x] I10.2 Report `reports/signal_scorecard.md`.
+- [x] I11.1 Champion/challenger porovnanie na rovnakom okne.
+- [x] I11.2 Pravidlo: žiadny tuning na testovacom okne.
+- [x] I12.1 `scripts/strategy_health.py`.
+- [x] I12.2 Prahy: drawdown, Sharpe delta, hit-rate delta, stale data.
+- [x] I12.3 Weight drift monitor: cieľové váhy vs aktuálne váhy; alert pri
   odchýlke.
-- [ ] I12.4 Strategy risk score (5 premenných: volatilita, drawdown,
+- [x] I12.4 Strategy risk score (5 premenných: volatilita, drawdown,
   koncentrácia, expozícia, likvidita) → zelená/žltá/červená + návrh trim.
-- [ ] I12.5 „Strategy washer“ koncept: sleduj stratégiu cez čas, nie len
+- [x] I12.5 „Strategy washer“ koncept: sleduj stratégiu cez čas, nie len
   posledný beh.
-- [ ] I13.1 Run manifest: freshness, gaps, failed tickers, phase timings.
+- [x] I13.1 Run manifest: freshness, gaps, failed tickers, phase timings.
 
 ### Fáza 3 — Portfolio execution
 
