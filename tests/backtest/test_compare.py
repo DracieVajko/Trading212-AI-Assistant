@@ -8,7 +8,7 @@ import pytest
 import uuid
 import shutil
 
-from experimental.backtest.compare import run_comparison
+from investment_engine.backtesting.compare import run_comparison
 
 FX = Path("experimental/backtest/config/fx_rates.json")
 STRAT_CFG = Path("experimental/backtest/config/tech_pie_pullback_v1.json")
@@ -240,12 +240,12 @@ def test_output_files_deterministic():
 
 def test_no_forbidden_imports_in_benchmarks_and_compare():
     import pathlib
-    for fpath in ["experimental/backtest/benchmarks.py", "experimental/backtest/compare.py"]:
+    for fpath in ["investment_engine/backtesting/benchmarks.py", "investment_engine/backtesting/compare.py"]:
         text = pathlib.Path(fpath).read_text(encoding="utf-8")
         for forbidden in ["trading212", "yfinance", "requests", "openai", "anthropic", "llm", "api.env", "os.environ"]:
             if f"import {forbidden}" in text or f"from {forbidden}" in text:
                 assert False, f"Forbidden import {forbidden} found in {fpath}"
-    assert "requests" not in Path("experimental/backtest/compare.py").read_text()
+    assert "requests" not in Path("investment_engine/backtesting/compare.py").read_text()
 
 
 def test_known_synthetic_relative_sign():

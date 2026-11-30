@@ -3,10 +3,10 @@ import pandas as pd
 from pathlib import Path
 import json
 
-from experimental.backtest.io import load_ohlcv_from_dataframe
-from experimental.backtest.strategy.tech_pie_pullback_v1 import TechPiePullbackV1
-from experimental.backtest.engine import BacktestEngine
-from experimental.backtest.validate import ValidationError
+from investment_engine.backtesting.io import load_ohlcv_from_dataframe
+from investment_engine.backtesting.strategy.tech_pie_pullback_v1 import TechPiePullbackV1
+from investment_engine.backtesting.engine import BacktestEngine
+from investment_engine.backtesting.validate import ValidationError
 
 FX = Path("experimental/backtest/config/fx_rates.json")
 CFG_PATH = Path("experimental/backtest/config/tech_pie_pullback_v1.json")
@@ -51,7 +51,7 @@ def test_earnings_blackout_blocks_entry():
     # We'll use the real strategy but override indicators by patching add_daily_indicators to return favorable values
 
     from unittest.mock import patch
-    import experimental.backtest.strategy.tech_pie_pullback_v1 as strat_mod
+    import investment_engine.backtesting.strategy.tech_pie_pullback_v1 as strat_mod
 
     # Create favorable price pattern: need SMA20 etc. We'll create trending data where pullback occurs
     # Simpler: test blackout by checking that a would-be entry date inside blackout window produces signal 0

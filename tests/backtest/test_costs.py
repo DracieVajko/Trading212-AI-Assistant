@@ -3,10 +3,10 @@ import pandas as pd
 from pathlib import Path
 import json
 
-from experimental.backtest.costs import CostsConfig, apply_costs
-from experimental.backtest.io import load_ohlcv_from_dataframe
-from experimental.backtest.engine import BacktestEngine
-from experimental.backtest.strategy.base import StrategyBase
+from investment_engine.backtesting.costs import CostsConfig, apply_costs
+from investment_engine.backtesting.io import load_ohlcv_from_dataframe
+from investment_engine.backtesting.engine import BacktestEngine
+from investment_engine.backtesting.strategy.base import StrategyBase
 
 FX = Path("experimental/backtest/config/fx_rates.json")
 

@@ -49,7 +49,7 @@ def _config(tmp_path, csv, folds, min_train=60):
 def test_walkforward_oos_and_embargo(tmp_path):
     import pandas as pd
 
-    from experimental.backtest.walkforward import run_walkforward
+    from investment_engine.backtesting.walkforward import run_walkforward
 
     csv = tmp_path / "data.csv"
     _synthetic_csv(csv)
@@ -75,7 +75,7 @@ def test_walkforward_oos_and_embargo(tmp_path):
 
 
 def test_walkforward_deterministic(tmp_path):
-    from experimental.backtest.walkforward import run_walkforward
+    from investment_engine.backtesting.walkforward import run_walkforward
 
     csv = tmp_path / "data.csv"
     _synthetic_csv(csv)
@@ -92,7 +92,7 @@ def test_walkforward_deterministic(tmp_path):
 def test_walkforward_fail_closed_and_contained(tmp_path):
     import pytest
 
-    from experimental.backtest.walkforward import run_walkforward
+    from investment_engine.backtesting.walkforward import run_walkforward
 
     csv = tmp_path / "data.csv"
     _synthetic_csv(csv, days=100)
@@ -114,6 +114,6 @@ def test_walkforward_fail_closed_and_contained(tmp_path):
 
 
 def test_walkforward_no_forbidden_imports():
-    src = Path("experimental/backtest/walkforward.py").read_text(encoding="utf-8")
+    src = Path("investment_engine/backtesting/walkforward.py").read_text(encoding="utf-8")
     for forbidden in ("trading212", "yfinance", "requests", "api.env", "LLM", "provider"):
         assert forbidden not in src

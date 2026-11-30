@@ -88,7 +88,7 @@ def run_comparison(config_path: str | Path) -> dict:
 
     # Extract fields with defaults
     strategy_cfg_path = Path(cfg.get("strategy_config_path", "experimental/backtest/config/tech_pie_pullback_v1.json"))
-    data_input_path = Path(cfg.get("data_input_path", "experimental/tests/fixtures/sample_ohlcv.csv"))
+    data_input_path = Path(cfg.get("data_input_path", "tests/backtest/fixtures/sample_ohlcv.csv"))
     fx_cfg_path = Path(cfg.get("fx_config_path", "experimental/backtest/config/fx_rates.json"))
     output_dir = Path(cfg.get("output_dir", "experimental/reports"))
     start_date = cfg.get("start_date")

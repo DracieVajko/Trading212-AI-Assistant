@@ -1,12 +1,13 @@
-"""Isolated experimental backtest module - advisory research only.
+"""Compatibility wrapper — canonical code is in investment_engine.backtesting."""
 
-No broker API calls, no live data, no secrets, no automated trading.
-All inputs are local CSV/parquet OHLCV with explicit EUR normalization.
+from investment_engine.backtesting import (  # noqa: F401
+    BacktestEngine, CostsConfig, Metrics, ValidationError, ValidationReport,
+    compute_metrics, metrics_to_dict, run_comparison, run_walkforward,
+    validate_dataframe,
+)
 
-This package is not integrated with the production pipeline. See
-``experimental/README.md`` for its status, test command, and migration rule.
-"""
-
-from experimental.backtest.validate import ValidationError, ValidationReport, validate_dataframe
-
-__all__ = ["ValidationError", "ValidationReport", "validate_dataframe"]
+__all__ = [
+    "BacktestEngine", "CostsConfig", "Metrics", "ValidationError",
+    "ValidationReport", "compute_metrics", "metrics_to_dict",
+    "run_comparison", "run_walkforward", "validate_dataframe",
+]

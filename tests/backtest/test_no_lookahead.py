@@ -2,8 +2,8 @@
 import pandas as pd
 import numpy as np
 
-from experimental.backtest.strategy.tech_pie_pullback_v1 import TechPiePullbackV1
-from experimental.backtest.io import load_ohlcv_from_dataframe
+from investment_engine.backtesting.strategy.tech_pie_pullback_v1 import TechPiePullbackV1
+from investment_engine.backtesting.io import load_ohlcv_from_dataframe
 from pathlib import Path
 import json
 
@@ -71,8 +71,8 @@ def test_future_extreme_bar_does_not_change_earlier_signal():
 
 def test_fill_on_next_open_not_same_close():
     # Create minimal engine test: signal at close[t] must fill at open[t+1]
-    from experimental.backtest.engine import BacktestEngine
-    from experimental.backtest.strategy.base import StrategyBase
+    from investment_engine.backtesting.engine import BacktestEngine
+    from investment_engine.backtesting.strategy.base import StrategyBase
     # Create 60 days of flat data with one engineered pullback
     dates = pd.bdate_range("2023-01-02", periods=60, tz="UTC")
     # Need to engineer conditions: make weekly gate true requires 50/200 SMA etc. That's hard with short data.
@@ -108,7 +108,7 @@ def test_fill_on_next_open_not_same_close():
     df_raw.loc[target_idx + 1, "high"] = 1000.0
     df_raw.loc[target_idx + 1, "low"] = 998.0
     # Need to ensure validation passes (high>low, etc, gaps ok)
-    from experimental.backtest.io import load_ohlcv_from_dataframe
+    from investment_engine.backtesting.io import load_ohlcv_from_dataframe
     df, meta = load_ohlcv_from_dataframe(df_raw, FX)
     cfg = _load_config()
     cfg["risk"]["max_alloc_per_instrument_pct"] = 50  # allow larger to see fill

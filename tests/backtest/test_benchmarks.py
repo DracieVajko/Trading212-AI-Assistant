@@ -3,9 +3,9 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 
-from experimental.backtest.benchmarks import equal_weight_buy_and_hold, periodic_equal_weight_rebalance
-from experimental.backtest.costs import CostsConfig
-from experimental.backtest.io import load_ohlcv_from_dataframe
+from investment_engine.backtesting.benchmarks import equal_weight_buy_and_hold, periodic_equal_weight_rebalance
+from investment_engine.backtesting.costs import CostsConfig
+from investment_engine.backtesting.io import load_ohlcv_from_dataframe
 
 FX = Path("experimental/backtest/config/fx_rates.json")
 

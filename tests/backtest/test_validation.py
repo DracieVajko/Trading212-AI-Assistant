@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from experimental.backtest.io import load_ohlcv_from_dataframe
-from experimental.backtest.validate import validate_dataframe, ValidationError
-from experimental.backtest.engine import BacktestEngine
+from investment_engine.backtesting.io import load_ohlcv_from_dataframe
+from investment_engine.backtesting.validate import validate_dataframe, ValidationError
+from investment_engine.backtesting.engine import BacktestEngine
 from pathlib import Path
 
 
@@ -152,10 +152,10 @@ def test_no_trades_when_validation_fails():
     df, meta = load_ohlcv_from_dataframe(df_raw, FX)
     engine = BacktestEngine("experimental/backtest/config/tech_pie_pullback_v1.json", FX)
     with pytest.raises(ValidationError):
-        engine.run_and_write(df, meta, output_dir="experimental/tests/fixtures/tmp_should_not_exist")
+        engine.run_and_write(df, meta, output_dir="tests/backtest/fixtures/tmp_should_not_exist")
     # Ensure no files written
     import pathlib
-    tmp = pathlib.Path("experimental/tests/fixtures/tmp_should_not_exist")
+    tmp = pathlib.Path("tests/backtest/fixtures/tmp_should_not_exist")
     if tmp.exists():
         # Should not contain equity files
         assert len(list(tmp.glob("*.csv"))) == 0

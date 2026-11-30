@@ -2,7 +2,7 @@
 import pandas as pd
 from pathlib import Path
 
-from experimental.backtest.io import load_ohlcv_from_dataframe, load_ohlcv
+from investment_engine.backtesting.io import load_ohlcv_from_dataframe, load_ohlcv
 
 FX = Path("experimental/backtest/config/fx_rates.json")
 

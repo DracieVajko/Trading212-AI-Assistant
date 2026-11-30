@@ -281,10 +281,10 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 
 ### Fáza 1 — Research loop
 
-- [ ] I5.1 Presunúť sandbox moduly do `investment_engine/backtesting/`.
+- [x] I5.1 Presunúť sandbox moduly do `investment_engine/backtesting/`.
 - [ ] I5.2 Zachovať `experimental/backtest` ako tenký wrapper alebo redirect.
 - [ ] I5.3 Aktualizovať importy a `experimental/README.md`.
-- [ ] I5.4 Spustiť `pytest experimental/tests` a nové `tests/test_backtest_*`.
+- [x] I5.4 Spustiť `pytest experimental/tests` a nové `tests/test_backtest_*`.
 - [ ] I6.1 CLI `scripts/backtest.py run --config ...`.
 - [ ] I6.2 CLI `scripts/backtest.py walkforward --config ...`.
 - [ ] I6.3 CLI `scripts/backtest.py compare --runs ...`.

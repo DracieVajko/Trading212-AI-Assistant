@@ -2,7 +2,7 @@
 import pandas as pd
 import numpy as np
 
-from experimental.backtest.indicators import (
+from investment_engine.backtesting.indicators import (
     sma, ema, wilder_rma, rsi, rsi_sma_variant,
     atr, atr_sma_variant,
     macd, bollinger_bands, adx, adx_sma_variant,
