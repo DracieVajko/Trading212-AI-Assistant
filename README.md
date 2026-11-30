@@ -101,10 +101,11 @@ generic strategy examples.
 
 ### 4. Run (Python 3.12 required - use `py -3.12`)
 
-Live auto-trading (opt-in): `run_live.bat` sets `T212_LIVE_ORDER_ENABLED=1`,
+Live auto-trading: `run_automated.bat` sets `T212_LIVE_ORDER_ENABLED=1`,
 `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`, `T212_LIVE_BUY_AUTO_APPROVE=1`
-and then calls `run_automated.bat`. Default `run_automated.bat` never places
-live orders. Use `run_live.bat` only after reviewing reconciliation status.
+by default (explicit user approval 2026-11-30). External overrides win
+(set any to `0` before launching to disable live auto-orders). `run_live.bat`
+is kept as a thin wrapper for backward compatibility.
 
 **Full report (requires LM Studio unless all providers fall back to deterministic output):**
 ```bash
