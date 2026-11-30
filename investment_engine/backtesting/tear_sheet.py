@@ -30,22 +30,31 @@ def _value(metrics: dict[str, Any], key: str, suffix: str) -> str:
 
 def _rows(result: dict[str, Any]) -> list[tuple[str, str]]:
     metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
+    variants = result.get("all_metrics")
+    if not metrics and isinstance(variants, dict):
+        metrics = dict(variants.get("strategy") or {})
     rows = [(label, _value(metrics, key, suffix)) for label, key, suffix in _METRICS]
     costs = result.get("costs")
     if isinstance(costs, dict) and isinstance(costs.get("total_eur"), (int, float)):
         rows.append(("Costs", f"EUR {float(costs['total_eur']):.2f}"))
     benchmark = result.get("benchmark")
+    if not isinstance(benchmark, dict) and isinstance(variants, dict):
+        benchmark = dict(variants.get("buy_and_hold") or variants.get("periodic_rebalance") or {})
     if isinstance(benchmark, dict):
         rows.append(("Benchmark CAGR", _value(benchmark, "cagr", "%")))
         rows.append(("Benchmark Sharpe", _value(benchmark, "sharpe_ratio", "")))
     return rows
 
 
+def _md_escape(value: str) -> str:
+    return value.replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def render_markdown(result: dict[str, Any]) -> str:
     if not isinstance(result, dict):
         result = {}
-    run_id = str(result.get("run_id", "n/a"))
-    strategy = str(result.get("strategy_name", "n/a"))
+    run_id = _md_escape(str(result.get("run_id", "n/a")))
+    strategy = _md_escape(str(result.get("strategy_name", "n/a")))
     lines = [
         f"# Backtest tear sheet — {run_id}",
         "",

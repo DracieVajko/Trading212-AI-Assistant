@@ -1,9 +1,9 @@
 {
   "_comment": "Walk-forward OOS template. Folds are explicit date ranges; single-period runs stay in-sample by definition.",
   "strategy_config_path": "experimental/backtest/config/tech_pie_pullback_v1.json",
-  "data_input_path": "experimental/tests/fixtures/sample_ohlcv.csv",
+  "data_input_path": "tests/backtest/fixtures/sample_ohlcv.csv",
   "fx_config_path": "experimental/backtest/config/fx_rates.json",
-  "output_dir": "experimental/reports",
+  "output_dir": "reports/backtest",
   "warmup_bars": 60,
   "embargo_bdays": 5,
   "minimum_train_bars": 60,
@@ -12,3 +12,4 @@
     {"train_start": "2020-01-01", "train_end": "2021-12-31", "test_start": "2022-01-01", "test_end": "2022-06-30"}
   ]
 }
+

@@ -22,6 +22,14 @@ from investment_engine.backtesting.validate import validate_dataframe, Validatio
 from investment_engine.backtesting.costs import CostsConfig
 from investment_engine.backtesting.metrics import compute_metrics, metrics_to_dict
 from investment_engine.backtesting.benchmarks import equal_weight_buy_and_hold, periodic_equal_weight_rebalance
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return path == root
+
+
 from investment_engine.backtesting.engine import BacktestEngine
 
 
@@ -76,7 +84,7 @@ def _concentration_stats(equity_curve: pd.Series, mv_series: pd.Series | None) -
     return {"avg_gross_exposure": round(avg_gross, 4), "max_weight": round(avg_gross, 4)}
 
 
-def run_comparison(config_path: str | Path) -> dict:
+def run_comparison(config_path: str | Path, output_dir: str | Path | None = None) -> dict:
     """
     Run full comparison. Returns result dict and writes artifacts to experimental/reports/.
     Raises ValidationError / ValueError on fail-closed conditions.
@@ -90,7 +98,7 @@ def run_comparison(config_path: str | Path) -> dict:
     strategy_cfg_path = Path(cfg.get("strategy_config_path", "experimental/backtest/config/tech_pie_pullback_v1.json"))
     data_input_path = Path(cfg.get("data_input_path", "tests/backtest/fixtures/sample_ohlcv.csv"))
     fx_cfg_path = Path(cfg.get("fx_config_path", "experimental/backtest/config/fx_rates.json"))
-    output_dir = Path(cfg.get("output_dir", "experimental/reports"))
+    output_dir = Path(output_dir or cfg.get("output_dir", "reports/backtest"))
     start_date = cfg.get("start_date")
     end_date = cfg.get("end_date")
     initial_equity = float(cfg.get("initial_equity", 10000.0))
@@ -114,14 +122,14 @@ def run_comparison(config_path: str | Path) -> dict:
     # Safety: output_dir must be inside experimental/reports
     # Resolve and check prefix
     out_resolved = output_dir.resolve()
-    exp_reports_resolved = Path("experimental/reports").resolve()
-    # Allow if out_resolved is exactly exp_reports or child
-    try:
-        out_resolved.relative_to(exp_reports_resolved)
-    except ValueError:
-        # Also allow if output_dir == "experimental/reports" relative
-        if out_resolved != exp_reports_resolved:
-            raise ValueError(f"Output dir must be inside experimental/reports/, got {output_dir}")
+    allowed_roots = [
+        Path("reports/backtest").resolve(),
+        Path("experimental/reports").resolve(),
+    ]
+    if not any(_inside(out_resolved, root) for root in allowed_roots):
+        raise ValueError(
+            f"Output dir must be inside reports/backtest/ or experimental/reports/, got {output_dir}"
+        )
 
     # Random seed if any
     np.random.seed(random_seed)

@@ -27,8 +27,8 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
 11. Advisory backtest research: run one strategy, log the run, render a tear sheet:
     ```cmd
     py -3.12 scripts/backtest.py run --config experimental/backtest/config/tech_pie_pullback_v1.json --data tests/backtest/fixtures/sample_ohlcv.csv --fx experimental/backtest/config/fx_rates.json --output reports/backtest/smoke
-    py -3.12 scripts/experiments.py log --run-json reports/backtest/smoke/metrics_a290bdd4.json
-    py -3.12 scripts/backtest.py report --run-json reports/backtest/smoke/metrics_a290bdd4.json
+    py -3.12 scripts/experiments.py log --run-json reports/backtest/smoke/run_<hash>.json
+    py -3.12 scripts/backtest.py report --run-json reports/backtest/smoke/run_<hash>.json
     ```
     Backtest results are advisory research only — they never reach the broker.
 

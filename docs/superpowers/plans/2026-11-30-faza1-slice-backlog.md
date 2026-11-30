@@ -40,7 +40,7 @@ P1.1 Povýšiť sandbox kód do investment_engine/backtesting (ponechať staré 
 - V nových moduloch nahradiť `experimental.backtest.` → `investment_engine.backtesting.`.
 - Defaultné config cesty ponechať (`experimental/backtest/config/...`) — configs zostávajú v experimental.
 - Staré `experimental/backtest/*.py` **ponechať** v tomto slice (P1.2 ich odstráni).
-- `__init__.py` exportuje sandbox API: `BacktestEngine`, `BacktestConfig` (z costs), `Metrics`, `compute_metrics`, `run_walkforward`, `run_comparison`, `validate_dataframe`.
+- `__init__.py` exportuje sandbox API: `BacktestEngine`, `CostsConfig` (z costs), `Metrics`, `compute_metrics`, `run_walkforward`, `run_comparison`, `validate_dataframe`.
 - Žiadne exporty z archivovaného vectorbt engine.
 
 **Testy (RED first):**

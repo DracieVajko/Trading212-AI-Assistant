@@ -322,4 +322,4 @@ def test_outputs_only_inside_experimental_reports_and_no_network():
         cfg_path.write_text(json.dumps(comp_cfg), encoding="utf-8")
         with pytest.raises(ValueError) as exc:
             run_comparison(cfg_path)
-        assert "inside experimental/reports" in str(exc.value)
+        assert "inside reports/backtest/ or experimental/reports/" in str(exc.value)

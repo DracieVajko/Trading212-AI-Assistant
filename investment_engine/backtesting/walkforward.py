@@ -32,27 +32,38 @@ def _resolve_output_dir(output_dir: str | Path) -> Path:
     out = Path(output_dir)
     if not out.is_absolute():
         out = Path.cwd() / out
-    root = (Path.cwd() / "experimental" / "reports").resolve()
-    try:
-        out.resolve().relative_to(root)
-    except ValueError:
-        raise ValueError(f"Output dir must be inside experimental/reports/, got {output_dir}")
+    roots = [
+        (Path.cwd() / "reports" / "backtest").resolve(),
+        (Path.cwd() / "experimental" / "reports").resolve(),
+    ]
+    if not any(_inside(out.resolve(), root) for root in roots):
+        raise ValueError(
+            f"Output dir must be inside reports/backtest/ or experimental/reports/, got {output_dir}"
+        )
     out.mkdir(parents=True, exist_ok=True)
     return out
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return path == root
 
 
 def _run_id(*hashes: str) -> str:
     return hashlib.sha256("|".join(hashes).encode("utf-8")).hexdigest()[:12]
 
 
-def run_walkforward(config_path: str | Path) -> dict:
+def run_walkforward(config_path: str | Path, output_dir: str | Path | None = None) -> dict:
     """Run walk-forward OOS evaluation. Raises on validation/coverage failure."""
     cfg_path = Path(config_path)
     cfg = json.loads(cfg_path.read_bytes().decode("utf-8"))
     strategy_path = cfg["strategy_config_path"]
     data_path = cfg["data_input_path"]
     fx_path = cfg.get("fx_config_path", "experimental/backtest/config/fx_rates.json")
-    output_dir = _resolve_output_dir(cfg.get("output_dir", "experimental/reports"))
+    output_dir = _resolve_output_dir(output_dir or cfg.get("output_dir", "reports/backtest"))
     folds = cfg.get("folds")
     if not folds:
         raise ValueError("walkforward config needs explicit 'folds' (train/test date ranges)")

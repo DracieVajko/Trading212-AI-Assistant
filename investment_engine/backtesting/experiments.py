@@ -92,6 +92,10 @@ def log_run(
             return None
         experiment = str(result.get("experiment") or result["strategy_name"])
         conn.execute(
+            "INSERT OR IGNORE INTO experiments (name, description) VALUES (?, ?)",
+            (experiment, result.get("description")),
+        )
+        conn.execute(
             "INSERT INTO runs (run_id, created_at, git_commit, experiment, "
             "config_hash, data_hash, start_date, end_date, metrics_json, "
             "params_json, artifact_dir, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

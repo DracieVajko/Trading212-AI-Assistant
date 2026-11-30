@@ -31,7 +31,10 @@ def test_run_dispatch(monkeypatch, tmp_path) -> None:
 
 def test_walkforward_dispatch(monkeypatch) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(cli.walkforward, "run_walkforward", lambda cfg: seen.append(cfg) or {"run_id": "x"})
+    monkeypatch.setattr(
+        cli.walkforward, "run_walkforward",
+        lambda cfg, **kwargs: seen.append(cfg) or {"run_id": "x", "folds": []},
+    )
     code = cli.main(["walkforward", "--config", "wf.json"])
     assert code == 0
     assert seen == ["wf.json"]
@@ -39,7 +42,10 @@ def test_walkforward_dispatch(monkeypatch) -> None:
 
 def test_compare_dispatch(monkeypatch) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(cli.compare, "run_comparison", lambda cfg: seen.append(cfg) or {"run_id": "y"})
+    monkeypatch.setattr(
+        cli.compare, "run_comparison",
+        lambda cfg, **kwargs: seen.append(cfg) or {"run_id": "y"},
+    )
     code = cli.main(["compare", "--config", "cmp.json"])
     assert code == 0
     assert seen == ["cmp.json"]
@@ -60,7 +66,7 @@ def test_offline(monkeypatch) -> None:
             raise AssertionError("network import in backtest CLI")
         return real_import(name, *args, **kwargs)
 
-    monkeypatch.setattr(cli.compare, "run_comparison", lambda cfg: {"run_id": "z"})
+    monkeypatch.setattr(cli.compare, "run_comparison", lambda cfg, **kwargs: {"run_id": "z"})
     builtins.__import__ = blocked
     try:
         code = cli.main(["compare", "--config", "cfg.json"])
