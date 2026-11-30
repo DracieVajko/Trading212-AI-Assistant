@@ -27,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
     cmp = sub.add_parser("compare", help="Compare two runs.")
     cmp.add_argument("run_ids", nargs=2)
 
+    champ = sub.add_parser("champion", help="Compare champion with challenger on the same window.")
+    champ.add_argument("run_ids", nargs=2)
+
     best = sub.add_parser("best", help="Show the best run by metric.")
     best.add_argument("--metric", default="sharpe_ratio")
     best.add_argument("--experiment", default=None)
@@ -56,6 +59,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "compare":
         for run_id, row in experiments.compare_runs(args.run_ids[0], args.run_ids[1], db).items():
             print(f"{run_id}: {json.dumps(row['metrics'], sort_keys=True)}")
+        return 0
+
+    if args.command == "champion":
+        result = experiments.champion_challenger(
+            args.experiment or "", args.run_ids[0], args.run_ids[1], db
+        )
+        print(json.dumps(result, sort_keys=True, default=str))
         return 0
 
     row = experiments.best_run(args.experiment, args.metric, db)
