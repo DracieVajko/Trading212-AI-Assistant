@@ -270,7 +270,7 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 - [x] I1.3 Testy: upsert idempotencia, chýbajúce dni, split/dividend flag,
   prázdny výsledok, žiadny network.
 - [x] I1.4 Backfill z `yfinance` do `data/market_data.db` (manuálne, raz).
-- [ ] I2.1 Implementovať `investment_engine/research/outcomes.py`.
+- [x] I2.1 Implementovať `investment_engine/research/outcomes.py`.
 - [ ] I2.2 `scripts/score_signals.py` s `--horizons 1,5,20`, `--benchmark SPY`.
 - [ ] I2.3 Zapisovať do `signal_outcomes` idempotentne (unique signal_id+horizon).
 - [ ] I2.4 Testy: forward return, benchmark alignment, missing price,
