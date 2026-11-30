@@ -319,11 +319,11 @@ Legenda: `[ ]` = nezačaté, `[~]` = rozpracované, `[x]` = hotové a overené.
 
 ### Fáza 3 — Portfolio execution
 
-- [ ] I14.1 Design doc + review.
-- [ ] I14.2 Definovať band (napr. ±1 %), min ticket, cash reserve.
-- [ ] I15.1 Advisory report bez objednávok.
-- [ ] I16.1 Demo rebalance za flagom.
-- [ ] I16.2 Reuse guard, ledger, 100 EUR sell cap, one-order-per-day.
+- [x] I14.1 Design doc + review.
+- [x] I14.2 Definovať band (napr. ±1 %), min ticket, cash reserve.
+- [x] I15.1 Advisory report bez objednávok.
+- [x] I16.1 Demo rebalance za flagom.
+- [x] I16.2 Reuse guard, ledger, 100 EUR sell cap, one-order-per-day.
 - [ ] I17.1 Live až po samostatnom schválení.
 
 ### Fáza 4 — Voliteľné

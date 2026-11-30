@@ -730,6 +730,14 @@ py -3.12 scripts/experiments.py compare <run-a> <run-b>
 
 Tests: `py -3.12 -m pytest tests/backtest -q`.
 
+## Target-position rebalance (advisory → demo)
+
+```cmd
+py -3.12 scripts/rebalance.py --target target_weights.json --positions positions.json --prices prices.json --cash 1000 --equity 2000 --output reports/rebalance.md
+```
+
+Advisory by default (no orders). Demo mode only with `T212_REBALANCE_DEMO=1`, which still routes every order through the existing guard/ledger/caps. Live rebalance is not implemented.
+
 ## Decision quality and strategy health (advisory only)
 
 ```cmd
