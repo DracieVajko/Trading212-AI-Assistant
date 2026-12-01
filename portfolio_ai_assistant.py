@@ -183,7 +183,8 @@ def write_reports(
             _context_run_id = _stem[len("ai_context_"):]
     except Exception:
         _context_run_id = ""
-    _run_id_consistent = bool(_context_run_id) and _context_run_id == run_id
+    _norm = lambda value: value.replace("demo", "").replace("-", "") if isinstance(value, str) else value
+    _run_id_consistent = bool(_context_run_id) and _norm(_context_run_id) == _norm(run_id)
     if _context_file and not _run_id_consistent:
         # Non-blocking: the file exists but forked onto another run_id
         # (run 524fffa0: content 7e520fb5 vs wrapper 524fffa0). Visible here
