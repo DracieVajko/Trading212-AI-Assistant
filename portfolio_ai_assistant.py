@@ -847,18 +847,9 @@ def main() -> int:
 
         # Extract data needed for human brief (already computed in run_engine)
         portfolio_rows = result.get("portfolio_rows", [])
-        # PIE exposure: detect standalone holdings outside PIEs
-        try:
-            from investment_engine.portfolio.pie_exposure import detect_standalone_holdings, standalone_summary
-            _pie_exposure = detect_standalone_holdings(portfolio_rows, pies_dir=ROOT / "PIEs")
-            _standalone_summary = standalone_summary(_pie_exposure)
-            logger.info("PIE exposure: %s", _standalone_summary.replace(chr(10), " | "))
-            result["pie_exposure"] = {k: {"pie_qty": v.pie_qty, "total_qty": v.total_qty, "standalone_qty": v.standalone_qty} for k, v in _pie_exposure.items()}
-            result["standalone_summary"] = _standalone_summary
-        except Exception as _pie_exc:
-            logger.debug("PIE exposure detection skipped: %s", type(_pie_exc).__name__)
-            result["pie_exposure"] = {}
-            result["standalone_summary"] = ""
+        # Pies removed: exposure is taken directly from the broker API snapshot.
+        result["pie_exposure"] = {}
+        result["standalone_summary"] = ""
 
         # Investor Intelligence (Cramer inverse, etc.) — default OFF
         try:
