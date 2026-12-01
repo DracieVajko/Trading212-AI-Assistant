@@ -17,6 +17,12 @@ REM Change the model ids in portfolio_config.json + custom_rules.json to reroute
 set MODE=%1
 if "%MODE%"=="" set MODE=auto
 
+REM Live auto-trading: enabled by default per explicit user approval (2026-12-01).
+REM External overrides win (set any to 0 before launching to disable).
+if not defined T212_LIVE_ORDER_ENABLED set T212_LIVE_ORDER_ENABLED=1
+if not defined T212_LIVE_ACK set T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING
+if not defined T212_LIVE_BUY_AUTO_APPROVE set T212_LIVE_BUY_AUTO_APPROVE=1
+
 REM Live auto-trading: enabled by default per explicit user approval (2026-11-30).
 REM External overrides win (set to 0 to disable live auto-orders).
 if not defined T212_LIVE_ORDER_ENABLED set T212_LIVE_ORDER_ENABLED=1
