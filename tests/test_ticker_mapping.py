@@ -62,9 +62,7 @@ def test_display_and_pie_wrapper_unified():
     assert pie_normalize("ENRd_EQ", {"ENR"}) == "ENR"
     assert to_display_symbol("AAPL_US_EQ") == "AAPL"
     assert pie_normalize("AAPL_US_EQ") == "AAPL"
-    from investment_engine.portfolio.pie_metadata import load_pie_universe as _loadu
-    _u = _loadu("PIEs")
-    assert any(pp.pie_id == "RenewablePieLong" for pp in _u.pies_for_ticker("SUp_EQ"))
+    # Pies removed: pie-universe lookup is no longer part of the product.
     assert to_display_symbol("SUp_EQ", {"SU"}) == pie_normalize("SUp_EQ", {"SU"})
     src = pathlib.Path("investment_engine/portfolio/pie_metadata.py").read_text(encoding="utf-8")
     assert "VWSBD (kept as is" not in src

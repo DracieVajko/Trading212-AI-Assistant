@@ -12,10 +12,8 @@ class PieLoader:
         self.pies_dir = Path(pies_dir or "PIEs")
 
     def load_all(self) -> list[dict[str, Any]]:
-        if not self.pies_dir.exists():
-            return []
-
-        pies: list[dict[str, Any]] = []
+        # Pies removed: no static PIE CSVs; universe comes from config + Discovery.
+        return []
         for csv_path in sorted(self.pies_dir.glob("*.csv")):
             pie = self._load_file(csv_path)
             if pie:

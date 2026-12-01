@@ -10,7 +10,7 @@ from typing import Any
 
 from investment_engine import liveness as _lv
 from investment_engine.config.settings import EngineSettings
-from investment_engine.research.pies import PieLoader
+# Pies removed: universe is built from config assets + Discovery 2 only.
 from investment_engine.run_state import FALLBACK_EVENTS as _FALLBACK_EVENTS
 from investment_engine.run_state import STAGE_ATTRIBUTION as _STAGE_ATTRIBUTION
 
@@ -119,24 +119,18 @@ def build_universe_plan(assets: list[dict[str, Any]]) -> UniversePlan:
     from investment_engine.main import _symbol
     from investment_engine.portfolio.symbols import build_known_maps
 
-    pies = PieLoader().load_all()
-    tech_pies = [pie for pie in pies if "tech" in pie["name"].lower()]
-    renewable_pies = [pie for pie in pies if "renew" in pie["name"].lower()]
-    passive_pies = [pie for pie in pies if pie not in tech_pies and pie not in renewable_pies]
+    # Pies removed: no static PIE CSVs; universe comes from config assets + Discovery.
+    pies: list[dict[str, Any]] = []
+    tech_pies: list[dict[str, Any]] = []
+    renewable_pies: list[dict[str, Any]] = []
+    passive_pies: list[dict[str, Any]] = []
     crypto_assets = [
         asset for asset in assets if str(asset.get("group", "")).upper() == "CRYPTO"
     ]
 
-    def entries_from_pies(group: list[dict[str, Any]]) -> list[dict[str, str]]:
-        return [
-            {"ticker": holding["slice"], "name": holding["name"]}
-            for pie in group
-            for holding in pie["holdings"]
-        ]
-
-    tech = entries_from_pies(tech_pies)
-    renewable = entries_from_pies(renewable_pies)
-    existing = {item["ticker"] for item in tech + renewable}
+    tech: list[dict[str, str]] = []
+    renewable: list[dict[str, str]] = []
+    existing: set[str] = set()
     other = [
         {"ticker": _symbol(asset), "name": str(asset.get("name") or _symbol(asset))}
         for asset in assets
@@ -149,12 +143,7 @@ def build_universe_plan(assets: list[dict[str, Any]]) -> UniversePlan:
     ]
 
     try:
-        early_slices = [
-            (holding.get("slice"), holding.get("name"))
-            for pie in (tech_pies + renewable_pies + passive_pies)
-            for holding in (pie.get("holdings", []) if isinstance(pie, dict) else [])
-        ]
-        known_clean, known_names_base = build_known_maps(early_slices, assets)
+        known_clean, known_names_base = build_known_maps([], assets)
     except Exception:
         known_clean, known_names_base = set(), {}
 
