@@ -774,14 +774,14 @@ def test_circuit_breaker_skips_dead_providers(caplog):
 
     class Good(BaseLLMProvider):
         def __init__(self):
-            self.model = "mistral-test"
+            self.model = "zen-test"
 
         @property
         def name(self):
-            return "Mistral"
+            return "Zen"
 
         def generate(self, prompt, *, stage, context=None):
-            calls.append("Mistral")
+            calls.append("Zen")
             return "ok-content"
 
     reset_circuit_breaker()
@@ -797,8 +797,8 @@ def test_circuit_breaker_skips_dead_providers(caplog):
         assert chain.generate("p", stage="decision") == "ok-content"
     # Dead providers tried once, then skipped: 3 + 1 + 1 calls.
     assert calls.count("LM Studio") == 1 and calls.count("Ollama") == 1
-    assert calls.count("Gemini") == 1 and calls.count("Mistral") == 2
-    assert "model=mistral-test" in caplog.text
+    assert calls.count("Gemini") == 1 and calls.count("Zen") == 2
+    assert "model=zen-test" in caplog.text
     reset_circuit_breaker()
 
 

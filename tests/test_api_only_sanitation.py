@@ -17,15 +17,15 @@ def _settings(**over):
     return base
 
 
-def test_api_only_chain_is_gemini_mistral_only():
+def test_api_only_chain_is_gemini_only():
     from investment_engine.providers.factory import ProviderFactory
 
     s = _settings(api_only=True, gemini_api_key="gk", openrouter_api_key="ok",
-                  mistral_api_key="mk", lmstudio_enabled=True)
+                  lmstudio_enabled=True)
     chain = ProviderFactory.create(s)
     names = [p.name for p in getattr(chain, "providers", [chain])]
     # OpenRouter removed from API-only chain (free models unreliable)
-    assert names == ["Gemini", "Mistral"]
+    assert names == ["Gemini"]
     assert "LM Studio" not in names and "Ollama" not in names
 
 
@@ -37,7 +37,7 @@ def test_api_only_chain_without_keys_degrades_silently():
     # keys via dotenv, so "no keys" must be forced (and no network is touched:
     # _NoKey.generate never leaves the process).
     s = _settings(api_only=True, lmstudio_enabled=True,
-                  gemini_api_key="", openrouter_api_key="", mistral_api_key="")
+                  gemini_api_key="", openrouter_api_key="")
     chain = ProviderFactory.create(s)
     assert isinstance(chain, ChainedFallbackProvider)
     assert [p.name for p in chain.providers] == ["NoCloudKey"]
@@ -255,7 +255,7 @@ def test_api_only_blocks_all_local_calls_including_teardown(monkeypatch):
     from investment_engine.providers.factory import ProviderFactory
 
     s = _settings(api_only=True, gemini_api_key="gk",
-                  openrouter_api_key="", mistral_api_key="",
+                  openrouter_api_key="",
                   lmstudio_enabled=True)
     chain = ProviderFactory.create(s)
 

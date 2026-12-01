@@ -2111,8 +2111,6 @@ class AIContextReportBuilder:
             return "qwen (Alibaba)"
         elif "gemma" in model_lower:
             return "gemma (Google)"
-        elif "mistral" in model_lower:
-            return "mistral (Mistral AI)"
         elif "gemini" in model_lower:
             return "gemini (Google)"
         elif "finr1" in model_lower:

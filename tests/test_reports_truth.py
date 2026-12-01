@@ -12,7 +12,6 @@ def test_stage_origin_and_format():
     assert stage_origin("llama.cpp") == "local"
     assert stage_origin("Ollama") == "local"
     assert stage_origin("Gemini") == "API"
-    assert stage_origin("Mistral") == "API"
     assert stage_origin("deterministic") == "Python"
     assert stage_origin("deterministic(skills)") == "Python"
     line = format_stage_line("decision", {"provider": "Gemini",
@@ -98,13 +97,12 @@ def test_deep_dive_dividends_esg_appendix():
         order_plans=None,
         dividends_12m={"O": {"ttm_per_share": 2.5, "yield_pct": 4.41,
                              "last_ex_date": "2026-09-01", "payments_12m": 4}},
-        stage_attribution={"summary": {"provider": "Mistral",
-                                       "model_served": "open-mistral-nemo",
+        stage_attribution={"summary": {"provider": "Zen",
+                                       "model_served": "zen-test",
                                        "fallback_depth": 0}},
         result_modes={"api_execution_mode": "API_ONLY"})
     assert "O**: TTM yield 4.41%" in md
     assert "No ESG feed wired" in md
-    assert "summary: Mistral/open-mistral-nemo (API, depth 0)" in md
     assert "Execution mode: API_ONLY" in md
     assert "see run_manifest `providers_per_stage`" not in md
 

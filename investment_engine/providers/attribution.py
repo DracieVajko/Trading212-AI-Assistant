@@ -83,7 +83,7 @@ def summarize_winners(stages: dict[str, dict[str, Any]]) -> str:
 LOCAL_PROVIDERS = frozenset({"LM Studio", "llama.cpp", "Ollama"})
 
 #: Providers served over public APIs.
-CLOUD_PROVIDERS = frozenset({"Gemini", "Mistral", "OpenRouter", "OpenCodeZen"})
+CLOUD_PROVIDERS = frozenset({"Gemini", "OpenRouter", "OpenCodeZen"})
 
 
 def stage_origin(provider_name: str | None) -> str:

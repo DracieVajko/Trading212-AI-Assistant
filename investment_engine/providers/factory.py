@@ -14,7 +14,6 @@ from investment_engine.providers.fallback import (
 from investment_engine.providers.gemini import GeminiProvider
 from investment_engine.providers.llamacpp import LlamaCppProvider
 from investment_engine.providers.lmstudio import LMStudioProvider
-from investment_engine.providers.mistral import MistralProvider
 from investment_engine.providers.ollama import OllamaProvider
 from investment_engine.providers.opencode_zen import OpenCodeZenProvider
 from investment_engine.providers.openrouter import OpenRouterProvider
@@ -51,7 +50,7 @@ class ProviderFactory:
 
     @staticmethod
     def api_only_chain(settings: EngineSettings) -> BaseLLMProvider:
-        """Gemini -> Mistral -> deterministic fallback. Locals never constructed.
+        """Gemini -> deterministic fallback. Locals never constructed.
 
         The execution-mode resolver already forbids this path when locals are
         allowed; the invariant is enforced by construction here (only cloud
@@ -70,11 +69,6 @@ class ProviderFactory:
         #         chain.append(ProviderFactory._openrouter(settings))
         #     except Exception:
         #         pass
-        if getattr(settings, "mistral_api_key", ""):
-            try:
-                chain.append(ProviderFactory._mistral(settings))
-            except Exception:
-                logger.debug("best-effort ignore")
         if len(chain) == 1:
             return chain[0]
         if chain:
@@ -174,8 +168,6 @@ class ProviderFactory:
             return ProviderFactory._openrouter(settings)
         if preferred == "gemini":
             return ProviderFactory._gemini(settings)
-        if preferred == "mistral":
-            return ProviderFactory._mistral(settings)
         if preferred == "opencode_zen":
             return ProviderFactory._opencode_zen(settings)
         if preferred == "ollama":
@@ -254,12 +246,6 @@ class ProviderFactory:
             except Exception:
                 logger.debug("best-effort ignore")
 
-        # 6. Mistral – free tier fallback (last cloud link)
-        if getattr(settings, "mistral_api_key", ""):
-            try:
-                chain.append(ProviderFactory._mistral(settings))
-            except Exception:
-                logger.debug("best-effort ignore")
 
         # Note: OpenCode Zen NOT in auto chain (empty responses observed).
         # Available only with explicit PROVIDER=opencode_zen.
@@ -302,11 +288,10 @@ class ProviderFactory:
                     watchdog_poll_s=getattr(settings, "lm_studio_watchdog_poll_s", 15),
         )
         # Explicit lmstudio request - still attach full fallback chain for robustness
-        # (any cloud fallback key present: Gemini / Mistral / OpenRouter)
+        # (any cloud fallback key present: Gemini / OpenRouter)
         _has_cloud = bool(
             settings.openrouter_api_key
             or getattr(settings, "gemini_api_key", "")
-            or getattr(settings, "mistral_api_key", "")
             or getattr(settings, "opencode_zen_api_key", "")
         )
         if _has_cloud and (settings.provider or "").lower() == "lmstudio":
@@ -338,16 +323,6 @@ class ProviderFactory:
         ).build()
 
     @staticmethod
-    def _mistral(settings: EngineSettings) -> BaseLLMProvider:
-        return CloudProviderSpec(
-            factory=MistralProvider,
-            api_key=settings.mistral_api_key,
-            model=settings.mistral_model,
-            base_url=settings.mistral_base_url,
-            max_output_tokens=settings.mistral_max_output_tokens,
-        ).build()
-
-    @staticmethod
     def _opencode_zen(settings: EngineSettings) -> BaseLLMProvider:
         return CloudProviderSpec(
             factory=OpenCodeZenProvider,
@@ -375,12 +350,10 @@ class ProviderFactory:
 
     @staticmethod
     def _is_available(provider: BaseLLMProvider) -> bool:
-        # OpenRouter/Gemini/Mistral/Zen availability is api_key presence
+        # OpenRouter/Gemini/Zen availability is api_key presence
         if isinstance(provider, OpenRouterProvider):
             return bool(provider.api_key)
         if isinstance(provider, GeminiProvider):
-            return bool(provider.api_key)
-        if isinstance(provider, MistralProvider):
             return bool(provider.api_key)
         if isinstance(provider, OpenCodeZenProvider):
             return bool(provider.api_key)

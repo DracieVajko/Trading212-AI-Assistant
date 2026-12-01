@@ -232,8 +232,7 @@ def _build_ai_attribution_section(result: dict) -> list[str]:
         "- **Fallback 1**: llama.cpp (Raspberry Pi, qwen3.8-9b)",
         "- **Fallback 2**: Ollama (Raspberry Pi, qwen3.8-9b-pi / qwen3-4b-pi / noema-2b)",
         "- **Fallback 3**: Gemini (free tier, gemini-2.5-flash)",
-        "- **Fallback 4**: Mistral (free tier, open-mistral-nemo)",
-        "- **Fallback 5**: Deterministic Python (always available)",
+                "- **Fallback 5**: Deterministic Python (always available)",
     ])
     
     return lines
@@ -250,8 +249,6 @@ def _format_model_name(model: str) -> str:
         return "qwen (Alibaba)"
     elif "gemma" in model_lower:
         return "gemma (Google)"
-    elif "mistral" in model_lower:
-        return "mistral (Mistral AI)"
     elif "gemini" in model_lower:
         return "gemini (Google)"
     elif "finr1" in model_lower:

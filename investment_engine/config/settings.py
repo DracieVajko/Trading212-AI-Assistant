@@ -194,7 +194,7 @@ class EngineSettings:
     lmstudio_enabled: bool = field(default_factory=lambda: _env_bool("LMSTUDIO_ENABLED", True))
     # API-only mode: local providers (LM Studio, llama.cpp, Ollama) are removed
     # from the chain before generation starts — never probed, called, or
-    # unloaded. Effective chain: Gemini -> OpenRouter(:free) -> Mistral
+    # unloaded. Effective chain: Gemini -> OpenRouter(:free)
     # -> deterministic fallback.
     # API_ONLY=1 or config "api_only": true. OpenCode Zen stays out.
     api_only: bool = _env_bool("API_ONLY", False)
@@ -230,10 +230,10 @@ class EngineSettings:
     # Per-stage LM Studio models (verified served 2026-10-12).
     # reasoning/math/thinking: openai/gpt-oss-20b (fast, 32k ctx).
     # writer (summaries): google/gemma-4-26b-a4b-qat (alt: prism-ml/bonsai-27b,
-    # mistralai/ministral-3-3b). Fast local fallback: mistralai/ministral-3-3b.
+    # local model configured in LM Studio.
     finance_model: str = _env("FINANCE_MODEL", "qwen3.8-9b-distill")
     thinking_model: str = _env("THINKING_MODEL", "openai/gpt-oss-20b")
-    local_fallback_model: str = _env("LOCAL_FALLBACK_MODEL", "mistralai/ministral-3-3b")
+    local_fallback_model: str = _env("LOCAL_FALLBACK_MODEL", "qwen3.8-4b")
     
     request_timeout_seconds: int = _env_int("REQUEST_TIMEOUT_SECONDS", 1800)
     decision_model: str = _env("DECISION_MODEL", "qwen3.8-9b-distill")
@@ -249,7 +249,6 @@ class EngineSettings:
     openrouter_context_tokens: int = _env_int("OPENROUTER_CONTEXT_TOKENS", 62000)
     openrouter_max_output_tokens: int = _env_int("OPENROUTER_MAX_OUTPUT_TOKENS", 8192)
     gemini_max_output_tokens: int = _env_int("GEMINI_MAX_OUTPUT_TOKENS", 8192)
-    mistral_max_output_tokens: int = _env_int("MISTRAL_MAX_OUTPUT_TOKENS", 8192)
     opencode_zen_max_output_tokens: int = _env_int("OPENCODE_ZEN_MAX_OUTPUT_TOKENS", 8192)
     
     # Gemini (Google) – free tier available
@@ -257,10 +256,6 @@ class EngineSettings:
     gemini_model: str = _env("GEMINI_MODEL", "gemini-2.5-flash")
     gemini_base_url: str = _env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
     
-    # Mistral – free tier / trial
-    mistral_api_key: str = _env("MISTRAL_API_KEY", "")
-    mistral_model: str = _env("MISTRAL_MODEL", "open-mistral-nemo")
-    mistral_base_url: str = _env("MISTRAL_BASE_URL", "https://api.mistral.ai/v1")
     
     # OpenCode Zen
     opencode_zen_api_key: str = _env("OPENCODE_ZEN_API_KEY", "")
@@ -370,13 +365,11 @@ class EngineSettings:
             "openrouter_api_key",
             "openrouter_api_key_alt",
             "gemini_api_key",
-            "mistral_api_key",
             "opencode_zen_api_key",
             "lm_studio_base_url",
             "openrouter_base_url",
             "ollama_base_url",
             "gemini_base_url",
-            "mistral_base_url",
             "opencode_zen_base_url",
             "llamacpp_base_url",
         ):

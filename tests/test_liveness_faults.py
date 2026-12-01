@@ -559,8 +559,7 @@ def test_api_only_zero_local_requests():
         api_only=True,
         gemini_api_key="",
         openrouter_api_key="",
-        mistral_api_key="",
-        lm_studio_base_url="http://localhost:1234",  # irrelevant in api_only
+                lm_studio_base_url="http://localhost:1234",  # irrelevant in api_only
     )
     chain = ProviderFactory.create(settings)
     # Verify chain has no local providers

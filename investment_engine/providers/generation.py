@@ -166,7 +166,7 @@ def _execution_mode_lines(settings) -> list[str]:
     if mode == "locals":
         return [
             "AI execution mode: LOCALS_ONLY",
-            "Cloud providers disabled: Gemini, Mistral, OpenRouter, OpenCode Zen",
+            "Cloud providers disabled: Gemini, OpenRouter, OpenCode Zen",
         ]
     return []
 

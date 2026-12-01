@@ -69,7 +69,6 @@ SECRET_KEYS = [
     ("T212_ORDER_ENV", "Order env (demo/live)"),
     ("GEMINI_API_KEY", "Gemini API key"),
     ("OPENROUTER_API_KEY", "OpenRouter API key"),
-    ("MISTRAL_API_KEY", "Mistral API key"),
     ("OPENCODE_ZEN_API_KEY", "OpenCode Zen API key"),
     ("LM_STUDIO_BASE_URL", "LM Studio base URL"),
     ("LM_STUDIO_MODEL", "LM Studio model"),

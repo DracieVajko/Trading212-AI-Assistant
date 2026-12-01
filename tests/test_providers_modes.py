@@ -20,11 +20,11 @@ def _settings(**kw):
         request_timeout_seconds=60,
         decision_model="qwen3.8-9b-distill", writer_model="google/gemma-4-12b",
         finance_model="qwen3.8-9b-distill", thinking_model="openai/gpt-oss-20b",
-        local_fallback_model="mistralai/ministral-3-3b",
+        local_fallback_model="qwen3.8-4b",
         fallback_model="openrouter/free",
         ollama_base_url="http://127.0.0.1:9", ollama_model="qwen3.8-9b-pi",
         ollama_context_tokens=128000,
-        gemini_api_key="", mistral_api_key="", openrouter_api_key="",
+        gemini_api_key="", openrouter_api_key="",
         opencode_zen_api_key="",
     )
     base.update(kw)
@@ -58,23 +58,23 @@ def test_locals_chain_has_no_cloud():
     from investment_engine.providers.factory import ProviderFactory
 
     chain = ProviderFactory.create(_settings(execution_mode="locals",
-                                             gemini_api_key="x", mistral_api_key="y"))
+                                             gemini_api_key="x"))
     names = chain.name if hasattr(chain, "name") else ""
-    assert "Gemini" not in names and "Mistral" not in names
+    assert "Gemini" not in names
     assert "Ollama" in names
 
 
 def test_auto_chain_full_order_lmstudio_pi_cloud():
     """Agreed 2026-09-28: LM Studio -> llama.cpp(Pi) -> Ollama(Pi) -> Gemini
-    -> OpenRouter(:free) -> Mistral. Offline: all links constructed, no HTTP."""
+    -> OpenRouter(:free). Offline: all links constructed, no HTTP."""
     from investment_engine.providers.factory import ProviderFactory
 
     links = ProviderFactory._build_chain(_settings(
         lmstudio_enabled=True,
-        gemini_api_key="g", openrouter_api_key="o", mistral_api_key="m",
+        gemini_api_key="g", openrouter_api_key="o",
     ))
     order = [p.name for p in links]
-    assert order == ["LM Studio", "Ollama", "Gemini", "OpenRouter", "Mistral"]
+    assert order == ["LM Studio", "Ollama", "Gemini", "OpenRouter"]
 
 
 def test_auto_chain_skips_cloud_without_keys():

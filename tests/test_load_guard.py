@@ -18,7 +18,7 @@ def _settings(**kw):
         request_timeout_seconds=60,
         llamacpp_base_url="http://127.0.0.1:9/v1",
         ollama_base_url="http://127.0.0.1:9", ollama_model="ministral-3b-top",
-        gemini_api_key="", mistral_api_key="", openrouter_api_key="",
+        gemini_api_key="", openrouter_api_key="",
         opencode_zen_api_key="",
     )
     base.update(kw)

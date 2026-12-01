@@ -98,8 +98,8 @@ def test_chain_reports_preflight_skip_reason():
             raise AssertionError("skipped provider must not be called")
 
     class Alive(BaseLLMProvider):
-        name = "Mistral"
-        model = "open-mistral-nemo"
+        name = "Zen"
+        model = "zen-test"
 
         def generate(self, prompt, *, stage, context=None):
             return "fine content"
@@ -127,9 +127,9 @@ def test_manifest_reports_recorded_substitution_reason(tmp_path):
 
     stages = {
         "decision": {
-            "provider": "Mistral",
+            "provider": "Zen",
             "model_requested": "openai/gpt-oss-20b",
-            "model_served": "open-mistral-nemo",
+            "model_served": "zen-test",
             "fallback_depth": 1,
             "model_substitution_reason": "rate_limited (OpenRouter)",
         },
@@ -168,8 +168,8 @@ def test_chain_hint_records_why_model_was_substituted():
 
     class _Chain:
         last_attribution = {
-            "provider": "Mistral",
-            "model": "open-mistral-nemo",
+            "provider": "Zen",
+            "model": "zen-test",
             "depth": 1,
             "from_provider": "OpenRouter",
             "failure_kind": "rate_limited",
