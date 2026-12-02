@@ -80,6 +80,17 @@ authentication and checkout paths have run in CI. The grant (`PUT`), revoke
 (`DELETE`) and whitelist-commit branches stay unexercised, so the first real
 sponsor is also the first real test of them.
 
+Offline harness (no token needed):
+
+```bash
+bash .github/scripts/test-sync-sponsors.sh
+```
+
+It uses a fake `gh` and a temporary git repository to exercise grant, revoke,
+whitelist persistence and protection of manually added collaborators. It
+verifies branching logic, not the live API contract — the first real sponsor
+still exercises `PUT`/`DELETE` against GitHub.
+
 ## Customer: optional license file
 
 ```cmd
