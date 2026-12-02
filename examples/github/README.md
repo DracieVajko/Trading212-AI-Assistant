@@ -4,6 +4,11 @@ This directory contains **anonymized example outputs** from the Portfolio AI Ass
 Portfolio values and costs are retained (they are not personal data); tickers, dates, and
 account identifiers have been replaced with generic values.
 
+> These are snapshots from earlier runs. Provider names may include providers
+> that were later removed (for example Mistral); current runs use the chain
+> documented in the main README. The wording "read-only API" in older examples
+> refers to the analysis path; current execution is described in the README.
+
 ## What the script produces
 
 | File | Description |
@@ -12,7 +17,6 @@ account identifiers have been replaced with generic values.
 | `rotation_plan_average_down.md` | Advisory rotation plan (average-down strategy) |
 | `rotation_plan_short_rotation.md` | Advisory rotation plan (short-rotation strategy) |
 | `rotation_plan_cash_apy.md` | Advisory rotation plan (cash-apy strategy) |
-| `PIEs/*.csv` | Example PIE (pie) CSV exports with tickers, invested value, value, result, quantity |
 
 ## Rotation plan example (average-down)
 

@@ -104,7 +104,7 @@ No ESG feed wired - governance notes out of scope for this run.
 
 ## 15\. Appendix \& Data Sources
 
-* Broker: Trading 212 read-only API (quantities, prices, P\&L are broker truth).
+* Broker: Trading 212 API (quantities, prices, P\&L are broker truth).
 * Market data: Yahoo Finance (+ Playwright sweep fallback); indicators: reference (pandas-ta).
 * News: Google News RSS + verified RSS fallbacks + corpus tiers + TradingView symbol news.
 * Dividends: Yahoo Finance trailing-12M payouts (informational; broker P\&L untouched).
