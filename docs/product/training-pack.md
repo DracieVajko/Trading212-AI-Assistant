@@ -59,12 +59,26 @@ pushes. Schedule it once a week (e.g. Sunday evening).
 GitHub Sponsors integration: the private repo contains
 `.github/workflows/sync-sponsors.yml`, which adds active sponsors at or above
 the configured tier as read-only collaborators once a week. Set the
-`SPONSORS_PAT` repository secret (a PAT with `repo` scope) and the tier
-threshold in the workflow. The workflow keeps a `managed-collaborators.json`
-whitelist: it adds new sponsors and revokes only users it previously managed,
-so manually added collaborators are never touched. Alternatively, mark the
-repository as sponsors-only in GitHub repository settings (Sponsorships) —
-that native option requires an organization-owned repository.
+`SPONSORS_PAT` repository secret and the tier threshold in the workflow. The
+workflow keeps a `managed-collaborators.json` whitelist: it adds new sponsors
+and revokes only users it previously managed, so manually added collaborators
+are never touched. Alternatively, mark the repository as sponsors-only in
+GitHub repository settings (Sponsorships) — that native option requires an
+organization-owned repository.
+
+`SPONSORS_PAT` must be a **classic** personal access token with all three
+scopes: `repo` (checkout, push, collaborator add/remove), `user`
+(`sponsorshipsAsMaintainer`) and `read:org`. Do not use a fine-grained token:
+the sponsors query is account-level GraphQL and fine-grained tokens cannot
+read it. Without `read:org` the query fails on
+`sponsorEntity { ... on User { login } }` with "The 'login' field requires one
+of the following scopes: ['read:org']" — that is resolving *other* users'
+logins, not your own, so `repo` and `user` alone are not enough.
+
+Note on verification: until the first paying sponsor exists, only the query,
+authentication and checkout paths have run in CI. The grant (`PUT`), revoke
+(`DELETE`) and whitelist-commit branches stay unexercised, so the first real
+sponsor is also the first real test of them.
 
 ## Customer: optional license file
 
