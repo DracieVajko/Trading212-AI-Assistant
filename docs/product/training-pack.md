@@ -60,9 +60,11 @@ GitHub Sponsors integration: the private repo contains
 `.github/workflows/sync-sponsors.yml`, which adds active sponsors at or above
 the configured tier as read-only collaborators once a week. Set the
 `SPONSORS_PAT` repository secret (a PAT with `repo` scope) and the tier
-threshold in the workflow. Access is add-only; revoke manually when a
-sponsorship ends. Alternatively, mark the repository as sponsors-only in
-GitHub repository settings (Sponsorships).
+threshold in the workflow. The workflow keeps a `managed-collaborators.json`
+whitelist: it adds new sponsors and revokes only users it previously managed,
+so manually added collaborators are never touched. Alternatively, mark the
+repository as sponsors-only in GitHub repository settings (Sponsorships) —
+that native option requires an organization-owned repository.
 
 ## Customer: optional license file
 
