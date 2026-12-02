@@ -36,14 +36,25 @@ idempotent: re-importing the same pack adds nothing.
 It never contains account IDs, positions, cash, absolute paths, API keys or
 secrets. Export refuses a pack that contains a forbidden token.
 
-## Author: export a pack
+## Author: export and publish a pack
 
 ```cmd
 py -3.12 scripts/export_training_pack.py --out training_pack/v2026-12-02
+py -3.12 scripts/publish_training_pack.py --pack training_pack/training_pack_2026-12-02.zip --repo ../portfolio-training-pack --version 2026-12-02 --yes
 ```
 
-Publish the resulting zip to a private repository. Customers receive access
-only while their license is active.
+The private repo stores `packs/` and `latest.json`. Customers receive read
+access only while their license is active; revoking repository access revokes
+the license.
+
+## Customer: optional license file
+
+```cmd
+py -3.12 scripts/import_training_pack.py --pack training_pack_2026-12-02.zip --license license.json
+```
+
+`license.json` is informational (`customer`, `expires`, `packs`); the real gate
+is private-repository access.
 
 ## “Every run is training”
 

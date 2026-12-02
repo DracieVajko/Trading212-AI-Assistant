@@ -237,6 +237,7 @@ def import_pack(
     *,
     target_db: str | Path = ROOT / "data" / "training_pack.db",
     dry_run: bool = False,
+    license_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Import a pack directory or zip into a local training DB (idempotent)."""
     source = Path(pack_path)
@@ -253,6 +254,11 @@ def import_pack(
     if not manifest_path.is_file():
         raise ValueError("pack has no manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    from investment_engine.product.license import validate_license
+
+    license_result = validate_license(license_path, manifest.get("pack_version"))
+    if not license_result["ok"]:
+        raise ValueError(f"license rejected: {license_result['reason']}")
     if int(manifest.get("schema_version", 0)) > SCHEMA_VERSION:
         raise ValueError("pack schema_version is newer than this engine")
     for name, info in (manifest.get("files") or {}).items():

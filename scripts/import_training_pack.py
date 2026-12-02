@@ -22,9 +22,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pack", required=True)
     parser.add_argument("--db", default=str(ROOT / "data" / "training_pack.db"))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--license", default=None, help="Optional license.json")
     args = parser.parse_args(argv)
 
-    summary = import_pack(args.pack, target_db=args.db, dry_run=args.dry_run)
+    summary = import_pack(
+        args.pack, target_db=args.db, dry_run=args.dry_run, license_path=args.license
+    )
     print(
         f"pack {summary['pack_version']}: signals={summary['signal_outcomes']} "
         f"scores={summary['trade_scores']} decisions={summary['decision_outcomes']} "
