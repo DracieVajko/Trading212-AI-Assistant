@@ -73,6 +73,52 @@ py -3.12 scripts/import_training_pack.py --pack training_pack_2026-12-02.zip --l
 `license.json` is informational (`customer`, `expires`, `packs`); the real gate
 is private-repository access.
 
+## Two-way loop: customer data improves the shared pack (opt-in)
+
+Customers can contribute their **new anonymized rows** back. The owner merges
+them into the collection; the next weekly pack includes them for everyone.
+
+Customer side:
+
+```cmd
+py -3.12 scripts/contribute_training_pack.py --consent --out contributions
+```
+
+This writes `contributions/contribution_<id>_<date>.zip` with only rows newer
+than the last contribution (watermark in `data/contribution_state.json`).
+A random contributor id is used; no email, account ID or positions.
+
+Owner side:
+
+```cmd
+py -3.12 scripts/merge_contributions.py --path contributions --dry-run
+py -3.12 scripts/merge_contributions.py --path contributions
+```
+
+The merge validates consent, schema and checksums, rejects forbidden tokens,
+dedupes by row key and records each contribution id (idempotent).
+
+### Upload channel
+
+There is no server in this project, so pick one:
+
+1. **Manual**: customer sends the zip (email/cloud); owner saves it to
+   `contributions/` and runs the merge.
+2. **Form with file upload** (Tally / Google Forms): the app opens the form;
+   owner downloads the zips and merges.
+3. **Small serverless endpoint** (Cloudflare Worker + R2): the app POSTs the
+   zip with a per-customer token; the owner pulls and merges. Requires
+   infrastructure and a privacy notice.
+
+### Incentive and safety
+
+- Contributors get e.g. +1 month of updates per accepted contribution
+  (track `contributor_id` in `data/training_pack.db` → `contributions`).
+- Only sanitized rows; consent is explicit; checksums and schema validated.
+- Outlier/poisoning risk: owner reviews `--dry-run` before merging; rows are
+  deduped and capped per contribution. Never merge unreviewed data into the
+  paid pack.
+
 ## “Every run is training”
 
 Each run appends new outcomes and the scorecard improves. The LLM weights are
