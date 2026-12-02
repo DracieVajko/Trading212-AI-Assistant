@@ -1,7 +1,7 @@
 # Security & Execution Boundaries
 
 This document describes the **actual** implementation, not an idealised one.
-Read it before trusting any "read-only" claim.
+Read it before trusting any "read-only" or "live-capable" claim.
 
 ## Secret storage (outside the workspace)
 
@@ -58,11 +58,13 @@ Override the location with `PORTFOLIO_SECRETS_FILE`.
    - Per-order caps: `max_order_eur` (default 50), `max_sell_eur` (default 100).
    - `auto_approve` is forbidden in live mode unless `live_buy_auto_approve`.
    - Stop-loss / take-profit orders default to GTC (no 24h expiry).
-   - No shipped configuration enables live execution; it is opt-in via env.
+   - `run_automated.bat` enables live execution by default (all three flags).
+     Set any of them to `0`/empty to disable it instantly; no other shipped
+     configuration enables live execution.
 
 | Variable | Effect |
 |---|---|
-| `TRADING212_API_KEY`, `TRADING212_API_SECRET`, `TRADING212_ACCOUNT_ID` | Broker credentials (read-only key recommended) |
+| `TRADING212_API_KEY`, `TRADING212_API_SECRET`, `TRADING212_ACCOUNT_ID` | Broker credentials; the key needs trading permission for demo/live orders (read-only is enough for analysis-only use) |
 | `TRADING212_ENABLED` | Enable broker integration |
 | `T212_DEMO_ORDER_ENABLED` / `T212_ORDER_ENABLED` | Allow demo execution |
 | `T212_ORDER_ENV` | Must equal `demo` or `live` to match config |

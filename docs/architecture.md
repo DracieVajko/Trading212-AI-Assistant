@@ -20,7 +20,8 @@ providers, risk, skills} → schemas/config. Never upward. Forbidden: any
 `experimental` import outside `experimental/`; T212 clients in skills/risk/
 research/providers; network in portfolio/risk/schemas/reporting; `pandas_ta` /
 `talib` outside `technical_analysis.py` + `scripts/verify_indicators.py`;
-order-placement capability anywhere (grep-guarded).
+order placement outside `day_trader/broker/t212_orders.py` (guard + ledger
+required; grep-guarded).
 
 Source-of-truth table: broker values → T212 snapshot; recon → `reconcile_snapshot`;
 identity → ISIN-first; technicals → manual engine (`research/indicators.py`,

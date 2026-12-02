@@ -1,11 +1,14 @@
 # Portfolio AI Assistant
 
-A local-first portfolio monitoring and AI-assisted investment research tool for
-personal accounts. Deterministic Python does every calculation; a local LLM
-(LM Studio / Ollama, with optional cloud fallback) writes the interpretation.
-Broker data comes from Trading 212 read-only endpoints. **Nothing in this
-project places a live order** — the live branch is recommendations only; the
-demo branch can execute against the demo account.
+A local-first portfolio monitoring, AI-assisted investment research and guarded
+execution tool for personal accounts. Deterministic Python does every
+calculation; a local LLM (LM Studio / Ollama, with optional cloud fallback)
+writes the interpretation. Broker data comes from the Trading 212 API.
+
+The day-trader layer can place **demo and live orders (BUY and SELL)** through
+deterministic gates, per-order/per-sell caps and an order ledger. Live execution
+is opt-in via environment flags; `run_automated.bat` enables it explicitly, and
+setting any flag to `0` disables it instantly.
 
 > **Disclaimer:** educational and personal research tool — no investment
 > advice, no guaranteed returns, AI text can be wrong. Full text in the
@@ -13,31 +16,41 @@ demo branch can execute against the demo account.
 
 **What this is**
 
-- a personal portfolio monitor: read-only broker sync, deterministic analysis,
-  permanent history, AI-written briefs
+- a personal portfolio monitor: broker sync, deterministic analysis, permanent
+  history, AI-written briefs
 - a research workbench: technicals, earnings calendar, news, broker statement
-  reconciliation, advisory rotation and a demo execution sandbox
+  reconciliation, advisory rotation, a backtest lab and training-pack tooling
+- a guarded execution layer: demo and live BUY/SELL with stop-loss/take-profit
+  brackets, per-order and per-sell caps, a daily order limit and an order ledger
 
 **What this is not**
 
-- not a trading bot for live money (live execution is disabled by design)
-- not a subscription signal service, and not investment advice
+- not investment advice and not a guaranteed-return system
+- not a multi-user or hosted service
 - not affiliated with Trading 212 or any data provider
 
 ## Features
 
-- **T212 Integration** - Read-only portfolio sync via Trading 212 API
-- **Live and demo branches in one run** - The live account produces
-  recommendations (never an order) while the demo account gets its own snapshot,
-  its own AI context and its own demo-only execution; market data and news are
-  shared between the branches
+- **T212 Integration** - Portfolio sync and guarded order execution via the
+  Trading 212 API (demo and live)
+- **Live and demo branches in one run** - The live account gets its own
+  snapshot, AI context and opt-in live execution; the demo account gets its own
+  snapshot, AI context and demo execution. Market data and news are shared
+  between the branches
 - **Order ledger** - One order per symbol and side per New York trading day,
   checked against both the trade history and the audit DB before anything is
   sent; reruns cannot repeat an order with a different size
 - **Technical Analysis** - RSI, MA crossovers, momentum, trend detection
 - **Forecast Engine** - Scenario-based price projections (pessimistic/base/optimistic) over 1/5/20/60-day horizons
 - **Signal Recording** - Every recommendation stored in SQLite for later backtesting
-- **Day Trader Pack** - Vendored 11-skill day-trading toolkit with read-only premarket pack and demo execution layer
+- **Day Trader Pack** - Vendored 11-skill day-trading toolkit with premarket
+  scanning, planning and demo/live execution behind the guard, ledger and caps
+- **Discovery 2** - One tracked universe (manual tickers + S&P 500 / Nasdaq-100 /
+  EU / China / sector ETFs) with a light scored shortlist feeding the day trader
+- **Backtest lab** - Advisory vectorized backtests, walk-forward validation,
+  costs, tear sheets and a SQLite experiment registry
+- **Training packs** - Sanitized export/import of anonymized outcomes, with an
+  opt-in two-way contribution loop (no account data or secrets)
 - **Multi-market universe** - S&P 500 + Nasdaq-100 + your portfolio + configurable EU/China/ETF symbols (EXI2.DE, VWCE.DE, etc.)
 - **Permanent history** - `history/` stores every trade and AI decision (demo/live separated); cleanup never deletes it
 - **Signal Generation** - BUY/SELL/HOLD with probabilities
@@ -50,8 +63,8 @@ demo branch can execute against the demo account.
   cash-apy) with simulated P&L and exit conditions; advisory only, no orders executed
 - **CSV Toggle** - `--include-quantities` flag controls whether quantity columns
   are kept from CSV/XLSX input (default: tickers only)
-- **PIE Exposure** - Detects standalone holdings outside PIEs (when portfolio quantity
-  exceeds PIE quantity, the difference is a standalone holding)
+- **Broker exposure** - API-based exposure and actionability views; static PIE
+  CSV configs were removed, so holdings come from the broker snapshot
 - **Provider Load Guard** - Skips local LLM providers (LM Studio, llama.cpp, Ollama)
   when host is busy (GPU/CPU/RAM metrics) or model is not resident; falls back to
   cloud APIs automatically
@@ -95,9 +108,8 @@ with your limits. Both files are gitignored; only the `*.example.json`
 templates are published. On Windows, use `copy` instead of `cp`.
 
 `portfolio_config.json` is local by design: it may contain your watchlist,
-broker symbols and model preferences. `PIEs/*.csv` exports are also gitignored
-because they contain owned quantities and values; `PIEs/config/*.json` are
-generic strategy examples.
+broker symbols and model preferences. `data/`, `history/`, `logs/`, `reports/`
+and `training_pack/` are gitignored local state.
 
 ### 4. Run (Python 3.12 required - use `py -3.12`)
 
@@ -129,16 +141,18 @@ Planned / not implemented: `--no-ai`, `--asset`, `--scheduled`, `--validate-only
 
 | Branch | Portfolio data | AI context | Orders | Reports |
 |---|---|---|---|---|
-| `live` | live account, fetched by the run | own prompt + own provider instance | never — recommendations only | `reports/current/` |
-| `demo` | demo account snapshot | own prompt + own provider instance | demo only, ledger-guarded | `reports/current/demo/` |
+| `live` | live account, fetched by the run | own prompt + own provider instance | live BUY/SELL when the kill switch is on; guard + ledger + caps | `reports/current/` |
+| `demo` | demo account snapshot | own prompt + own provider instance | demo BUY/SELL, ledger-guarded | `reports/current/demo/` |
 
 Shared between the branches: asset universe, market data and the news corpus
 (both are cached per process, so the second branch does not fetch them again).
 Isolated: portfolio snapshot, prompt, decisions, orders and report folder.
 
-The live branch cannot place an order: live execution stays disabled by
-`T212_LIVE_ORDER_ENABLED` and requires an explicit acknowledgement that is not
-present in the configuration.
+Live execution is opt-in: it requires `T212_LIVE_ORDER_ENABLED=1`,
+`T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING` and (for auto-approval)
+`T212_LIVE_BUY_AUTO_APPROVE=1`. `run_automated.bat` sets all three by default;
+set any of them to `0` before launching to disable live orders. Live SELLs are
+capped at 100 EUR per order by default.
 
 **Duplicate protection.** `investment_engine/order_ledger.py` allows one order
 per symbol and side per New York trading day. It reads the trade history and the
@@ -252,7 +266,7 @@ Key reference (all optional unless noted; placeholders in `api.env.example`):
 | Broker | `TRADING212_API_KEY`, `TRADING212_API_SECRET`, `TRADING212_ACCOUNT_ID` |
 | Execution safety | `T212_LIVE_ORDER_ENABLED`, `T212_LIVE_ACK` (never set in shipped configs) |
 | Local AI | `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL`, `LM_STUDIO_CONTEXT_TOKENS`, `LM_STUDIO_MAX_OUTPUT_TOKENS`, `LM_STUDIO_REASONING_EFFORT`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `MAX_CONCURRENT_MODELS` |
-| Cloud fallback | `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `MISTRAL_API_KEY`, `MISTRAL_MODEL`, `OPENCODE_ZEN_API_KEY` |
+| Cloud fallback | `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENCODE_ZEN_API_KEY` |
 | Mode | `PROVIDER`, `EXECUTION_MODE`, `LMSTUDIO_ENABLED`, `API_ONLY`, `LOAD_GUARD` |
 | Run limits | `RUN_DEADLINE_SECONDS`, `RUN_WATCHDOG_SECONDS`, `CHAIN_BUDGET_SECONDS`, `PROVIDER_ATTEMPT_MAX_S` |
 | Notifications | `NOTIFY_EMAIL*`, `NOTIFY_NTFY_TOPIC`, `NOTIFY_ON_FAIL`, `NOTIFY_ON_COMPLETE` |
@@ -296,18 +310,18 @@ flowchart TD
     end
 
     subgraph FETCH["Fetch phase — shared between branches"]
-        BROKER["Trading 212 API (read-only GET)"]
+        BROKER["Trading 212 API (GET reads; guarded POST/DELETE orders)"]
         MKT["Market data (yfinance)"]
         NEWS["News (RSS, finviz, TradingView — sanitized)"]
         EARN["Earnings calendar"]
     end
 
     subgraph BRANCHES["One process, two isolated branches"]
-        LIVE["live branch — real portfolio, recommendations only"]
-        DEMO["demo branch — own snapshot, may place demo orders"]
+        LIVE["live branch — real portfolio, opt-in live orders"]
+        DEMO["demo branch — own snapshot, demo orders"]
     end
 
-    BRAIN["AI stage chain: LM Studio → llama.cpp → Ollama → Gemini → OpenRouter → Mistral → deterministic fallback"]
+    BRAIN["AI stage chain: LM Studio → llama.cpp → Ollama → Gemini → OpenRouter → deterministic fallback"]
 
     subgraph GATES["Deterministic gates"]
         TQ["Trend quality: false cross, chase, structure, volume"]
@@ -344,18 +358,19 @@ CLI facade (`portfolio_ai_assistant.py`) is the only supported entry point.
 | Data class | Source | Where used | Trust level |
 |---|---|---|---|
 | Historical performance | Trading 212 Activity CSV, yfinance bars, `history/` DB | P&L bridge, backtesting, decision context | Broker statements and downloaded bars — verify against your broker |
-| Current portfolio data | Trading 212 read-only API snapshot | Snapshot, weights, PIE exposure, demo sizing | Broker truth at fetch time |
+| Current portfolio data | Trading 212 API snapshot | Snapshot, weights, exposure, sizing, execution gates | Broker truth at fetch time |
 | Calculated metrics | Deterministic Python (indicators, reconciliation, weights, FX, exposure) | Every brief and report | Reproducible: pinned pandas/numpy/scipy, covered by tests |
 | AI-generated opinions | LLM stage outputs (summary, decision, recommendation text) | Narrative sections of the reports only | Advisory; may be wrong; the winning provider/model per stage is recorded in `run_manifest.json` |
 
 Orders can never originate from an AI sentence: execution flows only through
-the deterministic gates above, and the live branch has no order path at all.
+the deterministic gates above. AI text can propose, but only the guard, the
+order ledger and the explicit live kill switch can place an order.
 
 ### Supported data sources
 
 | Source | Provides | Required? |
 |---|---|---|
-| Trading 212 REST API (GET only) | account, positions, PIEs, order history | for broker mode |
+| Trading 212 REST API | account, positions, order history; guarded order placement | for broker mode |
 | yfinance | prices, fundamentals, FX, historical bars | yes |
 | RSS feeds, finvizfinance, TradingView pages | 48h news, sentiment, scraped pages (sanitized) | optional |
 | Trading 212 Activity CSV | statement reconciliation cross-check | optional |
@@ -392,15 +407,15 @@ portfolio_ai_assistant/
 │   │   ├── broker.py           # T212 fetch + canonical reconciliation
 │   │   ├── news.py             # News fetch + source ledger
 │   │   ├── earnings.py         # Earnings fast path + calendar layer
-│   │   ├── enrichment.py       # Per-holding research + PIE deep dive
+│   │   ├── enrichment.py       # Per-holding research + corpus/technicals
 │   │   ├── decisions.py        # Per-scope LLM decision sections
 │   │   ├── ai_context.py       # Machine context archive
 │   │   └── reporting.py        # Briefs, diagnostics, result payload
 │   ├── fetching.py             # T212/news/earnings/technicals fetchers
 │   ├── run_state.py            # Per-run fallback + attribution state
-│   ├── portfolio/              # PIE exposure, symbols, broker-first
+│   ├── portfolio/              # Exposure, symbols, broker-first
 │   │   ├── t212_view.py        # Snapshot accessors (one precedence rule)
-│   │   ├── pie_exposure.py     # Standalone holdings detection
+│   │   ├── exposure.py         # API-based exposure + actionability
 │   │   └── ...
 │   ├── providers/              # LLM providers (LM Studio, Ollama, Gemini, etc.)
 │   │   ├── generation.py       # Routing, chained generation, fallback
@@ -412,10 +427,10 @@ portfolio_ai_assistant/
 │   │   └── ...
 │   ├── rotation.py             # Advisory rotation strategies
 │   └── ...
-├── experimental/               # Isolated backtest sandbox (not production)
-│   └── README.md               # Sandbox status and rules
+├── experimental/               # Research configs + thin compatibility shims
+│   └── README.md               # Status and rules
 ├── examples/                   # Anonymized example outputs
-│   └── github/                 # Example reports, PIE CSVs, README
+│   └── github/                 # Example reports, README
 ├── tests/                      # Unit tests
 │   ├── model_benchmark.py      # Local model benchmark (results: Desktop, gitignored)
 │   ├── test_branches.py        # Live/demo branch isolation
@@ -438,8 +453,9 @@ portfolio_ai_assistant/
   reporting.
 - `trading212/` is the production broker adapter. The root
   `trading212_*.py` files are compatibility shims; do not add new code there.
-- `experimental/` is an isolated backtest sandbox with its own tests. Production
-  packages must never import it.
+- `experimental/` keeps research configs and thin compatibility shims. The
+  canonical backtest engine lives in `investment_engine/backtesting/` with tests
+  in `tests/backtest/`; production packages must never import `experimental/`.
 - `scripts/` contains offline verification and operator tooling, not runtime
   pipeline code.
 
@@ -471,12 +487,14 @@ py -3.12 scripts/verify_environment.py   :: preflight incl. matplotlib + pip-che
      and a kill switch.
   3. Live-capable low-level client (same module, `environment="live"`):
      writes blocked unless `T212_LIVE_ORDER_ENABLED=1` and
-     `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`. Disabled by default; no
-     shipped configuration enables it.
-- **Outbound traffic is GET-only market data** (yfinance, RSS, TradingView
-  pages) plus the configured local/cloud LLM endpoints. Queries carry public
-  identifiers only (ticker, company, topic) — never positions, values,
-  account ids or keys.
+     `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`. `run_automated.bat` sets these
+     plus `T212_LIVE_BUY_AUTO_APPROVE=1` by default; set any to `0` to disable
+     live orders instantly.
+- **Outbound market data is GET-only** (yfinance, RSS, TradingView pages) plus
+  the configured local/cloud LLM endpoints. Order traffic is POST/DELETE to the
+  Trading 212 order endpoints, only through the guarded execution layer. LLM
+  queries carry public identifiers only (ticker, company, topic) — never
+  positions, values, account ids or keys.
 - **Secrets live in `api.env`** (gitignored) and `agent_data/*.yaml`
   (gitignored). Tracked are only `*.example.*` placeholders and `.gitkeep`.
 - **Scraped news is sanitized** before use: prompt-injection shapes are
@@ -529,7 +547,7 @@ Benchmark result on the author's machine (2026-11): a small sparse MoE
 compliance and beat a 9B dense model (~5 tok/s, broken JSON) — decisively.
 
 Chain: LM Studio → llama.cpp (Pi) → Ollama (Pi) → Gemini → OpenRouter `:free` →
-Mistral → deterministic fallback. The real winner per stage is recorded in
+deterministic fallback. The real winner per stage is recorded in
 `run_manifest.json` (`providers_per_stage`). Configure in the `ai_backends`
 section of `portfolio_config.json`.
 
@@ -548,8 +566,8 @@ the same numbers:
 - **Broker statement reconciliation** — deposits/withdrawals bridge to API net
   deposits, and the P&L bridge: realised P&L + dividends + interest − explicit
   costs + unrealised P&L (see the [reconciliation section](#trading-212-statement-reconciliation-optional)).
-- **PIE exposure** — standalone holdings = portfolio quantity − PIE quantity,
-  reported per asset.
+- **Broker exposure** — per-asset value, weight and actionability from the
+  broker snapshot (static PIE CSV configs were removed).
 - **Allocation and weights** — per-asset weight and group caps from the
   selected policy profile.
 - **Rotation simulation** — trim/reinvest strategies with simulated APY
@@ -578,15 +596,16 @@ Deterministic, layered, and no single gate decides a trade:
    cash floor, and block BUY during the earnings blackout and after a
    reconciliation FAIL (table above). A profile can block or resize a
    candidate; it can never create a trade.
-3. **Order ledger** (`investment_engine/order_ledger.py`, demo execution only)
+3. **Order ledger** (`investment_engine/order_ledger.py`, demo and live)
    — one order per symbol and side per New York trading day, checked against
    both the trade history and the audit DB; reruns cannot repeat an order even
    with a different size.
-4. **Live execution kill switch** — the live branch never orders. Code-level
-   guards require `T212_LIVE_ORDER_ENABLED=1` **and** an explicit
-   acknowledgement (`T212_LIVE_ACK`); no shipped configuration sets either.
-5. **Concentration checks** — per-asset weight cap and standalone-vs-PIE
-   exposure in the snapshot.
+4. **Live execution kill switch** — live orders require
+   `T212_LIVE_ORDER_ENABLED=1`, an explicit acknowledgement (`T212_LIVE_ACK`)
+   and (for auto-approval) `T212_LIVE_BUY_AUTO_APPROVE=1`. `run_automated.bat`
+   sets all three; set any to `0` to disable live orders instantly.
+5. **Concentration checks** — per-asset weight cap and total exposure in the
+   snapshot.
 
 ## Scheduled operation
 
@@ -600,6 +619,11 @@ With rotation and CSV toggle:
 ```cmd
 py -3.12 portfolio_ai_assistant.py --config portfolio_config.json --investment-engine --generate-full-report --rotation-plan average-down --include-quantities
 ```
+
+The production scheduled runner is `run_automated.bat`: it enables live
+auto-trading (see the kill-switch flags above), runs both branches with the day
+trader and `--auto-update`, and scores past decisions. `publish_pack_weekly.bat`
+exports the weekly training pack and pushes it to the private pack repo.
 
 > Note: `--scheduled` is planned / not implemented. The batch files above pass only
 > the actually supported flags. A `runtime/run.lock` single-run lock plus exit codes
@@ -623,7 +647,7 @@ reports/archive/<run_id>/                        # full copy of current/ for thi
 
 Provider policy: local-first chain, **LM Studio is the default primary**
 (LM Studio → llama.cpp on Pi → Ollama on Pi → Gemini → OpenRouter `:free`
-→ Mistral → deterministic fallback). Disable locals with
+→ deterministic fallback). Disable locals with
 `--execution-mode public` / `API_ONLY=1`, or LM Studio alone with
 `LMSTUDIO_ENABLED=0`. Every run records the actual winning provider/model
 per stage in `run_manifest.json` (`providers_per_stage`); `provider` is the
@@ -637,8 +661,7 @@ Pre-flight checks (offline, no secrets printed):
 ```cmd
 py -3.12 scripts/verify_environment.py          :: interpreter, deps, gitignore, syntax
 py -3.12 scripts/verify_environment.py --smoke  :: plus one fast offline test module
-py -3.12 -m pytest tests/ -q                    :: full offline unit suite
-py -3.12 -m pytest experimental/tests/ -q       :: isolated backtest suite
+py -3.12 -m pytest tests/ -q                    :: full offline unit suite (includes tests/backtest)
 ```
 
 ## Technical indicators (optional dependencies)
@@ -707,7 +730,7 @@ Local LLM providers (LM Studio, llama.cpp, Ollama) are automatically skipped whe
 - Model is not resident (Ollama `/api/ps`) → 120s cooldown
 - Generation attempt times out → 300s cooldown
 
-Falls back to cloud APIs (Gemini → OpenRouter → Mistral) automatically.
+Falls back to cloud APIs (Gemini → OpenRouter) automatically.
 
 Kill switch: `LOAD_GUARD=0` in `api.env` disables all guard checks.
 
@@ -885,11 +908,11 @@ Set any to `0`/empty to disable live trading instantly.
   wrong; the deterministic pipeline and your own judgment are the controls.
 - **No guaranteed returns.** Nothing here predicts markets; every metric
   describes the past.
-- **Live order execution (buys only).** Live BUY orders (with stop-loss /
-  take-profit brackets) are supported when `T212_LIVE_ORDER_ENABLED=1`,
+- **Live order execution (BUY and SELL).** Live orders with stop-loss /
+  take-profit brackets are supported when `T212_LIVE_ORDER_ENABLED=1`,
   `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING` and `T212_LIVE_BUY_AUTO_APPROVE=1`
-  are set. Live SELLs are never auto-placed — they require manual approval via
-  the report's recommendations. Demo orders remain ledger-gated.
+  are set. Live SELLs are auto-placed within the per-sell cap (100 EUR by
+  default) and the daily order limit. Demo orders use the same guard and ledger.
 - **Single-user, local application.** No accounts, no server, no multi-user.
 - **Python 3.12 only** (developed on Windows; use `py -3.12`). pandas 3.x is
   unsupported (breaks frozen numerics); `pandas-ta` is optional and its
@@ -914,8 +937,8 @@ Set any to `0`/empty to disable live trading instantly.
 - **AI-generated sections are opinions produced by language models** from the
   data given to them; they may be incomplete, outdated or simply wrong.
 - **Not affiliated with Trading 212** or any broker or data provider. Broker
-  credentials stay in your local `api.env` and are used only against the
-  official read-only API.
+  credentials stay in your local secrets file and are used only against the
+  official Trading 212 API, through the guarded execution layer for orders.
 - Verify every number independently before acting on it, and consider a
   licensed financial advisor for decisions about your money.
 
@@ -925,7 +948,6 @@ Anonymized example outputs are in `examples/github/`:
 - `portfolio_snapshot.md` — broker account summary + holdings
 - `portfolio_decision_brief.md` — curated deterministic brief
 - `rotation_plan_*.md` — rotation plan examples (3 strategies)
-- `PIEs/*.csv` — example PIE CSV exports
 - `README.md` — explanation of example outputs
 
 Illustrative shape of the analysis — **synthetic numbers, not real portfolio

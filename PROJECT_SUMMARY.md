@@ -1,16 +1,18 @@
 # Portfolio AI Assistant — project handoff summary
 
-Date: 2026-11-03. Audience: a frontier AI agent that will implement the next
+Date: 2026-12-02. Audience: a frontier AI agent that will implement the next
 changes. Language of the repo: English code/logs, Slovak config comments.
 Runtime: **Python 3.12 only** (`py -3.12`), no venv (system interpreter).
-Offline suite: **908 passing, 3 skipped** on the reference environment; the
-remaining 5 tests depend on local PIE exports or the exact 3.12 interpreter.
+Offline suite: **1347 passing, 2 skipped** on the reference environment.
 
 ## 1. What it is
 
-Read-only investment monitor. Syncs a Trading 212 portfolio (API, never trades),
-enriches every holding/watchlist asset with market data + technicals + news,
-runs local-LLM stages, and publishes deterministic Markdown + JSON reports.
+Local-first portfolio monitor, research workbench and guarded execution tool.
+Syncs a Trading 212 portfolio via API, enriches holdings/watchlist assets with
+market data + technicals + news, runs local-LLM stages, and publishes
+deterministic Markdown + JSON reports. The day-trader layer can place demo and
+live BUY/SELL orders through deterministic gates, per-order/per-sell caps and an
+order ledger; live execution is opt-in via environment flags.
 Entry point: `portfolio_ai_assistant.py` (CLI, `--config portfolio_config.json`).
 Batch helpers: `run_full_report.bat`, `run_automated.bat`, `run_t212_analysis.bat`,
 `run_t212_export.bat`, `install.bat` / `install.sh`, `cleanup.bat`.
@@ -52,7 +54,7 @@ Batch helpers: `run_full_report.bat`, `run_automated.bat`, `run_t212_analysis.ba
 - `investment_engine/providers/` — `base.py` (interface: `generate(prompt, *,
   stage, context)`), `factory.py` (chain builder), `fallback.py`
   (`ChainedFallbackProvider` + per-run circuit breaker), `lmstudio.py`,
-  `ollama.py`, `llamacpp.py`, `openrouter.py`, `gemini.py`, `mistral.py`,
+  `ollama.py`, `llamacpp.py`, `openrouter.py`, `gemini.py`,
   `opencode_zen.py`, `presets.py` (sampling per role), `attribution.py`.
 - `investment_engine/reporting/` — `failed_tickers.py` (ledger + md with
   suggestions table, NEW), `report_structure.py`, `documents.py`, `regime_report.py`.
@@ -63,12 +65,14 @@ Batch helpers: `run_full_report.bat`, `run_automated.bat`, `run_t212_analysis.ba
   `verify_indicators.py`, `verify_manifest.py`, `build_universe.py`.
 - `tools/t212_cli.py`, `trading212/` package. Root `trading212_*.py` files are
   compatibility shims only; new code belongs in the package.
-- `experimental/` — isolated backtest suite (own tests, not part of main suite).
+- `experimental/backtest/` — research configs + thin compatibility shims; the
+  engine and tests were promoted to `investment_engine/backtesting/` and
+  `tests/backtest/`.
 
 ## 4. LLM providers (local-first chain)
 
 Order: **LM Studio → llama.cpp (Pi 5, :11435) → Ollama (Pi, :11434) → Gemini →
-OpenRouter (:free rotation) → Mistral → deterministic fallback**.
+OpenRouter (:free rotation) → deterministic fallback**.
 Zen is explicit-only (`PROVIDER=opencode_zen`). Stage routing
 (`_model_for_stage`): `summary→writer_model` (gemma-4-26b, alt bonsai-27b /
 ministral-3-3b), `discovery→thinking` (gpt-oss-20b, 32k ctx),
