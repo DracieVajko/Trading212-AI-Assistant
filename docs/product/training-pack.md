@@ -47,6 +47,23 @@ The private repo stores `packs/` and `latest.json`. Customers receive read
 access only while their license is active; revoking repository access revokes
 the license.
 
+Weekly cadence (recommended — no need to publish after every run):
+
+```cmd
+publish_pack_weekly.bat
+```
+
+The script exports the current data, publishes the zip to the private repo and
+pushes. Schedule it once a week (e.g. Sunday evening).
+
+GitHub Sponsors integration: the private repo contains
+`.github/workflows/sync-sponsors.yml`, which adds active sponsors at or above
+the configured tier as read-only collaborators once a week. Set the
+`SPONSORS_PAT` repository secret (a PAT with `repo` scope) and the tier
+threshold in the workflow. Access is add-only; revoke manually when a
+sponsorship ends. Alternatively, mark the repository as sponsors-only in
+GitHub repository settings (Sponsorships).
+
 ## Customer: optional license file
 
 ```cmd
