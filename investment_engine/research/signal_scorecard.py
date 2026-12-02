@@ -17,20 +17,36 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB_PATH = ROOT / "data" / "portfolio_signals.db"
 
 
-def _load(db_path: str | Path) -> pd.DataFrame:
+DEFAULT_TRAINING_DB = ROOT / "data" / "training_pack.db"
+
+
+def _load(db_path: str | Path, training_db: str | Path | None = None) -> pd.DataFrame:
     conn = storage._connect(str(db_path))
     try:
         conn.row_factory = sqlite3.Row
-        rows = conn.execute(
+        rows = [dict(row) for row in conn.execute(
             "SELECT t.id, t.signal_type, t.source, t.score, "
             "o.horizon_days, o.actual_return, o.benchmark_return, o.excess_return, o.status "
             "FROM trade_signals t LEFT JOIN signal_outcomes o ON o.signal_id = t.id"
-        ).fetchall()
+        ).fetchall()]
     finally:
         conn.close()
     columns = ["id", "signal_type", "source", "score", "horizon_days",
                "actual_return", "benchmark_return", "excess_return", "status"]
-    return pd.DataFrame([dict(row) for row in rows], columns=columns)
+    pack_path = Path(training_db) if training_db else DEFAULT_TRAINING_DB
+    if pack_path.exists():
+        try:
+            with sqlite3.connect("file:" + str(pack_path) + "?mode=ro", uri=True) as conn:
+                conn.row_factory = sqlite3.Row
+                for row in conn.execute(
+                    "SELECT NULL AS id, signal_type, source, score, horizon_days, "
+                    "actual_return, benchmark_return, excess_return, status "
+                    "FROM signal_outcomes"
+                ).fetchall():
+                    rows.append(dict(row))
+        except sqlite3.Error:
+            pass
+    return pd.DataFrame(rows, columns=columns)
 
 
 def _stats(frame: pd.DataFrame) -> dict[str, Any]:
@@ -54,9 +70,10 @@ def _stats(frame: pd.DataFrame) -> dict[str, Any]:
 def compute_scorecard(
     db_path: str | Path = DEFAULT_DB_PATH,
     horizons: tuple[int, ...] = (1, 5, 20),
+    training_db: str | Path | None = None,
 ) -> dict[str, Any]:
-    frame = _load(db_path)
-    total = int(frame["id"].nunique()) if not frame.empty else 0
+    frame = _load(db_path, training_db=training_db)
+    total = int(len(frame)) if not frame.empty else 0
     result: dict[str, Any] = {
         "total_signals": total,
         "horizons": {},

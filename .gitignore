@@ -150,3 +150,7 @@ history/
 
 # Weekly earnings calendar (generated, not committed)
 stocks_earnings.md
+
+# Training packs (author export / customer download)
+training_pack/
+

@@ -711,6 +711,21 @@ Falls back to cloud APIs (Gemini → OpenRouter → Mistral) automatically.
 
 Kill switch: `LOAD_GUARD=0` in `api.env` disables all guard checks.
 
+## Free vs Pro (training data)
+
+The repository ships with **empty, gitignored training data**. Two ways to fill it:
+
+- **Free** — build it yourself: `py -3.12 scripts/bootstrap_data.py`, then run the
+  assistant and `scripts/score_signals.py`. Takes time; the dataset grows with
+  every run.
+- **Pro (paid)** — import a sanitized training pack with
+  `py -3.12 scripts/import_training_pack.py --pack <file>.zip`. The pack contains
+  anonymized signal outcomes, trade scores, decision outcomes and strategy
+  metrics; no account IDs, positions or secrets.
+
+“Every run is training” means the feedback dataset improves; LLM weights are
+never fine-tuned. See `docs/product/training-pack.md`.
+
 ## Backtest research CLI (advisory only)
 
 The vectorized backtest sandbox has been promoted to
