@@ -356,7 +356,13 @@ class ReconciliationResult:
             "free_cash": self.reported_free_cash_eur,
             "pie_cash": self.pie_cash_eur,
             "blocked_cash": self.reported_blocked_cash_eur,
-            "implied_cash": round(self.broker_total_equity_eur - self.sum_deduplicated_broker_position_values_eur, 2),
+            # Implied cash must use the same position aggregate as the delta;
+            # total - positions can include balance items outside positions.
+            "implied_cash": round(
+                self.expected_open_positions_value_eur
+                - self.sum_deduplicated_broker_position_values_eur
+                + self.total_reported_cash_eur, 2
+            ),
             "cash_delta": self.reconciliation_delta_eur,
             "derived_total": round(self.sum_deduplicated_broker_position_values_eur + self.total_reported_cash_eur, 2),
             "diff": self.reconciliation_delta_eur,

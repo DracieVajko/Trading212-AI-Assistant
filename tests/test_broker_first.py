@@ -60,6 +60,10 @@ def test_reconciliation_uses_invested_plus_ppl():
     rec = reconcile_snapshot(snap)
     assert rec.reconciliation_status == "PASS"
     assert any("invested+ppl" in note for note in rec.notes)
+    view = rec.to_reconciliation_dict()
+    assert view["implied_cash"] == pytest.approx(
+        view["reported_cash"] - view["cash_delta"]
+    )
 
 
 def test_bare_ticker_resolves_currency_via_catalog():
