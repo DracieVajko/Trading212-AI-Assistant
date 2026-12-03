@@ -113,6 +113,7 @@ def execute_demo_tickets(
     known_instruments: dict[str, str] | None = None,
     *,
     db_path: str = "data/day_trader/audit.db",
+    history_mode: str = "demo",
 ) -> list[dict[str, Any]]:
     """Normalize every ticket and execute it; return per-ticket results."""
     results: list[dict[str, Any]] = []
@@ -122,7 +123,7 @@ def execute_demo_tickets(
         if norm is None:
             print(f"Demo execute {sym}: skipped (unmapped or incomplete ticket)")
             continue
-        res = execute_demo_plan(config, norm, client, db_path=db_path)
+        res = execute_demo_plan(config, norm, client, db_path=db_path, history_mode=history_mode)
         print(f"Demo execute {sym}: {res['status']} {res.get('reasons') or res.get('error') or ''}")
         results.append({"symbol": sym, "result": res})
     return results

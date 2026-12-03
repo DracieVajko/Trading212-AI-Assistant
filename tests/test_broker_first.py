@@ -45,6 +45,39 @@ def _raw_pos(ticker, qty, avg, cur, ppl=0.0, fx_ppl=0.0, pie_qty=0.0):
             "pieQuantity": pie_qty}
 
 
+def test_reconciliation_uses_invested_plus_ppl():
+    # Broker total can contain balance items outside cash+positions. The
+    # authoritative open-position aggregate is invested + unrealized ppl.
+    cash = {"free": 0.0, "pieCash": 8.39, "blocked": 0.0,
+            "invested": 4094.43, "total": 3928.52, "ppl": -274.30}
+    snap = build_account_snapshot(
+        cash,
+        [_raw_pos("AAPL_US_EQ", 1000.0, 4.09443, 3.82013, ppl=-274.30)],
+        None,
+        live_rates={"EUR": 1.0},
+        catalog={"AAPL_US_EQ": {"currencyCode": "EUR"}},
+    )
+    rec = reconcile_snapshot(snap)
+    assert rec.reconciliation_status == "PASS"
+    assert any("invested+ppl" in note for note in rec.notes)
+
+
+def test_bare_ticker_resolves_currency_via_catalog():
+    # The positions endpoint can return a bare symbol while the catalog is
+    # keyed by broker instrument id; the value must still be resolved.
+    snap = build_account_snapshot(
+        {"free": 0.0, "pieCash": 0.0, "blocked": 0.0,
+         "invested": 100.0, "total": 100.0, "ppl": 0.0},
+        [_raw_pos("AAPL", 1.0, 90.0, 100.0)],
+        None,
+        live_rates={"USD": 0.92, "EUR": 1.0},
+        catalog={"AAPL_US_EQ": {"currencyCode": "USD"}},
+    )
+    pos = snap.positions[0]
+    assert pos.instrument.currency == "USD"
+    assert pos.broker_market_value_eur == pytest.approx(92.0)
+
+
 def _mkpos(ticker, isin=None, value=10.0):
     return BrokerPosition(
         instrument=BrokerInstrument(broker_instrument_id=ticker, broker_ticker=ticker,

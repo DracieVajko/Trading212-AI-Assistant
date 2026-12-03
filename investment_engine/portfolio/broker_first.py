@@ -823,7 +823,28 @@ def _resolve_currency(
         if val and str(val).strip().upper() not in ("", "UNKNOWN"):
             unit = str(val).strip().upper()
             return unit, unit, "broker_metadata"
+    # The catalog is keyed by broker instrument id (AAPL_US_EQ), while the
+    # positions endpoint sometimes returns bare symbols (AAPL). Try the common
+    # venue suffixes before giving up — otherwise the position cannot be valued
+    # and reconciliation falsely FAILs.
+    base = str(ticker or "").strip().upper()
+    candidates = (
+        base,
+        f"{base}_US_EQ",
+        f"{base}_EQ",
+        f"{base}_L",
+        f"{base}_DE",
+        f"{base}_PA",
+        f"{base}_AS",
+        f"{base}_MC",
+    )
     entry = lookup_instrument(ticker, catalog)
+    if not entry and catalog:
+        for candidate in candidates:
+            found = (catalog or {}).get(candidate)
+            if isinstance(found, dict):
+                entry = found
+                break
     ccy = str(entry.get("currencyCode", "") or "").strip().upper()
     if ccy:
         return ccy, ccy, "broker_metadata"
@@ -831,7 +852,7 @@ def _resolve_currency(
         from investment_engine.portfolio.symbols import to_display_symbol as _td
         from trading212.portfolio import INSTRUMENT_CURRENCY_OVERRIDES as _ov
         disp = _td(ticker)
-        for cand in (ticker, disp):
+        for cand in candidates + (disp,):
             if cand in _ov:
                 ccy, unit, _factor = _ov[cand]
                 return ccy, unit, "explicit_override"
@@ -938,7 +959,24 @@ def reconcile_snapshot(
         logger.warning("blocked_cash_eur not explicitly provided by T212 cash endpoint; reconciliation marked DEGRADED")
     
     reported_cash = cash.total_reported_cash_eur
-    expected = cash.broker_total_equity_eur - reported_cash - float(pending_cash_adjustments_eur or 0.0)
+    # The broker's invested field is the cost basis of open positions and ppl
+    # their unrealized result. invested + ppl is therefore the authoritative
+    # open-position market value. total - cash can include balance items
+    # (pending transfers, result carry) that do not belong to positions.
+    cash_based_expected = (
+        cash.broker_total_equity_eur - reported_cash
+        - float(pending_cash_adjustments_eur or 0.0)
+    )
+    positions_aggregate = cash.broker_invested_eur + cash.broker_ppl_eur
+    expected = (
+        positions_aggregate
+        if abs(positions_aggregate) > 1e-9
+        else cash_based_expected
+    )
+    _total_mismatch = (
+        abs(cash_based_expected - positions_aggregate) > 2.0
+        if abs(positions_aggregate) > 1e-9 else False
+    )
     unique, duplicates = deduplicate_positions(snapshot.positions, account_id)
     sum_raw = round(sum(p.broker_market_value_eur or 0.0 for p in snapshot.positions
                         if p.broker_market_value_eur is not None), 2)
@@ -982,6 +1020,11 @@ def reconcile_snapshot(
         f"summed {len(unique)} deduplicated positions ({len(duplicates)} duplicates excluded)",
         "pie totals excluded from sum (grouping metadata only)",
     ]
+    if _total_mismatch:
+        notes.append(
+            "broker total minus cash differs from invested+ppl by more than "
+            "tolerance; using invested+ppl as the position aggregate"
+        )
     if _used_invested_fallback:
         notes.append(
             "position market values unavailable; fell back to broker invested total "

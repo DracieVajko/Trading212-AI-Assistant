@@ -116,6 +116,24 @@ def test_execute_demo_tickets_normalizes_and_places(tmp_path, monkeypatch):
     assert client.calls == [("AAPL_US_EQ", 1.0)]
 
 
+def test_execute_demo_tickets_passes_history_mode(tmp_path, monkeypatch):
+    from investment_engine.day_trader import execute as ex
+
+    seen: dict = {}
+
+    def fake_plan(config, ticket, client, **kwargs):
+        seen.update(kwargs)
+        return {"status": "PLACED", "reasons": []}
+
+    monkeypatch.setattr(ex, "execute_demo_plan", fake_plan)
+    payload = {"tickets": {"AAPL": [{"tool_input": {"symbol": "AAPL", "side": "buy", "qty": "1"}}]}}
+    ex.execute_demo_tickets(
+        _demo_config(), payload, _FakeClient(),
+        db_path=str(tmp_path / "audit.db"), history_mode="live",
+    )
+    assert seen.get("history_mode") == "live"
+
+
 def test_execute_demo_tickets_skips_unmapped_dotted_symbol(tmp_path, monkeypatch):
     from investment_engine.day_trader.execute import execute_demo_tickets
 
