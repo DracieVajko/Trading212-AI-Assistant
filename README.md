@@ -793,6 +793,26 @@ py -3.12 scripts/rebalance.py --target target_weights.json --positions positions
 
 Advisory by default (no orders). Demo mode only with `T212_REBALANCE_DEMO=1`. Live mode only with `T212_LIVE_ORDER_ENABLED=1`, `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`, `T212_LIVE_BUY_AUTO_APPROVE=1`. Every mode routes orders through the existing guard/ledger/caps.
 
+## SEC filing analysis (advisory prompts + evidence)
+
+Seven evidence-first 10-Q prompts (revenue by business, guidance changes, new
+risks, cash burn, insider Form 4 footnotes, customer concentration,
+quarter-over-quarter diff) live in `investment_engine/research/filing_prompts.py`.
+They require the model to name the filing section for every number — no price
+targets, no invented values, no orders. When a `filing_analysis` dict is passed
+to the `equity_research_analyst` skill, the prompts are attached to its output.
+
+```cmd
+set SEC_USER_AGENT=Your Name you@your-domain.tld
+py -3.12 scripts/filing_analysis.py --ticker TSLA --output reports/filing_analysis_TSLA.md
+```
+
+SEC requires a declared User-Agent with a real contact; without
+`SEC_USER_AGENT` the command exits with a clear error. Network is cached under
+`data/cache/sec_filings/` (gitignored). EDGAR fetch, deterministic evidence
+extraction and the prompt library are covered by offline tests with mocked
+network.
+
 ## Decision quality and strategy health (advisory only)
 
 ```cmd

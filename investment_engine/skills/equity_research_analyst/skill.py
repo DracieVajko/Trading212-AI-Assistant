@@ -155,7 +155,7 @@ def run(inputs: dict[str, Any], provider=None, settings=None, language: str = "E
 
     known = {str(i.get("id")) for i in items}
     good, why = contracts.validate_citations({"data": {"notes": notes}}, known)
-    return {
+    out = {
         "skill": SKILL,
         "version": VERSION,
         "execution_type": "DETERMINISTIC",
@@ -167,6 +167,12 @@ def run(inputs: dict[str, Any], provider=None, settings=None, language: str = "E
         "unverified": unverified,
         "data": {"notes": notes},
     }
+    # Optional advisory filing prompts (never a broker action or price target).
+    filing = inputs.get("filing_analysis")
+    if isinstance(filing, dict) and filing.get("prompts"):
+        out["data"]["filing_prompts"] = list(filing["prompts"])[:7]
+        out["data"]["filing_ticker"] = str(filing.get("ticker") or "")
+    return out
 
 
 def render(output: dict[str, Any]) -> str:
