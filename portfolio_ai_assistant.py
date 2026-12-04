@@ -293,6 +293,72 @@ def write_reports(
     return published
 
 
+def _maybe_run_filing_analysis(result: dict, settings, run_id: str) -> None:
+    """Opt-in advisory SEC filing analysis (7 prompts) for top holdings.
+
+    Disabled unless FILING_ANALYSIS_ENABLED=1. Fail-open: any ticker or prompt
+    error is logged and the main run continues.
+    """
+    import os
+
+    if os.getenv("FILING_ANALYSIS_ENABLED", "0").strip() != "1":
+        return
+    try:
+        max_tickers = max(1, int(os.getenv("FILING_ANALYSIS_MAX_TICKERS", "2")))
+    except (TypeError, ValueError):
+        max_tickers = 2
+    prompt_ids = [
+        p.strip() for p in os.getenv("FILING_ANALYSIS_PROMPTS", "1,2,4,7").split(",")
+        if p.strip()
+    ]
+
+    rows = [r for r in (result.get("portfolio_rows") or []) if isinstance(r, dict)]
+
+    def _value(row: dict) -> float:
+        for key in ("value_eur", "market_value", "market_value_eur", "total_value_eur"):
+            try:
+                return float(row.get(key) or 0.0)
+            except (TypeError, ValueError):
+                continue
+        return 0.0
+
+    rows.sort(key=_value, reverse=True)
+    tickers: list[str] = []
+    for row in rows:
+        ticker = str(row.get("display_symbol") or row.get("ticker") or "").strip().upper()
+        if ticker and ticker not in tickers:
+            tickers.append(ticker)
+    tickers = tickers[:max_tickers]
+    if not tickers:
+        return
+
+    from investment_engine.providers.factory import ProviderFactory
+    from investment_engine.research import filing_agent, filings
+
+    provider = ProviderFactory.create(settings)
+    reports: list[dict] = []
+    for ticker in tickers:
+        try:
+            filing_result = filings.analyze_filing(ticker, n=2)
+            agent = filing_agent.run_filing_agent(
+                filing_result, provider, settings, prompt_ids=prompt_ids
+            )
+            path = ROOT / "reports" / f"filing_analysis_{run_id}_{ticker}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(filing_agent.render_markdown(agent), encoding="utf-8")
+            reports.append({
+                "ticker": ticker,
+                "path": str(path),
+                "answers": len(agent.get("answers") or []),
+                "unavailable": agent.get("unavailable") or [],
+            })
+            logger.info("Filing analysis: %s -> %s", ticker, path)
+        except Exception as exc:
+            logger.warning("Filing analysis skipped for %s: %s", ticker, exc)
+    if reports:
+        result["filing_analysis_reports"] = reports
+
+
 def main() -> int:
     check_python_version()
     # All output paths (reports/, logs/, data/, PIEs/) are project-relative.
@@ -831,6 +897,12 @@ def main() -> int:
         if run_status == RUN_STATUS_PARTIAL:
             partial_header = partial_status_header(run_id, status_reasons, degraded)
             # We'll add this to the brief content before publishing
+
+        # Opt-in advisory SEC filing analysis for the largest holdings.
+        try:
+            _maybe_run_filing_analysis(result, settings, run_id)
+        except Exception as _fa_exc:
+            logger.debug("Filing analysis skipped: %s", type(_fa_exc).__name__)
 
         # Human-brief contract: run_engine() must return every key that
         # generate_human_brief() reads. Fail loudly instead of rendering

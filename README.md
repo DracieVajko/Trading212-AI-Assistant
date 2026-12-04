@@ -813,6 +813,19 @@ SEC requires a declared User-Agent with a real contact; without
 extraction and the prompt library are covered by offline tests with mocked
 network.
 
+Daily run integration is opt-in and fail-open:
+
+```cmd
+set SEC_USER_AGENT=Your Name you@your-domain.tld
+set FILING_ANALYSIS_ENABLED=1
+set FILING_ANALYSIS_MAX_TICKERS=2
+set FILING_ANALYSIS_PROMPTS=1,2,4,7
+```
+
+When enabled, the run processes the largest holdings, writes
+`reports/filing_analysis_<run_id>_<TICKER>.md`, and adds extra provider calls.
+A failed filing or prompt is logged and the main run continues.
+
 ## Decision quality and strategy health (advisory only)
 
 ```cmd
