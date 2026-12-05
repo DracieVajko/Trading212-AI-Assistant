@@ -838,6 +838,19 @@ picked Alpaca first, and the matrix for IBKR, Saxo, TradeStation, Tiger and
 the no-API brokers (DEGIRO, XTB, Revolut), is in
 [`docs/product/broker-integrations.md`](docs/product/broker-integrations.md).
 
+Non-secret settings are configurable from the CLI and stored in the gitignored
+`portfolio_config.json`; `scripts/broker.py` reads them as defaults:
+
+```cmd
+py -3.12 scripts/configure.py show
+py -3.12 scripts/configure.py set broker alpaca
+py -3.12 scripts/configure.py set environment paper
+py -3.12 scripts/configure.py check
+```
+
+`check` prints only `set` / `missing` for each credential name; it never prints
+a value.
+
 ## Daily digest and notifications
 
 Every complete run writes one page with the essentials:

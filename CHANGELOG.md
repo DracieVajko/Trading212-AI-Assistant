@@ -39,6 +39,9 @@
   and ntfy; urgent and summary tiers both use it.
 - General brief now also writes a machine-readable JSON next to the Markdown
   and supports `--notify`.
+- `scripts/configure.py` edits non-secret broker settings (`set broker`,
+  `set environment`) and reports credential presence as `set`/`missing` only;
+  `scripts/broker.py` uses those settings as defaults.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

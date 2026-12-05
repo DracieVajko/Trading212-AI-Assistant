@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,11 +30,28 @@ from investment_engine.brokers.base import (  # noqa: E402
     BrokerOrderError,
 )
 
+CONFIG_PATH = ROOT / "portfolio_config.json"
+
+
+def _config() -> dict:
+    if not CONFIG_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data.get("settings", {}) if isinstance(data, dict) else {}
+
 
 def _adapter(args: argparse.Namespace):
     kwargs: dict[str, Any] = {}
     if args.broker in ("manual", "file", "csv", "excel") and args.holdings:
         kwargs["holdings_path"] = args.holdings
+    if args.broker == "alpaca":
+        settings = _config()
+        environment = str(settings.get("broker_environment") or "paper").lower()
+        if environment == "live" and not os.getenv("ALPACA_PAPER"):
+            kwargs["paper"] = False
     return get_broker(args.broker, **kwargs)
 
 
@@ -72,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--broker", default="alpaca")
+    parser.add_argument("--broker", default=None)
     parser.add_argument("--holdings", default=None)
     parser.add_argument("--json", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -91,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     order.add_argument("--target", type=float, default=None)
     order.add_argument("--confirm", action="store_true")
     args = parser.parse_args(argv)
+    if not args.broker:
+        args.broker = str(_config().get("broker") or "alpaca").strip().lower()
 
     if args.command == "list":
         _print(BROKERS, args.json)
