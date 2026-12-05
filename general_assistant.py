@@ -31,10 +31,19 @@ def _config_tickers(config_path: Path) -> list[str]:
         return []
     settings = data.get("settings", {}) if isinstance(data, dict) else {}
     out: list[str] = []
-    for block in ("watchlist", "discovery2"):
-        values = (settings.get(block) or {}).get("manual_tickers") or []
+
+    def add(values) -> None:
         if isinstance(values, list):
             out.extend(str(v).strip().upper() for v in values if str(v).strip())
+
+    watch = settings.get("watchlist")
+    if isinstance(watch, list):
+        add(watch)
+    elif isinstance(watch, dict):
+        add(watch.get("manual_tickers"))
+    discovery = settings.get("discovery2")
+    if isinstance(discovery, dict):
+        add(discovery.get("manual_tickers"))
     return out
 
 

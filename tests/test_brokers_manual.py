@@ -81,8 +81,8 @@ def test_import_cli(tmp_path: Path) -> None:
     out = tmp_path / "normalized.json"
     code = cli.main(["--file", str(_csv(tmp_path)), "--out", str(out)])
     assert code == 0
-    rows = json.loads(out.read_text(encoding="utf-8"))
-    assert [r["symbol"] for r in rows] == ["AAPL", "MSFT"]
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["symbol"] for r in payload["holdings"]] == ["AAPL", "MSFT"]
 
 
 def test_watch_cli_roundtrip(tmp_path: Path) -> None:
@@ -93,7 +93,32 @@ def test_watch_cli_roundtrip(tmp_path: Path) -> None:
     assert cli.main(["--config", str(config), "add", "aapl", "msft"]) == 0
     assert cli.main(["--config", str(config), "remove", "MSFT"]) == 0
     data = json.loads(config.read_text(encoding="utf-8"))
-    assert data["settings"]["watchlist"]["manual_tickers"] == ["AAPL"]
+    assert data["settings"]["watchlist"] == ["AAPL"]
+
+
+def test_watch_cli_keeps_list_shape(tmp_path: Path) -> None:
+    from scripts import watch as cli
+
+    config = tmp_path / "portfolio_config.json"
+    config.write_text(
+        json.dumps({"settings": {"watchlist": ["nvda", "tsla"]}}), encoding="utf-8"
+    )
+    assert cli.main(["--config", str(config), "add", "AAPL"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["settings"]["watchlist"] == ["NVDA", "TSLA", "AAPL"]
+
+
+def test_watch_cli_keeps_object_shape(tmp_path: Path) -> None:
+    from scripts import watch as cli
+
+    config = tmp_path / "portfolio_config.json"
+    config.write_text(
+        json.dumps({"settings": {"watchlist": {"manual_tickers": ["MSFT"]}}}),
+        encoding="utf-8",
+    )
+    assert cli.main(["--config", str(config), "add", "AAPL"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["settings"]["watchlist"]["manual_tickers"] == ["MSFT", "AAPL"]
 
 
 def test_watch_cli_malformed_config(tmp_path: Path) -> None:
@@ -102,6 +127,24 @@ def test_watch_cli_malformed_config(tmp_path: Path) -> None:
     config = tmp_path / "portfolio_config.json"
     config.write_text("{not json", encoding="utf-8")
     assert cli.main(["--config", str(config), "list"]) == 1
+
+
+def test_general_assistant_reads_list_watchlist(tmp_path: Path) -> None:
+    import general_assistant as cli
+
+    config = tmp_path / "portfolio_config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "settings": {
+                    "watchlist": ["aapl"],
+                    "discovery2": {"manual_tickers": ["msft"]},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert cli._config_tickers(config) == ["AAPL", "MSFT"]
 
 
 def test_general_assistant_writes_brief(tmp_path: Path) -> None:

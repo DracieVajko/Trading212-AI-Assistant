@@ -78,26 +78,56 @@ def _normalize(rows: Iterable[dict[str, Any]]) -> list[Holding]:
     return holdings
 
 
-def load_holdings(path: str | Path) -> list[Holding]:
-    """Load holdings from CSV, JSON or XLSX (XLSX needs openpyxl)."""
+def load_holdings(path: str | Path, fmt: str = "auto") -> list[Holding]:
+    """Load holdings from CSV, JSON or XLSX (XLSX needs openpyxl).
+
+    ``fmt`` selects the parser: ``auto`` detects DEGIRO/XTB ledgers and falls
+    back to the generic alias mapping; ``generic`` forces the alias mapping;
+    ``degiro`` / ``xtb`` force the ledger parser.
+    """
     source = Path(path)
     if not source.is_file():
         raise FileNotFoundError(f"holdings file not found: {source}")
     suffix = source.suffix.lower()
+    if fmt in ("degiro", "xtb"):
+        from investment_engine.brokers import ledger
+
+        return ledger.load_ledger(source, fmt=fmt).holdings
     if suffix == ".json":
         payload = json.loads(source.read_text(encoding="utf-8"))
         rows = payload.get("holdings") if isinstance(payload, dict) else payload
         return _normalize(rows or [])
     if suffix == ".csv":
-        import pandas as pd
+        from investment_engine.brokers import ledger
 
-        frame = pd.read_csv(source)
-        return _normalize(frame.to_dict("records"))
+        text = source.read_text(encoding="utf-8-sig", errors="replace")
+        headers, rows = ledger.read_csv_table(text)
+        if not headers:
+            return []
+        detected = ledger.detect_format(headers) if fmt == "auto" else "generic"
+        if detected in ("degiro", "xtb"):
+            return ledger.load_ledger(source, fmt=detected).holdings
+        records = [
+            {header: row[index] for index, header in enumerate(headers) if index < len(row)}
+            for row in rows
+        ]
+        return _normalize(records)
     if suffix in (".xlsx", ".xls"):
         try:
             import pandas as pd
         except ImportError as exc:  # pragma: no cover - pandas is core
             raise ValueError("pandas is required for Excel holdings") from exc
+        from investment_engine.brokers import ledger
+
+        try:
+            headers, _ = ledger.read_xlsx_table(source)
+        except Exception:
+            headers = []
+        detected = ledger.detect_format(headers) if headers else "generic"
+        if fmt in ("degiro", "xtb"):
+            detected = fmt
+        if detected in ("degiro", "xtb"):
+            return ledger.load_ledger(source, fmt=detected).holdings
         try:
             frame = pd.read_excel(source)
         except ImportError as exc:

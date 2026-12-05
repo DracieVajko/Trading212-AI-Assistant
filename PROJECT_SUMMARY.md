@@ -177,9 +177,16 @@ localhost) come from `api.env`; no private endpoints are committed.
   with `watchdog.json` (gitignored), one sleep loop, single-instance lock.
 - `investment_engine/brokers/` — `BrokerAdapter` contract, `manual`, `alpaca`
   (paper by default; live needs `ALPACA_LIVE_ORDER_ENABLED` +
-  `ALPACA_LIVE_ACK`), registry, `scripts/broker.py` (preview then `--confirm`)
-  and `scripts/configure.py` (non-secret settings + credential presence).
+  `ALPACA_LIVE_ACK`), `ibkr` (Client Portal Gateway; `cOID`/`parentId`
+  brackets) and `saxo` (OpenAPI; market orders only, brackets refused),
+  registry, `scripts/broker.py` (preview then `--confirm`) and
+  `scripts/configure.py` (non-secret settings + credential presence).
   Research matrix: `docs/product/broker-integrations.md`.
+- `investment_engine/brokers/ledger.py` — DEGIRO `Transactions.csv` and XTB
+  `Cash operations` rebuilt into positions (net quantity, proportional cost,
+  last-trade valuation), with ISIN→ticker mapping.
+- `settings.watchlist` may be a plain list (the current local config) or
+  `{manual_tickers: [...]}`; both shapes are read and written back unchanged.
 - Notifications gained an optional Windows toast (`NOTIFY_DESKTOP=1`).
 - Memory: `scipy` and the `research/__init__` re-exports are lazy; full
   pipeline import RSS ~94 MB (was ~135 MB). Watchdog/general ~20 MB.

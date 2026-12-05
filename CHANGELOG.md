@@ -44,6 +44,10 @@
 - `scripts/configure.py` edits non-secret broker settings (`set broker`,
   `set environment`) and reports credential presence as `set`/`missing` only;
   `scripts/broker.py` uses those settings as defaults.
+- Ledger import: DEGIRO `Transactions.csv` and XTB `Cash operations` are
+  rebuilt into positions (net quantity, average cost, last-trade valuation),
+  with an optional ISIN→ticker map and a visible `rows_used / rows_read`
+  count. Generic CSV/JSON/XLSX holdings keep working.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

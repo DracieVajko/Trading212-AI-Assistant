@@ -180,6 +180,36 @@ Notes:
    official API, so the manual adapter is the honest integration. Their CSV
    exports differ, so each needs a column map, not a network client.
 
+## Ledger import (DEGIRO, XTB)
+
+`investment_engine/brokers/ledger.py` rebuilds positions from transaction
+exports for brokers that have no API.
+
+```cmd
+py -3.12 scripts/import_holdings.py --file Transactions.csv --format auto
+py -3.12 scripts/import_holdings.py --file cash_operations.xlsx --format xtb
+py -3.12 scripts/import_holdings.py --file Transactions.csv --symbol-map isin_map.json
+```
+
+| Source | File | How positions are rebuilt |
+|---|---|---|
+| DEGIRO | `Transactions.csv` (English 2023+ header) | signed `Quantity` (buy +, sell −), average cost from `Price`, valuation from `Value EUR` |
+| XTB | `Cash operations` CSV or XLSX | buy/sell rows only; quantity from `Shares` or the `OPEN BUY 6 @ 301.50` comment |
+
+Rules and limits:
+
+- Cash rows (deposits, dividends, fees, FX legs) are skipped.
+- Average cost is the weighted buy price of the **remaining** shares: a sale
+  reduces the cost basis proportionally instead of re-averaging.
+- DEGIRO exports no ticker, so the symbol is the **ISIN**. Use `--symbol-map`
+  (JSON `{"US0378331005": "AAPL"}`) to map it to a ticker.
+- Value is the **last traded price × net quantity**, not a live quote. The JSON
+  records `"valuation": "last_trade_price"` and the CLI prints a note.
+- The import reports `rows_used / rows_read`; a wrong parse is visible.
+- Revolut and Trade Republic statements carry no share quantity, so they
+  cannot rebuild positions. Export a holdings table with symbol + quantity and
+  the generic loader will map the common column names.
+
 ## Security rules for any new adapter
 
 - Credentials only from the environment/secrets file; never in `broker_config`.

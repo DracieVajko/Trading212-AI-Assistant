@@ -815,6 +815,19 @@ py -3.12 general_assistant.py --config portfolio_config.json --holdings data/man
 - The manual adapter is strictly read-only: it has no order path and raises on
   any order call. No broker connection, no secrets.
 
+Transaction-only exports are also supported. `import_holdings.py` detects the
+DEGIRO `Transactions.csv` and XTB `Cash operations` layouts and rebuilds net
+positions and average cost:
+
+```cmd
+py -3.12 scripts/import_holdings.py --file Transactions.csv --symbol-map isin_map.json
+py -3.12 scripts/import_holdings.py --file cash_operations.xlsx --format xtb
+```
+
+Valuation in that mode is the last traded price, and the JSON says so
+(`"valuation": "last_trade_price"`). Details and limits:
+[`docs/product/broker-integrations.md`](docs/product/broker-integrations.md).
+
 ## Broker integrations
 
 `investment_engine/brokers/` holds one adapter contract and several back ends:

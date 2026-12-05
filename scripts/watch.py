@@ -33,14 +33,31 @@ def _save(path: Path, data: dict) -> None:
 
 
 def _tickers(config: dict) -> list[str]:
+    """Read the watchlist from either shape: a plain list or {manual_tickers}."""
     settings = config.setdefault("settings", {})
-    watch = settings.setdefault("watchlist", {})
-    if not isinstance(watch, dict):
-        raise ValueError("settings.watchlist must be an object")
-    values = watch.setdefault("manual_tickers", [])
-    if not isinstance(values, list):
-        raise ValueError("settings.watchlist.manual_tickers must be a list")
-    return [str(v).strip().upper() for v in values if str(v).strip()]
+    watch = settings.get("watchlist")
+    if watch is None:
+        settings["watchlist"] = []
+        return []
+    if isinstance(watch, list):
+        return [str(v).strip().upper() for v in watch if str(v).strip()]
+    if isinstance(watch, dict):
+        values = watch.get("manual_tickers")
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            raise ValueError("settings.watchlist.manual_tickers must be a list")
+        return [str(v).strip().upper() for v in values if str(v).strip()]
+    raise ValueError("settings.watchlist must be a list or an object")
+
+
+def _store_tickers(config: dict, tickers: list[str]) -> None:
+    """Write back in the shape the config already uses."""
+    settings = config.setdefault("settings", {})
+    if isinstance(settings.get("watchlist"), dict):
+        settings["watchlist"]["manual_tickers"] = tickers
+    else:
+        settings["watchlist"] = tickers
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -66,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "remove":
             drop = {str(s).strip().upper() for s in args.symbols}
             tickers = [t for t in tickers if t not in drop]
-        config["settings"]["watchlist"]["manual_tickers"] = tickers
+        _store_tickers(config, tickers)
     except (ValueError, OSError) as exc:
         print(f"watch: {exc}", file=sys.stderr)
         return 1
