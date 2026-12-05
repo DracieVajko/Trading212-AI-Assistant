@@ -28,6 +28,10 @@
 - Watchdog: `scripts/watchdog.py` runs the configured times from PC login
   until shutdown/stop, with `install_watchdog.bat` / `uninstall_watchdog.bat`,
   a single-instance lock and a low-RAM sleep loop.
+- Broker adapters: shared `BrokerAdapter` contract, `manual` (read-only files),
+  `alpaca` (REST v2, paper by default, live orders behind two switches) and a
+  `scripts/broker.py` CLI with a preview-then-confirm order flow. Research and
+  the broker matrix are in `docs/product/broker-integrations.md`.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

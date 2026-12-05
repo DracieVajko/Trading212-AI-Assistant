@@ -811,6 +811,29 @@ py -3.12 general_assistant.py --config portfolio_config.json --holdings data/man
 - The manual adapter is strictly read-only: it has no order path and raises on
   any order call. No broker connection, no secrets.
 
+## Broker integrations
+
+`investment_engine/brokers/` holds one adapter contract and several back ends:
+
+| Adapter | Orders | Notes |
+|---|---|---|
+| `manual` | no | CSV/JSON/XLSX holdings export, strictly read-only |
+| `alpaca` | paper yes, live gated | REST v2, paper account by default |
+| `t212` | via the main pipeline | `portfolio_ai_assistant.py` keeps reconciliation and live gates |
+
+```cmd
+py -3.12 scripts/broker.py list
+py -3.12 scripts/broker.py status --broker alpaca
+py -3.12 scripts/broker.py order --broker alpaca --symbol AAPL --qty 1
+```
+
+`order` without `--confirm` only prints the ticket. Alpaca credentials come
+from `ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY`; live orders additionally
+need `ALPACA_LIVE_ORDER_ENABLED=1` and `ALPACA_LIVE_ACK`. The research that
+picked Alpaca first, and the matrix for IBKR, Saxo, TradeStation, Tiger and
+the no-API brokers (DEGIRO, XTB, Revolut), is in
+[`docs/product/broker-integrations.md`](docs/product/broker-integrations.md).
+
 ## Daily digest and notifications
 
 Every complete run writes one page with the essentials:

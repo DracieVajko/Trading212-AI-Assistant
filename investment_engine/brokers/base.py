@@ -14,6 +14,10 @@ class BrokerOrderError(RuntimeError):
     """Raised when an adapter cannot place orders or the broker rejects one."""
 
 
+class BrokerConfigError(RuntimeError):
+    """Raised when an adapter is missing credentials or configuration."""
+
+
 @dataclass
 class Holding:
     symbol: str
