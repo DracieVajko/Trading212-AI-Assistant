@@ -28,6 +28,10 @@
 - Watchdog: `scripts/watchdog.py` runs the configured times from PC login
   until shutdown/stop, with `install_watchdog.bat` / `uninstall_watchdog.bat`,
   a single-instance lock and a low-RAM sleep loop.
+- Watchdog hardening: the Startup shortcut resolves `pyw.exe` → `pythonw` →
+  `python`; `status` shows whether the shortcut exists; stale PID files are
+  detected via psutil or a stdlib Windows process check; `stop` is noticed
+  within 10 s. Verified end to end (start → status → stop → restart).
 - Broker adapters: shared `BrokerAdapter` contract, `manual` (read-only files),
   `alpaca` (REST v2, paper by default, live orders behind two switches),
   `ibkr` (Client Portal Gateway, attached-order brackets) and `saxo`

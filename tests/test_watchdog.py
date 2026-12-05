@@ -74,3 +74,32 @@ def test_status_not_running(tmp_path: Path, monkeypatch) -> None:
     config = tmp_path / "watchdog.json"
     config.write_text(json.dumps(_config(runs=["08:00"])), encoding="utf-8")
     assert watchdog.main(["--config", str(config), "status"]) == 0
+
+
+def test_pid_alive_checks_real_processes() -> None:
+    import os
+
+    assert watchdog._pid_alive(os.getpid()) is True
+    assert watchdog._pid_alive(0) is False
+    assert watchdog._pid_alive(999999) is False
+
+
+def test_acquire_lock_replaces_stale_pid(tmp_path: Path, monkeypatch) -> None:
+    pid_file = tmp_path / "watchdog.pid"
+    pid_file.write_text("999999", encoding="utf-8")
+    monkeypatch.setattr(watchdog, "PID_PATH", pid_file)
+    monkeypatch.setattr(watchdog, "RUNTIME_DIR", tmp_path)
+    assert watchdog._acquire_lock() is True
+    import os
+
+    assert pid_file.read_text(encoding="utf-8") == str(os.getpid())
+
+
+def test_acquire_lock_refuses_second_instance(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    pid_file = tmp_path / "watchdog.pid"
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
+    monkeypatch.setattr(watchdog, "PID_PATH", pid_file)
+    monkeypatch.setattr(watchdog, "RUNTIME_DIR", tmp_path)
+    assert watchdog._acquire_lock() is False

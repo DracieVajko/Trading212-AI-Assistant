@@ -100,12 +100,53 @@ def _log(message: str) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
     try:
         import psutil
 
         return psutil.pid_exists(pid)
     except Exception:
-        return True  # conservative: assume alive without psutil
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
+            if not handle:
+                return False
+            try:
+                code = ctypes.c_ulong()
+                if not ctypes.windll.kernel32.GetExitCodeProcess(
+                    handle, ctypes.byref(code)
+                ):
+                    return False
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                ctypes.windll.kernel32.CloseHandle(handle)
+        except Exception:
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def startup_shortcut() -> Path | None:
+    """Path of the Startup shortcut on Windows, or None when unavailable."""
+    appdata = os.getenv("APPDATA")
+    if not appdata:
+        return None
+    return (
+        Path(appdata)
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Startup"
+        / "PortfolioAI-Watchdog.lnk"
+    )
 
 
 def _acquire_lock() -> bool:
@@ -140,7 +181,7 @@ def run_once(config: dict) -> int:
         return 1
 
 
-def daemon(config: dict, *, max_wait_seconds: int = 60) -> int:
+def daemon(config: dict, *, max_wait_seconds: int = 10) -> int:
     if not _acquire_lock():
         print("watchdog: already running")
         return 1
@@ -215,12 +256,23 @@ def main(argv: list[str] | None = None) -> int:
         print("watchdog: stop requested")
         return 0
     if args.command == "status":
-        running = PID_PATH.is_file()
-        pid = PID_PATH.read_text(encoding="utf-8").strip() if running else ""
+        pid = ""
+        running = False
+        if PID_PATH.is_file():
+            try:
+                pid = PID_PATH.read_text(encoding="utf-8").strip()
+                running = bool(pid) and _pid_alive(int(pid))
+            except (ValueError, OSError):
+                pid, running = "", False
         tz = ZoneInfo(str(config.get("timezone") or DEFAULT_CONFIG["timezone"]))
         target = next_run(datetime.now(tz), config)
         print(f"running: {running} pid={pid or '-'}")
         print(f"next: {target.isoformat() if target else 'n/a'}")
+        shortcut = startup_shortcut()
+        if shortcut is None:
+            print("startup: not applicable")
+        else:
+            print(f"startup: {'installed' if shortcut.is_file() else 'missing'} ({shortcut})")
         return 0
     if args.command == "start":
         return daemon(config)

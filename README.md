@@ -904,10 +904,14 @@ py -3.12 scripts/watchdog.py status
 
 - Schedule lives in `watchdog.json` (gitignored): `timezone`, `runs`, `days`,
   `command`, `catch_up`.
-- `install_watchdog.bat` creates a Startup shortcut (`pyw -3.12 ... start`);
-  `uninstall_watchdog.bat` stops it and removes the shortcut.
-- One process, one sleep loop, no threads or polling: low RAM. A single
-  instance lock lives in `runtime/`; `stop` writes a stop flag.
+- `install_watchdog.bat` creates a Startup shortcut (`pyw -3.12 ... start`,
+  falling back to `pythonw`/`python`); `uninstall_watchdog.bat` stops it and
+  removes the shortcut.
+- `status` also reports whether the Startup shortcut exists, so a silent
+  install failure is visible.
+- One process, one sleep loop, no polling of the system: low RAM (~21 MB
+  measured). A single-instance lock lives in `runtime/`; a stale PID file is
+  detected and replaced. `stop` writes a flag that is checked every 10 s.
 - Disable any old Task Scheduler entries for the same runs to avoid duplicates.
 
 ### Memory footprint (measured 2026-12-05)
