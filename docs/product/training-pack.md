@@ -87,8 +87,10 @@ bash .github/scripts/test-sync-sponsors.sh
 ```
 
 It uses a fake `gh` and a temporary git repository to exercise grant, revoke,
-whitelist persistence and protection of manually added collaborators. It
-verifies branching logic, not the live API contract — the first real sponsor
+whitelist persistence, protection of manually added collaborators, and the
+fail-closed paths: a missing `read:org` scope, a malformed sponsor response, a
+GraphQL error or a malformed whitelist abort without changing any collaborator.
+It verifies branching logic, not the live API contract — the first real sponsor
 still exercises `PUT`/`DELETE` against GitHub.
 
 ## Customer: optional license file
