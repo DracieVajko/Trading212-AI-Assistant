@@ -55,10 +55,15 @@ def test_cli_add_remove_list(tmp_path: Path, capsys) -> None:
 
 
 def test_run_once_writes_marker(tmp_path: Path) -> None:
+    import sys
+
     marker = tmp_path / "ran.txt"
-    script = tmp_path / "run.bat"
-    script.write_text(f'@echo off\r\necho ok > "{marker}"\r\n', encoding="utf-8")
-    code = watchdog.run_once({"command": str(script)})
+    # Cross-platform command: a .bat is not executable on the Linux CI runner.
+    command = (
+        f'"{sys.executable}" -c "from pathlib import Path; '
+        f"Path(r'{marker}').write_text('ok')\""
+    )
+    code = watchdog.run_once({"command": command})
     assert code == 0
     assert marker.is_file()
 
