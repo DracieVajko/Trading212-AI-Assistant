@@ -116,6 +116,35 @@ def test_symbol_map(tmp_path: Path) -> None:
     assert holdings[0].symbol == "AAPL"
 
 
+def test_xtb_xlsx_header_on_row_five(tmp_path: Path) -> None:
+    pytest.importorskip("openpyxl")
+    import pandas as pd
+
+    path = tmp_path / "cash_operations.xlsx"
+    header = [
+        "ID", "Type", "DateTime", "Ticker symbol", "Note", "Value",
+        "Transaction Currency", "Date", "Time", "Shares", "Gross Amount",
+        "Currency Gross Amount", "Cash Account", "Securities Account",
+    ]
+    rows = [
+        ["Account", "12345678", "", "", "", "", "", "", "", "", "", "", "", ""],
+        ["Period", "2026-01-01", "2026-02-01", "", "", "", "", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", "", "", "", "", "", "", ""],
+        header,
+        [1, "Buy", "01.02.2026 10:00:00", "AAPL.US", "OPEN BUY 5 @ 150.00",
+         -750.00, "USD", "2026-02-01", "10:00:00", 5, 750.00, "USD", "XTB USD", "XTB USD"],
+        [2, "Sell", "02.02.2026 10:00:00", "AAPL.US", "CLOSE SELL 2 @ 160.00",
+         320.00, "USD", "2026-02-02", "10:00:00", 2, 320.00, "USD", "XTB USD", "XTB USD"],
+    ]
+    pd.DataFrame(rows).to_excel(path, index=False, header=False, sheet_name="Cash Operations")
+
+    result = ledger.load_ledger(path)
+    assert result.fmt == "xtb"
+    assert result.rows_used == 2
+    assert result.holdings[0].quantity == pytest.approx(3.0)
+
+
 def test_import_cli_records_metadata(tmp_path: Path) -> None:
     from scripts import import_holdings as cli
 
