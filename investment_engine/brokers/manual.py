@@ -7,6 +7,7 @@ broker statement export. Never sends an order and never reads secrets.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -28,11 +29,15 @@ _ALIASES = {
 }
 
 
+def _norm_key(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value).lower())
+
+
 def _pick(row: dict[str, Any], field: str) -> Any:
-    for key in _ALIASES[field]:
-        for candidate, value in row.items():
-            if str(candidate).strip().lower() == key:
-                return value
+    targets = {_norm_key(key) for key in _ALIASES[field]}
+    for candidate, value in row.items():
+        if _norm_key(candidate) in targets:
+            return value
     return None
 
 

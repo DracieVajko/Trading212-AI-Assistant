@@ -26,6 +26,7 @@ def test_csv_normalization(tmp_path: Path) -> None:
     holdings = load_holdings(_csv(tmp_path))
     assert [h.symbol for h in holdings] == ["AAPL", "MSFT"]
     assert holdings[0].quantity == 2
+    assert holdings[0].average_price == pytest.approx(100.0)
     assert holdings[0].currency == "USD"
     assert holdings[0].market_value_eur == pytest.approx(300.0)
     assert holdings[1].name == "Microsoft"
