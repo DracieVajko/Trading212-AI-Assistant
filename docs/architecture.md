@@ -23,6 +23,11 @@ research/providers; network in portfolio/risk/schemas/reporting; `pandas_ta` /
 order placement outside `day_trader/broker/t212_orders.py` (guard + ledger
 required; grep-guarded).
 
+Skills are loaded dynamically by `investment_engine/skills/registry.py`
+(`importlib.import_module` by registry name), so their modules intentionally
+have no static importers; static-coverage tools should treat them as entry
+points, not dead code.
+
 Source-of-truth table: broker values → T212 snapshot; recon → `reconcile_snapshot`;
 identity → ISIN-first; technicals → manual engine (`research/indicators.py`,
 `manual-v1`); evidence → corpus; signals → canonical map; risk → `risk/eligibility`;

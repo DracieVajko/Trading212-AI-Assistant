@@ -154,3 +154,6 @@ stocks_earnings.md
 # Training packs (author export / customer download)
 training_pack/
 
+# Opt-in customer contribution packs (anonymized local data)
+contributions/
+

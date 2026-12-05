@@ -3,6 +3,37 @@
 ## [Unreleased]
 
 ### Added
+- Discovery 2: one tracked universe (manual tickers, S&P 500, Nasdaq-100,
+  EU/China lists and sector ETFs) with a scored shortlist feeding the day
+  trader; manual tickers are managed with `scripts/tickers.py`.
+- Backtest lab: promoted the vectorized sandbox to
+  `investment_engine/backtesting`, added `scripts/backtest.py`
+  (`run|walkforward|compare|report`), a SQLite experiment registry and tear
+  sheets.
+- Decision quality: signal scorecard, champion/challenger comparison, strategy
+  health (weight drift + risk score), data-health report and walk-forward
+  regression coverage.
+- Target-position rebalance: advisory report, demo execution behind
+  `T212_REBALANCE_DEMO=1` and live execution behind the existing kill switches.
+- Training packs: sanitized export/import, weekly publish to a private repo,
+  opt-in customer contributions and license validation.
+- SEC filing analysis: seven evidence-first 10-Q prompts, EDGAR evidence
+  extraction and an opt-in daily LLM pass (`FILING_ANALYSIS_ENABLED=1`).
+- Provider cleanup: removed the discontinued Mistral API provider (classic
+  provider chain now Gemini → OpenRouter → deterministic fallback).
+- Local Pies sector removed: static PIE CSVs and the pie-exposure module were
+  deleted; holdings and exposure come from the broker API snapshot.
+
+### Fixed
+- Live day-trader execution now passes `history_mode` through
+  `execute_demo_tickets`, so the live branch no longer fails with a
+  `TypeError`.
+- Reconciliation uses `invested + ppl` as the open-position aggregate, so a
+  broker `total` that contains balance items no longer causes a false `FAIL`.
+- Currency overrides remain case-sensitive when the instrument catalog is
+  absent (CI), fixing the ticker-alias and EUR-value regressions.
+
+### Added (policy profiles)
 - Investment-policy profiles (`policy_profile`): `passive`, `long_term`,
   `medium_term`, `short_term`, `aggressive`, plus `custom` (default, no
   overlay). A profile sets eligible sleeves, sells on/off, position cap, cash
