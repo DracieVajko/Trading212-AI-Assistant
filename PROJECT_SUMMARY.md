@@ -163,3 +163,25 @@ localhost) come from `api.env`; no private endpoints are committed.
   files gitignored) + `scripts/decision_log.py` (append-only Appendix-C log).
 - Pins: `matplotlib>=3.9,<3.10` + `contourpy>=1.2,<1.3` keep numpy 1.26.4;
   `verify_environment.py` tolerates only the documented pandas-ta metadata.
+
+## 11. Two entry points, digest, watchdog, brokers (2026-12-05)
+
+- `general_assistant.py` — broker-less brief from a local holdings export
+  (`investment_engine/brokers/manual.py`, read-only) plus
+  `settings.watchlist.manual_tickers` (`scripts/watch.py`). Writes
+  `reports/general/general_brief_<date>.md` and `.json`.
+- `investment_engine/reporting/digest.py` + `scripts/digest.py` —
+  `reports/digest/digest_<date>.md|json`: status, recon, stance, regime, top
+  holdings, monitoring, earnings, today's order intents from the audit DBs.
+- `scripts/watchdog.py` + `install_watchdog.bat` — login-to-shutdown scheduler
+  with `watchdog.json` (gitignored), one sleep loop, single-instance lock.
+- `investment_engine/brokers/` — `BrokerAdapter` contract, `manual`, `alpaca`
+  (paper by default; live needs `ALPACA_LIVE_ORDER_ENABLED` +
+  `ALPACA_LIVE_ACK`), registry, `scripts/broker.py` (preview then `--confirm`)
+  and `scripts/configure.py` (non-secret settings + credential presence).
+  Research matrix: `docs/product/broker-integrations.md`.
+- Notifications gained an optional Windows toast (`NOTIFY_DESKTOP=1`).
+- Memory: `scipy` and the `research/__init__` re-exports are lazy; full
+  pipeline import RSS ~94 MB (was ~135 MB). Watchdog/general ~20 MB.
+- T212 remains the only auto-trading path; the Alpaca adapter is opt-in and
+  paper-first.
