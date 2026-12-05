@@ -19,6 +19,9 @@
   opt-in customer contributions and license validation.
 - SEC filing analysis: seven evidence-first 10-Q prompts, EDGAR evidence
   extraction and an opt-in daily LLM pass (`FILING_ANALYSIS_ENABLED=1`).
+- Broker-less general assistant: `general_assistant.py`, a read-only manual
+  adapter (CSV/JSON/XLSX holdings), `scripts/import_holdings.py` and a permanent
+  watchlist CLI (`scripts/watch.py`).
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

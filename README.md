@@ -793,6 +793,24 @@ py -3.12 scripts/rebalance.py --target target_weights.json --positions positions
 
 Advisory by default (no orders). Demo mode only with `T212_REBALANCE_DEMO=1`. Live mode only with `T212_LIVE_ORDER_ENABLED=1`, `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`, `T212_LIVE_BUY_AUTO_APPROVE=1`. Every mode routes orders through the existing guard/ledger/caps.
 
+## Broker-less general assistant
+
+A second entry point works without any broker API:
+
+```cmd
+py -3.12 scripts/import_holdings.py --file holdings.csv --out data/manual_holdings.json
+py -3.12 scripts/watch.py add AAPL MSFT
+py -3.12 general_assistant.py --config portfolio_config.json --holdings data/manual_holdings.json
+```
+
+- Holdings come from **CSV/JSON** (and **XLSX** when `openpyxl` is installed).
+- The permanent watchlist lives in `settings.watchlist.manual_tickers`
+  (`scripts/watch.py add|remove|list`), separate from Discovery 2 tickers.
+- `general_assistant.py` writes `reports/general/general_brief_<date>.md` with
+  holdings, weights, concentration and the watchlist.
+- The manual adapter is strictly read-only: it has no order path and raises on
+  any order call. No broker connection, no secrets.
+
 ## SEC filing analysis (advisory prompts + evidence)
 
 Seven evidence-first 10-Q prompts (revenue by business, guidance changes, new
