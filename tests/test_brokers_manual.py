@@ -124,3 +124,7 @@ def test_general_assistant_writes_brief(tmp_path: Path) -> None:
     text = reports[0].read_text(encoding="utf-8")
     assert "AAPL" in text and "NVDA" in text and "TSLA" in text
     assert "No orders" in text
+    payload = json.loads(reports[0].with_suffix(".json").read_text(encoding="utf-8"))
+    assert payload["total_equity_eur"] == pytest.approx(550.0)
+    assert payload["watchlist"] == ["NVDA", "TSLA"]
+    assert [h["symbol"] for h in payload["holdings"]] == ["AAPL", "MSFT"]

@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--watch", nargs="*", default=[])
     parser.add_argument("--cash", type=float, default=0.0)
     parser.add_argument("--output", default=str(ROOT / "reports" / "general"))
+    parser.add_argument("--notify", action="store_true")
     args = parser.parse_args(argv)
 
     holdings = []
@@ -112,9 +113,44 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"general_brief_{datetime.now().strftime('%Y-%m-%d')}.md"
-    out.write_text(_render(adapter.positions(), watch, args.cash), encoding="utf-8")
-    print(f"general brief: holdings={len(holdings)} watch={len(watch)} -> {out}")
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    text = _render(adapter.positions(), watch, args.cash)
+    out = out_dir / f"general_brief_{stamp}.md"
+    out.write_text(text, encoding="utf-8")
+
+    summary = adapter.account_summary()
+    payload = {
+        "generated_at": datetime.now().astimezone().isoformat(),
+        "broker": summary.broker,
+        "environment": summary.environment,
+        "total_equity_eur": summary.total_equity_eur,
+        "cash_eur": summary.cash_eur,
+        "holdings": [
+            {
+                "symbol": h.symbol,
+                "quantity": h.quantity,
+                "average_price": h.average_price,
+                "currency": h.currency,
+                "market_value_eur": h.market_value_eur,
+            }
+            for h in adapter.positions()
+        ],
+        "watchlist": watch,
+        "notes": summary.notes,
+    }
+    js = out_dir / f"general_brief_{stamp}.json"
+    js.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(
+        f"general brief: holdings={len(holdings)} watch={len(watch)} -> {out} (+ json)"
+    )
+
+    if args.notify:
+        try:
+            from investment_engine.notifications import notify_summary
+
+            notify_summary("Portfolio general brief", text[:1500])
+        except Exception as exc:
+            print(f"general: notification skipped: {type(exc).__name__}", file=sys.stderr)
     return 0
 
 

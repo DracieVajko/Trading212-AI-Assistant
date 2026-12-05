@@ -10,7 +10,11 @@ import pandas as pd
 # scipy.signal.find_peaks is a deliberate dependency: its prominence and
 # distance semantics are the reference behavior for support/resistance
 # detection, and reimplementing them locally would risk numerical drift.
-from scipy.signal import find_peaks
+# It is imported lazily so importing the research package does not load scipy.
+def _scipy_find_peaks(*args: Any, **kwargs: Any):
+    from scipy.signal import find_peaks
+
+    return find_peaks(*args, **kwargs)
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +121,7 @@ class PeakValleyDetector:
         prominence = prices.std() * (self.prominence_pct / 100)
 
         # Detect peaks (highs)
-        peak_idx, peak_props = find_peaks(
+        peak_idx, peak_props = _scipy_find_peaks(
             prices,
             prominence=prominence,
             distance=self.min_distance,
@@ -125,7 +129,7 @@ class PeakValleyDetector:
         )
 
         # Detect valleys (lows) - invert prices
-        valley_idx, valley_props = find_peaks(
+        valley_idx, valley_props = _scipy_find_peaks(
             -prices,
             prominence=prominence,
             distance=self.min_distance,
@@ -374,12 +378,12 @@ class PeakValleyDetector:
 
         # Find peaks in both
         prom = recent_close.std() * 0.01
-        price_peaks, _ = find_peaks(recent_close.values, prominence=prom, distance=5)
-        ind_peaks, _ = find_peaks(recent_ind.values, prominence=prom, distance=5)
+        price_peaks, _ = _scipy_find_peaks(recent_close.values, prominence=prom, distance=5)
+        ind_peaks, _ = _scipy_find_peaks(recent_ind.values, prominence=prom, distance=5)
 
         # Find valleys in both
-        price_valleys, _ = find_peaks(-recent_close.values, prominence=prom, distance=5)
-        ind_valleys, _ = find_peaks(-recent_ind.values, prominence=prom, distance=5)
+        price_valleys, _ = _scipy_find_peaks(-recent_close.values, prominence=prom, distance=5)
+        ind_valleys, _ = _scipy_find_peaks(-recent_ind.values, prominence=prom, distance=5)
 
         divergences = []
 

@@ -32,6 +32,11 @@
   `alpaca` (REST v2, paper by default, live orders behind two switches) and a
   `scripts/broker.py` CLI with a preview-then-confirm order flow. Research and
   the broker matrix are in `docs/product/broker-integrations.md`.
+- Memory: `scipy` and the research re-exports load lazily, cutting the full
+  pipeline's import RSS from ~135 MB to ~94 MB; the watchdog and the general
+  assistant stay near 20 MB.
+- General brief now also writes a machine-readable JSON next to the Markdown
+  and supports `--notify`.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

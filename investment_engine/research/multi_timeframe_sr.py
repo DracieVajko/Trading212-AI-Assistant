@@ -12,7 +12,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.signal import argrelextrema
 
 
 def find_local_extrema(
@@ -30,6 +29,8 @@ def find_local_extrema(
     """
     if prices is None or len(prices) < 2 * order + 1:
         return [], []
+    from scipy.signal import argrelextrema  # lazy: keeps scipy out of startup
+
     arr = np.asarray(prices, dtype=float)
     minima = argrelextrema(arr, np.less, order=order)[0].tolist()
     maxima = argrelextrema(arr, np.greater, order=order)[0].tolist()

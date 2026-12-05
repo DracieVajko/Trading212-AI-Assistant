@@ -876,6 +876,19 @@ py -3.12 scripts/watchdog.py status
   instance lock lives in `runtime/`; `stop` writes a stop flag.
 - Disable any old Task Scheduler entries for the same runs to avoid duplicates.
 
+### Memory footprint (measured 2026-12-05)
+
+| Process | RSS at import |
+|---|---|
+| `scripts/watchdog.py` | ~20 MB |
+| `general_assistant.py` | ~22 MB |
+| `investment_engine.main` (full pipeline) | ~94 MB |
+
+The pipeline figure dropped from ~135 MB after `scipy` moved behind lazy
+imports in `research/peak_valley.py` and `research/multi_timeframe_sr.py`, and
+the `research/__init__.py` re-exports became lazy (PEP 562). Heavy work
+(pandas, yfinance) still loads only when a run actually needs it.
+
 ## SEC filing analysis (advisory prompts + evidence)
 
 Seven evidence-first 10-Q prompts (revenue by business, guidance changes, new
