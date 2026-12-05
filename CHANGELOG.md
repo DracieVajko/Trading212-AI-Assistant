@@ -22,6 +22,9 @@
 - Broker-less general assistant: `general_assistant.py`, a read-only manual
   adapter (CSV/JSON/XLSX holdings), `scripts/import_holdings.py` and a permanent
   watchlist CLI (`scripts/watch.py`).
+- Daily digest: `reports/digest/digest_<date>.md|json` with holdings,
+  monitoring, earnings, executed/attempted orders and report links; the
+  completion notification includes its path.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

@@ -811,6 +811,27 @@ py -3.12 general_assistant.py --config portfolio_config.json --holdings data/man
 - The manual adapter is strictly read-only: it has no order path and raises on
   any order call. No broker connection, no secrets.
 
+## Daily digest and notifications
+
+Every complete run writes one page with the essentials:
+
+```
+reports/digest/digest_<date>.md
+reports/digest/digest_<date>.json
+```
+
+It contains status, reconciliation, stance, regime, top holdings, monitoring,
+earnings, **today's executed/attempted orders** (live and demo, read from the
+audit DBs) and links to the full reports. Build it manually from an existing
+analysis with:
+
+```cmd
+py -3.12 scripts/digest.py --analysis reports/current/portfolio_analysis.json
+```
+
+Notifications reuse the existing email/ntfy settings; the completion message
+now includes the digest path. No secrets are included in the digest.
+
 ## SEC filing analysis (advisory prompts + evidence)
 
 Seven evidence-first 10-Q prompts (revenue by business, guidance changes, new

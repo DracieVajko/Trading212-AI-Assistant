@@ -1106,6 +1106,28 @@ def main() -> int:
             snapshot_path = published["t212_portfolio_snapshot.md"]
             json_path = published["portfolio_analysis.json"]
 
+            # One-page digest: key outputs plus today's order intents.
+            try:
+                from investment_engine.reporting.digest import (
+                    build_digest as _build_digest,
+                    collect_orders as _collect_orders,
+                    write_digest as _write_digest,
+                )
+                _digest = _build_digest(
+                    result,
+                    orders=_collect_orders(),
+                    links={
+                        "decision_brief": str(brief_path),
+                        "snapshot": str(snapshot_path),
+                        "analysis": str(json_path),
+                    },
+                )
+                _digest_paths = _write_digest(_digest, ROOT / "reports" / "digest")
+                result["digest_file"] = str(_digest_paths["markdown"])
+                logger.info("Digest written: %s", _digest_paths["markdown"])
+            except Exception as _dg_exc:
+                logger.debug("Digest skipped: %s", type(_dg_exc).__name__)
+
             # Save AI context layer
             context_file = result.get("context_file")
             if context_file and Path(context_file).exists():
@@ -1174,6 +1196,7 @@ def main() -> int:
                         f"Rotation: {raw_settings.get('rotation_plan', 'none')}\n"
                         f"Brief: {brief_path}\n"
                         f"Snapshot: {snapshot_path}\n"
+                        f"Digest: {result.get('digest_file', 'n/a')}\n"
                     )
                     notify_summary(f"Portfolio Report Complete ({run_id})", _notif_body)
                 elif run_status == RUN_STATUS_PARTIAL:
