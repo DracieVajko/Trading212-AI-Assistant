@@ -185,6 +185,11 @@ localhost) come from `api.env`; no private endpoints are committed.
 - `investment_engine/brokers/ledger.py` — DEGIRO `Transactions.csv` and XTB
   `Cash operations` rebuilt into positions (net quantity, proportional cost,
   last-trade valuation), with ISIN→ticker mapping.
+- Adapter verification is a first-class field: `manual`/`t212` are `in-use`,
+  Alpaca/IBKR/Saxo are `unverified` (docs + mocked tests only). Unverified
+  commands warn, and `scripts/broker_smoke.py` emits a read-only report with
+  counts/field names only — the artifact to attach to a PR from someone who
+  has the account.
 - `settings.watchlist` may be a plain list (the current local config) or
   `{manual_tickers: [...]}`; both shapes are read and written back unchanged.
 - Notifications gained an optional Windows toast (`NOTIFY_DESKTOP=1`).

@@ -835,9 +835,9 @@ Valuation in that mode is the last traded price, and the JSON says so
 | Adapter | Orders | Notes |
 |---|---|---|
 | `manual` | no | CSV/JSON/XLSX holdings export, strictly read-only |
-| `alpaca` | paper yes, live gated | REST v2, paper account by default |
-| `ibkr` | paper yes, live gated | Client Portal Web API via the local gateway |
-| `saxo` | simulation yes, live gated | OpenAPI; market orders only, brackets refused |
+| `alpaca` | paper yes, live gated | REST v2, paper by default, **unverified** |
+| `ibkr` | paper yes, live gated | Client Portal Web API via the local gateway, **unverified** |
+| `saxo` | simulation yes, live gated | OpenAPI; market orders only, brackets refused, **unverified** |
 | `t212` | via the main pipeline | `portfolio_ai_assistant.py` keeps reconciliation and live gates |
 
 ```cmd
@@ -867,6 +867,15 @@ py -3.12 scripts/configure.py check
 
 `check` prints only `set` / `missing` for each credential name; it never prints
 a value.
+
+Alpaca, IBKR and Saxo are **unverified**: they were built from vendor docs and
+mocked tests, without a live or paper account. `scripts/broker.py list` shows
+the status and unverified adapters warn on every command. To report a mapping
+bug, attach the read-only probe output (counts and field names only, no values):
+
+```cmd
+py -3.12 scripts/broker_smoke.py --broker alpaca --out smoke_alpaca.json
+```
 
 ## Daily digest and notifications
 

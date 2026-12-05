@@ -143,6 +143,7 @@ class ManualBrokerAdapter:
 
     name = "manual"
     supports_orders = False
+    verification = "in-use"
 
     def __init__(
         self,
@@ -170,7 +171,7 @@ class ManualBrokerAdapter:
     def positions(self) -> list[Holding]:
         return list(self._holdings)
 
-    def order_history(self) -> list[dict[str, Any]]:
+    def order_history(self, limit: int = 100) -> list[dict[str, Any]]:
         return []
 
     def place_market_order(self, symbol: str, quantity: float, **kwargs: Any) -> dict[str, Any]:

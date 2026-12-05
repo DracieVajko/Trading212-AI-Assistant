@@ -29,6 +29,7 @@ from investment_engine.brokers.base import (  # noqa: E402
     BrokerConfigError,
     BrokerOrderError,
 )
+from investment_engine.brokers.registry import BROKER_STATUS  # noqa: E402
 
 CONFIG_PATH = ROOT / "portfolio_config.json"
 
@@ -43,17 +44,28 @@ def _config() -> dict:
     return data.get("settings", {}) if isinstance(data, dict) else {}
 
 
-def _adapter(args: argparse.Namespace):
+def build_adapter(broker: str, holdings: str | None = None):
+    """Construct an adapter using the local non-secret config as defaults."""
     kwargs: dict[str, Any] = {}
-    if args.broker in ("manual", "file", "csv", "excel") and args.holdings:
-        kwargs["holdings_path"] = args.holdings
-    if args.broker in ("alpaca", "saxo"):
-        settings = _config()
-        environment = str(settings.get("broker_environment") or "paper").lower()
-        env_name = "ALPACA_PAPER" if args.broker == "alpaca" else "SAXO_PAPER"
+    if broker in ("manual", "file", "csv", "excel") and holdings:
+        kwargs["holdings_path"] = holdings
+    if broker in ("alpaca", "saxo"):
+        environment = str(_config().get("broker_environment") or "paper").lower()
+        env_name = "ALPACA_PAPER" if broker == "alpaca" else "SAXO_PAPER"
         if environment == "live" and not os.getenv(env_name):
             kwargs["paper"] = False
-    return get_broker(args.broker, **kwargs)
+    return get_broker(broker, **kwargs)
+
+
+def _adapter(args: argparse.Namespace):
+    adapter = build_adapter(args.broker, args.holdings)
+    if getattr(adapter, "verification", "") == "unverified":
+        print(
+            f"warning: {args.broker} is implemented from vendor docs and mocked "
+            "tests only; verify every result before relying on it",
+            file=sys.stderr,
+        )
+    return adapter
 
 
 def _print(data: Any, as_json: bool) -> None:
@@ -77,6 +89,7 @@ def _summary(adapter) -> dict[str, Any]:
     return {
         "broker": summary.broker,
         "environment": summary.environment,
+        "verification": getattr(adapter, "verification", "unknown"),
         "total_equity_eur": summary.total_equity_eur,
         "cash_eur": summary.cash_eur,
         "positions": len(summary.positions),
@@ -114,7 +127,20 @@ def main(argv: list[str] | None = None) -> int:
         args.broker = str(_config().get("broker") or "alpaca").strip().lower()
 
     if args.command == "list":
-        _print(BROKERS, args.json)
+        if args.json:
+            _print(
+                {
+                    name: {
+                        "description": description,
+                        "verification": BROKER_STATUS.get(name, "unknown"),
+                    }
+                    for name, description in BROKERS.items()
+                },
+                True,
+            )
+        else:
+            for name, description in BROKERS.items():
+                print(f"{name} [{BROKER_STATUS.get(name, 'unknown')}]: {description}")
         return 0
 
     try:

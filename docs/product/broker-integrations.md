@@ -1,6 +1,11 @@
 # Broker integrations
 
 Status: research + four adapters (manual, Alpaca, IBKR, Saxo), 2026-12-05.
+
+**Verification honesty:** only `manual` and `t212` run in production. Alpaca,
+IBKR and Saxo are built from vendor documentation plus mocked unit tests — no
+live or paper account was available, so treat their output as unconfirmed
+until someone with an account runs the shape probe below.
 Scope: which brokers expose a usable trading API, what it takes to support
 them here, and how the adapter layer is wired.
 
@@ -15,6 +20,7 @@ onboarding rules change; re-check before relying on them.
 | Member | Purpose |
 |---|---|
 | `name`, `supports_orders` | identity and capability flag |
+| `verification` | `in-use`, `paper-verified` or `unverified` |
 | `account_summary()` | `BrokerSummary` (equity, cash, positions, notes) |
 | `positions()` | list of `Holding` |
 | `order_history()` | normalized order rows |
@@ -40,9 +46,9 @@ missing variable, never its value.
 | Broker | Public API | Paper / sandbox | Notes | Verdict |
 |---|---|---|---|---|
 | Trading 212 | Yes, beta | Demo account | Only Invest and Stocks ISA; live accounts accept market orders only | already integrated |
-| Alpaca | Yes, REST v2 + streaming | Full paper account, free | US equities/ETFs/options/crypto; global paper signup | **implemented** |
-| Interactive Brokers | Yes: TWS API, Web API (REST + WebSocket), FIX | Paper account with separate credentials | Broadest market access; Web API needs a local gateway process | **implemented** (gateway) |
-| Saxo Bank | Yes, OpenAPI REST | Simulation environment (`gateway.saxobank.com/sim`) | EU/UK retail, OAuth2, rich order model | **implemented** (no bracket) |
+| Alpaca | Yes, REST v2 + streaming | Full paper account, free | US equities/ETFs/options/crypto; global paper signup | **implemented, unverified** |
+| Interactive Brokers | Yes: TWS API, Web API (REST + WebSocket), FIX | Paper account with separate credentials | Broadest market access; Web API needs a local gateway process | **implemented, unverified** |
+| Saxo Bank | Yes, OpenAPI REST | Simulation environment (`gateway.saxobank.com/sim`) | EU/UK retail, OAuth2, rich order model | **implemented, unverified** (no bracket) |
 | TradeStation | Yes, WebAPI v3 | Simulator/sandbox | US-centric, OAuth2, API key requires onboarding | later |
 | Tiger Brokers | Yes, official Python/Java SDK | Paper account | US/HK/SG/AU/CN; API free after funding | later |
 | Scalable Capital | MCP server + CLI | none documented | Every order needs a fresh confirmation in the Scalable app; EU retail | watch |
@@ -209,6 +215,34 @@ Rules and limits:
 - Revolut and Trade Republic statements carry no share quantity, so they
   cannot rebuild positions. Export a holdings table with symbol + quantity and
   the generic loader will map the common column names.
+
+## Verification status and reporting a bug
+
+No maintainer account exists for Alpaca, IBKR or Saxo. The adapters are
+therefore **unverified**: they encode what the vendor docs said on 2026-12-05
+and are covered by mocked tests. `scripts/broker.py list` prints the status,
+and every command on an unverified adapter writes a warning to stderr.
+
+When a mapping is wrong, run the read-only shape probe against a **paper or
+simulation** account:
+
+```cmd
+py -3.12 scripts/broker_smoke.py --broker alpaca --out smoke_alpaca.json
+```
+
+The report contains counts, field names, currencies and error types — never
+balances, quantities or account ids (digit runs are replaced with `<n>`).
+
+Include in the PR or issue:
+
+1. the probe JSON,
+2. the exact CLI command,
+3. the vendor doc page you checked,
+4. the smallest anonymized response that reproduces the wrong mapping
+   (replace every number and id).
+
+A PR that adds a fixture to `tests/test_brokers_*.py` plus fixes the mapping is
+the fastest path: the tests run offline, so a real account is only needed once.
 
 ## Security rules for any new adapter
 

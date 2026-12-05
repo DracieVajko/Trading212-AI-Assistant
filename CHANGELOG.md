@@ -52,6 +52,11 @@
   rebuilt into positions (net quantity, average cost, last-trade valuation),
   with an optional ISIN→ticker map and a visible `rows_used / rows_read`
   count. Generic CSV/JSON/XLSX holdings keep working.
+- Adapter verification is explicit: `manual`/`t212` are `in-use`, Alpaca/IBKR/
+  Saxo are `unverified` (vendor docs + mocked tests only). `broker.py list`
+  shows the status, unverified commands warn on stderr, and
+  `scripts/broker_smoke.py` produces a read-only, value-free report for PRs.
+- `ManualBrokerAdapter.order_history(limit=...)` now matches the contract.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

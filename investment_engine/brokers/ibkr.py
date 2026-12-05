@@ -59,6 +59,7 @@ class IBKRBrokerAdapter:
 
     name = "ibkr"
     supports_orders = True
+    verification = "unverified"
 
     def __init__(
         self,

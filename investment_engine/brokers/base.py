@@ -40,16 +40,22 @@ class BrokerSummary:
 
 
 class BrokerAdapter(Protocol):
-    """Minimal broker surface used by the general assistant and reports."""
+    """Minimal broker surface used by the general assistant and reports.
+
+    ``verification`` records how far the adapter has been validated:
+    ``in-use`` (running in production), ``paper-verified`` (checked against a
+    broker sandbox) or ``unverified`` (built from vendor docs + unit tests).
+    """
 
     name: str
     supports_orders: bool
+    verification: str
 
     def account_summary(self) -> BrokerSummary: ...
 
     def positions(self) -> list[Holding]: ...
 
-    def order_history(self) -> list[dict[str, Any]]: ...
+    def order_history(self, limit: int = 100) -> list[dict[str, Any]]: ...
 
     def place_market_order(self, symbol: str, quantity: float, **kwargs: Any) -> dict[str, Any]: ...
 

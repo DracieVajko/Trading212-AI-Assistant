@@ -197,6 +197,33 @@ def test_cli_preview_does_not_order(monkeypatch, capsys) -> None:
     assert "AAPL" in out
 
 
+def test_cli_unverified_warning(monkeypatch, capsys) -> None:
+    from scripts import broker as cli
+
+    class Stub:
+        name = "alpaca"
+        verification = "unverified"
+        environment = "paper"
+
+        def account_summary(self):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(
+                broker="alpaca",
+                environment="paper",
+                total_equity_eur=0.0,
+                cash_eur=0.0,
+                positions=[],
+                notes=[],
+            )
+
+    monkeypatch.setattr(cli, "get_broker", lambda name, **kwargs: Stub())
+    assert cli.main(["status", "--broker", "alpaca"]) == 0
+    captured = capsys.readouterr()
+    assert "implemented from vendor docs" in captured.err
+    assert "verification: unverified" in captured.out
+
+
 def test_cli_list_and_bad_broker(capsys) -> None:
     from scripts import broker as cli
 

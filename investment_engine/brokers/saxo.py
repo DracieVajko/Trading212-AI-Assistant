@@ -65,6 +65,7 @@ class SaxoBrokerAdapter:
 
     name = "saxo"
     supports_orders = True
+    verification = "unverified"
 
     def __init__(
         self,

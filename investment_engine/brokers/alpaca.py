@@ -56,6 +56,7 @@ class AlpacaBrokerAdapter:
 
     name = "alpaca"
     supports_orders = True
+    verification = "unverified"
 
     def __init__(
         self,

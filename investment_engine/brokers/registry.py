@@ -15,6 +15,16 @@ BROKERS: dict[str, str] = {
     "t212": "Trading 212 via the existing portfolio_ai_assistant.py entry point",
 }
 
+# How far each adapter has actually been validated. "unverified" means it was
+# built from vendor documentation plus mocked unit tests, not a live account.
+BROKER_STATUS: dict[str, str] = {
+    "manual": "in-use",
+    "alpaca": "unverified",
+    "ibkr": "unverified",
+    "saxo": "unverified",
+    "t212": "in-use",
+}
+
 
 def get_broker(name: str, **kwargs: Any):
     """Return a broker adapter instance for ``name``.
