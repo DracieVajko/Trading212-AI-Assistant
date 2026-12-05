@@ -1,6 +1,6 @@
 # Broker integrations
 
-Status: research + first adapter, 2026-12-05.
+Status: research + four adapters (manual, Alpaca, IBKR, Saxo), 2026-12-05.
 Scope: which brokers expose a usable trading API, what it takes to support
 them here, and how the adapter layer is wired.
 
@@ -30,6 +30,8 @@ missing variable, never its value.
 
 - `manual` — CSV/JSON/XLSX holdings export, read-only, no order path.
 - `alpaca` — Alpaca Trading API v2, paper by default, live orders gated.
+- `ibkr` — IBKR Client Portal Web API through the local gateway.
+- `saxo` — Saxo OpenAPI, simulation by default, live orders gated.
 - `t212` — not wrapped here; it keeps its full pipeline in
   `portfolio_ai_assistant.py` (reconciliation, live gates, audit DB).
 
@@ -39,8 +41,8 @@ missing variable, never its value.
 |---|---|---|---|---|
 | Trading 212 | Yes, beta | Demo account | Only Invest and Stocks ISA; live accounts accept market orders only | already integrated |
 | Alpaca | Yes, REST v2 + streaming | Full paper account, free | US equities/ETFs/options/crypto; global paper signup | **implemented** |
-| Interactive Brokers | Yes: TWS API, Web API (REST + WebSocket), FIX | Paper account with separate credentials | Broadest market access; Web API needs a local gateway process | next candidate |
-| Saxo Bank | Yes, OpenAPI REST | Simulation environment (`gateway.saxobank.com/sim`) | EU/UK retail, OAuth2, rich order model | strong EU candidate |
+| Interactive Brokers | Yes: TWS API, Web API (REST + WebSocket), FIX | Paper account with separate credentials | Broadest market access; Web API needs a local gateway process | **implemented** (gateway) |
+| Saxo Bank | Yes, OpenAPI REST | Simulation environment (`gateway.saxobank.com/sim`) | EU/UK retail, OAuth2, rich order model | **implemented** (no bracket) |
 | TradeStation | Yes, WebAPI v3 | Simulator/sandbox | US-centric, OAuth2, API key requires onboarding | later |
 | Tiger Brokers | Yes, official Python/Java SDK | Paper account | US/HK/SG/AU/CN; API free after funding | later |
 | Scalable Capital | MCP server + CLI | none documented | Every order needs a fresh confirmation in the Scalable app; EU retail | watch |
@@ -54,7 +56,13 @@ Sources:
 - Alpaca authentication and paper host: <https://docs.alpaca.markets/us/docs/authentication>
 - Alpaca orders: <https://docs.alpaca.markets/us/reference/getallorders-1>
 - IBKR Web API paper account: <https://www.interactivebrokers.com/docs/web-api/authentication/paper>
+- IBKR positions: <https://www.interactivebrokers.com/docs/web-api/v1/endpoints/portfolio/positions>
+- IBKR place order: <https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/place-order>
+- IBKR brackets (`cOID` / `parentId`): <https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/bracket-orders-oca-groups>
 - Saxo OpenAPI orders: <https://www.developer.saxo/openapi/referencedocs/trade/v2/orders>
+- Saxo positions: <https://www.developer.saxo/openapi/referencedocs/port/v1/positions>
+- Saxo balances: <https://www.developer.saxo/openapi/referencedocs/port/v1/balances>
+- Saxo instrument search: <https://www.developer.saxo/openapi/referencedocs/ref/v1/instruments>
 - TradeStation API: <https://api.tradestation.com/docs/>
 - Tiger OpenAPI SDK: <https://github.com/tigerfintech/openapi-python-sdk>
 - Scalable agentic investing: <https://help.scalable.capital/en/agentic-investing-aac939f8/how-are-orders-approved-and-protected-when-using-scalabl-d16595b5>
@@ -113,14 +121,61 @@ Manual holdings work through the same CLI:
 py -3.12 scripts/broker.py positions --broker manual --holdings data/manual_holdings.json
 ```
 
+## IBKR adapter
+
+File: `investment_engine/brokers/ibkr.py`. Requires the local **Client Portal
+Gateway** (a Java process from IBKR) to be running and logged in.
+
+| Variable | Meaning |
+|---|---|
+| `IBKR_BASE_URL` | gateway base, default `https://localhost:5000/v1/api` |
+| `IBKR_ACCOUNT_ID` | trading account; default = first from `/portfolio/accounts` |
+| `IBKR_GATEWAY_TOKEN` | optional SSO bearer token; the gateway cookie is the usual auth |
+| `IBKR_PAPER` | `1`/`0`; default detects paper from the account id (`DU…` is paper) |
+| `IBKR_LIVE_ORDER_ENABLED` / `IBKR_LIVE_ACK` | live order gates |
+
+Notes:
+
+- TLS is not verified by default because the local gateway uses a self-signed
+  certificate; pass `verify_tls=True` if yours is trusted.
+- Orders are resolved from a symbol to a `conid` with
+  `/iserver/secdef/search`, preferring `STK`/`ETF`.
+- Brackets use one POST with a parent `cOID` and `parentId` on the stop and
+  target legs, which is IBKR's documented attached-order form.
+- IBKR may answer a valid order with a **reply message** that has to be
+  confirmed. The adapter returns that payload unchanged; it does not
+  auto-confirm warnings. Confirm it deliberately in the gateway UI or add a
+  reply step when you decide the policy.
+
+## Saxo adapter
+
+File: `investment_engine/brokers/saxo.py`. Simulation host by default.
+
+| Variable | Meaning |
+|---|---|
+| `SAXO_ACCESS_TOKEN` | bearer token from the developer portal or an OAuth2 flow |
+| `SAXO_ACCOUNT_KEY` | account key; default = first from `/port/v1/accounts/me` |
+| `SAXO_PAPER` | `0` switches to the live gateway |
+| `SAXO_LIVE_ORDER_ENABLED` / `SAXO_LIVE_ACK` | live order gates |
+
+Notes:
+
+- Tokens expire (24 h tokens, 1 h refresh cycles). This adapter does not
+  refresh them; a long-running watchdog needs an external refresh step.
+- Instruments are found with `/ref/v1/instruments`; the order uses the
+  returned `Identifier` as `Uic`.
+- Market orders only. **Bracket orders are refused** on purpose: Saxo models
+  them as related orders and that flow needs a paper-verified design.
+- Trading requires the token's `Personal: Write` permission.
+
 ## Recommended order of work
 
 1. **Alpaca** — done: simplest REST surface, free paper account, good for
    testing the shared contract.
-2. **Interactive Brokers Web API** — biggest coverage; needs a local gateway
-   process, so the adapter should own its lifecycle and health check.
-3. **Saxo OpenAPI** — best EU alternative; OAuth2 token refresh and the
-   `Uic`/`AssetType` instrument model need a small mapping layer.
+2. **Interactive Brokers Web API** — done (gateway-based). Next step is a
+   reply-confirmation policy and gateway lifecycle handling in the watchdog.
+3. **Saxo OpenAPI** — done for reads and market orders. Next step is the
+   related-order bracket flow, verified in the simulation environment.
 4. **File import** for DEGIRO/XTB/Revolut/Trade Republic — they have no
    official API, so the manual adapter is the honest integration. Their CSV
    exports differ, so each needs a column map, not a network client.

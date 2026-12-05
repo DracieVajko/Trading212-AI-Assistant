@@ -47,10 +47,11 @@ def _adapter(args: argparse.Namespace):
     kwargs: dict[str, Any] = {}
     if args.broker in ("manual", "file", "csv", "excel") and args.holdings:
         kwargs["holdings_path"] = args.holdings
-    if args.broker == "alpaca":
+    if args.broker in ("alpaca", "saxo"):
         settings = _config()
         environment = str(settings.get("broker_environment") or "paper").lower()
-        if environment == "live" and not os.getenv("ALPACA_PAPER"):
+        env_name = "ALPACA_PAPER" if args.broker == "alpaca" else "SAXO_PAPER"
+        if environment == "live" and not os.getenv(env_name):
             kwargs["paper"] = False
     return get_broker(args.broker, **kwargs)
 

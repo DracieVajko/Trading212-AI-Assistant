@@ -10,6 +10,8 @@ from investment_engine.brokers.manual import ManualBrokerAdapter
 BROKERS: dict[str, str] = {
     "manual": "CSV/JSON/XLSX holdings export; read-only, no orders",
     "alpaca": "Alpaca Trading API v2; paper by default, live orders gated",
+    "ibkr": "Interactive Brokers Client Portal Web API via the local gateway",
+    "saxo": "Saxo Bank OpenAPI; simulation by default, live orders gated",
     "t212": "Trading 212 via the existing portfolio_ai_assistant.py entry point",
 }
 
@@ -27,9 +29,17 @@ def get_broker(name: str, **kwargs: Any):
         from investment_engine.brokers.alpaca import AlpacaBrokerAdapter
 
         return AlpacaBrokerAdapter(**kwargs)
+    if key == "ibkr":
+        from investment_engine.brokers.ibkr import IBKRBrokerAdapter
+
+        return IBKRBrokerAdapter(**kwargs)
+    if key == "saxo":
+        from investment_engine.brokers.saxo import SaxoBrokerAdapter
+
+        return SaxoBrokerAdapter(**kwargs)
     if key == "t212":
         raise BrokerConfigError(
             "T212 is served by portfolio_ai_assistant.py; "
-            "this registry covers manual and Alpaca"
+            "this registry covers manual, Alpaca, IBKR and Saxo"
         )
     raise BrokerConfigError(f"unknown broker: {name!r}")

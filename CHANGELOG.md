@@ -29,7 +29,9 @@
   until shutdown/stop, with `install_watchdog.bat` / `uninstall_watchdog.bat`,
   a single-instance lock and a low-RAM sleep loop.
 - Broker adapters: shared `BrokerAdapter` contract, `manual` (read-only files),
-  `alpaca` (REST v2, paper by default, live orders behind two switches) and a
+  `alpaca` (REST v2, paper by default, live orders behind two switches),
+  `ibkr` (Client Portal Gateway, attached-order brackets) and `saxo`
+  (OpenAPI, simulation by default, market orders only), plus a
   `scripts/broker.py` CLI with a preview-then-confirm order flow. Research and
   the broker matrix are in `docs/product/broker-integrations.md`.
 - Memory: `scipy` and the research re-exports load lazily, cutting the full

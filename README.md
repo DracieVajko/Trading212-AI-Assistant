@@ -823,6 +823,8 @@ py -3.12 general_assistant.py --config portfolio_config.json --holdings data/man
 |---|---|---|
 | `manual` | no | CSV/JSON/XLSX holdings export, strictly read-only |
 | `alpaca` | paper yes, live gated | REST v2, paper account by default |
+| `ibkr` | paper yes, live gated | Client Portal Web API via the local gateway |
+| `saxo` | simulation yes, live gated | OpenAPI; market orders only, brackets refused |
 | `t212` | via the main pipeline | `portfolio_ai_assistant.py` keeps reconciliation and live gates |
 
 ```cmd
@@ -832,10 +834,12 @@ py -3.12 scripts/broker.py order --broker alpaca --symbol AAPL --qty 1
 ```
 
 `order` without `--confirm` only prints the ticket. Alpaca credentials come
-from `ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY`; live orders additionally
-need `ALPACA_LIVE_ORDER_ENABLED=1` and `ALPACA_LIVE_ACK`. The research that
-picked Alpaca first, and the matrix for IBKR, Saxo, TradeStation, Tiger and
-the no-API brokers (DEGIRO, XTB, Revolut), is in
+from `ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY`; IBKR uses the local Client
+Portal Gateway session (optional `IBKR_GATEWAY_TOKEN`); Saxo uses
+`SAXO_ACCESS_TOKEN`. Every adapter gates live orders behind its own
+`*_LIVE_ORDER_ENABLED` + `*_LIVE_ACK` pair. The research that picked Alpaca
+first, and the matrix for TradeStation, Tiger, Scalable and the no-API brokers
+(DEGIRO, XTB, Revolut), is in
 [`docs/product/broker-integrations.md`](docs/product/broker-integrations.md).
 
 Non-secret settings are configurable from the CLI and stored in the gitignored

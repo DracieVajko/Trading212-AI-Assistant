@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 CONFIG_PATH = ROOT / "portfolio_config.json"
 WATCHDOG_PATH = ROOT / "watchdog.json"
 
-BROKER_NAMES = ("manual", "alpaca", "t212")
+BROKER_NAMES = ("manual", "alpaca", "ibkr", "saxo", "t212")
 ENVIRONMENTS = ("paper", "live")
 
 SECRET_NAMES = (
@@ -33,6 +33,8 @@ SECRET_NAMES = (
     "ALPACA_API_SECRET_KEY",
     "TRADING212_API_KEY",
     "TRADING212_API_SECRET",
+    "IBKR_GATEWAY_TOKEN",
+    "SAXO_ACCESS_TOKEN",
     "NOTIFY_EMAIL",
     "NOTIFY_EMAIL_PASSWORD",
     "NOTIFY_EMAIL_TO",
