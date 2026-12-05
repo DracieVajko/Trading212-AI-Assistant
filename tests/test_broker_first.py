@@ -14,6 +14,7 @@ from investment_engine.portfolio.broker_first import (
     BrokerPosition,
     BrokerTransaction,
     CashBalance,
+    CURRENCY_UNRESOLVED,
     build_account_snapshot,
     build_diagnostic_rows,
     dedupe_key,
@@ -126,7 +127,7 @@ def test_ticker_alias_never_creates_second_position():
     snap = build_account_snapshot(
         {"free": 0.0, "pieCash": 0.0, "blocked": 0.0, "invested": 60.0, "total": 60.0, "ppl": 0.0},
         [_raw_pos("VWSBd_EQ", 1.0, 27.0, 28.0), _raw_pos("VWSB", 1.0, 27.0, 28.0)],
-        None, live_rates={"EUR": 1.0},
+        None, live_rates={"EUR": 1.0}, catalog={},
     )
     unique, duplicates = deduplicate_positions(snap.positions)
     assert len(unique) == 1
@@ -176,13 +177,58 @@ def test_no_fx_on_broker_eur_values():
     snap = build_account_snapshot(
         {"free": 0.0, "pieCash": 0.0, "blocked": 0.0, "invested": 100.0, "total": 100.0, "ppl": 0.0},
         [_raw_pos("IBEe_EQ", 1.0, 20.0, 20.0)],
-        None, live_rates={"USD": 0.5, "EUR": 1.0},
+        None, live_rates={"USD": 0.5, "EUR": 1.0}, catalog={},
     )
     pos = snap.positions[0]
     assert pos.instrument.currency == "EUR"
     assert pos.broker_market_value_eur == pytest.approx(20.0)
     assert pos.valuation_source == "broker_value"
     assert pos.fx_audit.rate == pytest.approx(1.0)
+
+
+def test_explicit_overrides_survive_empty_catalog():
+    # CI has no gitignored instrument catalog; overrides must still resolve.
+    for ticker, expected in (("VWSBd_EQ", "EUR"), ("IBEe_EQ", "EUR")):
+        snap = build_account_snapshot(
+            {"free": 0.0, "pieCash": 0.0, "blocked": 0.0,
+             "invested": 100.0, "total": 100.0, "ppl": 0.0},
+            [_raw_pos(ticker, 1.0, 20.0, 20.0)],
+            None, live_rates={"USD": 0.5, "EUR": 1.0}, catalog={},
+        )
+        pos = snap.positions[0]
+        assert pos.instrument.currency == expected
+        assert pos.broker_market_value_eur == pytest.approx(20.0)
+        assert pos.valuation_source == "broker_value"
+        assert pos.fx_audit.rate == pytest.approx(1.0)
+
+
+def test_absent_currency_metadata_stays_unresolved():
+    snap = build_account_snapshot(
+        {"free": 0.0, "pieCash": 0.0, "blocked": 0.0,
+         "invested": 100.0, "total": 100.0, "ppl": 0.0},
+        [_raw_pos("UNKNOWN_XYZ", 1.0, 10.0, 10.0)],
+        None, live_rates={"USD": 0.5, "EUR": 1.0}, catalog={},
+    )
+    pos = snap.positions[0]
+    assert pos.instrument.currency == CURRENCY_UNRESOLVED
+    assert pos.broker_market_value_eur is None
+
+
+def test_multiple_broker_rows_same_isin_counted_once():
+    snap = build_account_snapshot(
+        {"free": 0.0, "pieCash": 0.0, "blocked": 0.0,
+         "invested": 60.0, "total": 60.0, "ppl": 0.0},
+        [_raw_pos("VWSBd_EQ", 1.0, 27.0, 28.0),
+         _raw_pos("VWSB", 1.0, 27.0, 28.0),
+         _raw_pos("VWSB", 1.0, 27.0, 28.0)],
+        None, live_rates={"EUR": 1.0}, catalog={},
+    )
+    unique, duplicates = deduplicate_positions(snap.positions)
+    assert len(unique) == 1
+    assert len(duplicates) == 2
+    rec = reconcile_snapshot(snap)
+    assert rec.sum_deduplicated_broker_position_values_eur == pytest.approx(28.0)
+    assert rec.sum_excluded_values_eur == pytest.approx(0.0)
 
 
 def test_broker_implied_rate_calibration():

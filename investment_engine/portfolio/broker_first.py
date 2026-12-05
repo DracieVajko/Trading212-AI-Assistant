@@ -833,8 +833,10 @@ def _resolve_currency(
     # positions endpoint sometimes returns bare symbols (AAPL). Try the common
     # venue suffixes before giving up — otherwise the position cannot be valued
     # and reconciliation falsely FAILs.
-    base = str(ticker or "").strip().upper()
+    original = str(ticker or "").strip()
+    base = original.upper()
     candidates = (
+        original,
         base,
         f"{base}_US_EQ",
         f"{base}_EQ",
