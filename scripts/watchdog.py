@@ -1,0 +1,231 @@
+"""Lightweight local watchdog: run the assistant at configured times.
+
+Runs from PC login until shutdown/manual stop. No Task Scheduler entry is
+required. Low RAM: one process, one sleep loop, no threads or polling.
+
+Usage:
+  py -3.12 scripts/watchdog.py add 08:00
+  py -3.12 scripts/watchdog.py remove 08:00
+  py -3.12 scripts/watchdog.py list
+  py -3.12 scripts/watchdog.py start
+  py -3.12 scripts/watchdog.py stop
+  py -3.12 scripts/watchdog.py status
+  py -3.12 scripts/watchdog.py run-now
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG_PATH = ROOT / "watchdog.json"
+RUNTIME_DIR = ROOT / "runtime"
+PID_PATH = RUNTIME_DIR / "watchdog.pid"
+STOP_PATH = RUNTIME_DIR / "watchdog.stop"
+LOG_PATH = ROOT / "logs" / "watchdog.log"
+
+DEFAULT_CONFIG = {
+    "timezone": "Europe/Bratislava",
+    "runs": ["08:00", "14:30", "21:00"],
+    "days": ["mon", "tue", "wed", "thu", "fri"],
+    "command": "run_automated.bat",
+    "catch_up": False,
+}
+
+_DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def load_config(path: Path = CONFIG_PATH) -> dict:
+    if not path.is_file():
+        return dict(DEFAULT_CONFIG)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("watchdog.json must be an object")
+    merged = dict(DEFAULT_CONFIG)
+    merged.update(data)
+    return merged
+
+
+def save_config(config: dict, path: Path = CONFIG_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _parse_time(value: str) -> tuple[int, int]:
+    hour, _, minute = str(value).partition(":")
+    h, m = int(hour), int(minute or 0)
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        raise ValueError(f"invalid time: {value}")
+    return h, m
+
+
+def _days(config: dict) -> set[str]:
+    days = [str(d).strip().lower()[:3] for d in config.get("days") or []]
+    return {d for d in days if d in _DAY_KEYS} or set(_DAY_KEYS)
+
+
+def next_run(now: datetime, config: dict) -> datetime | None:
+    """Earliest configured run strictly after ``now`` (aware datetime)."""
+    times = sorted(_parse_time(str(t)) for t in (config.get("runs") or []))
+    if not times:
+        return None
+    days = _days(config)
+    for offset in range(0, 8):
+        candidate_day = (now + timedelta(days=offset)).date()
+        if _DAY_KEYS[candidate_day.weekday()] not in days:
+            continue
+        for hour, minute in times:
+            candidate = datetime(
+                candidate_day.year, candidate_day.month, candidate_day.day,
+                hour, minute, tzinfo=now.tzinfo,
+            )
+            if candidate > now:
+                return candidate
+    return None
+
+
+def _log(message: str) -> None:
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with LOG_PATH.open("a", encoding="utf-8") as handle:
+        handle.write(f"{stamp} {message}\n")
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        import psutil
+
+        return psutil.pid_exists(pid)
+    except Exception:
+        return True  # conservative: assume alive without psutil
+
+
+def _acquire_lock() -> bool:
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    if PID_PATH.is_file():
+        try:
+            pid = int(PID_PATH.read_text(encoding="utf-8").strip())
+        except (ValueError, OSError):
+            pid = 0
+        if pid and _pid_alive(pid):
+            return False
+    PID_PATH.write_text(str(os.getpid()), encoding="utf-8")
+    return True
+
+
+def _release_lock() -> None:
+    try:
+        PID_PATH.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def run_once(config: dict) -> int:
+    command = str(config.get("command") or DEFAULT_CONFIG["command"])
+    _log(f"run: {command}")
+    try:
+        result = subprocess.run(command, cwd=str(ROOT), shell=True)
+        _log(f"run exit={result.returncode}")
+        return int(result.returncode)
+    except Exception as exc:
+        _log(f"run failed: {type(exc).__name__}: {exc}")
+        return 1
+
+
+def daemon(config: dict, *, max_wait_seconds: int = 60) -> int:
+    if not _acquire_lock():
+        print("watchdog: already running")
+        return 1
+    STOP_PATH.unlink(missing_ok=True)
+    tz = ZoneInfo(str(config.get("timezone") or DEFAULT_CONFIG["timezone"]))
+    _log("watchdog started")
+    try:
+        while not STOP_PATH.exists():
+            now = datetime.now(tz)
+            target = next_run(now, config)
+            if target is None:
+                _log("no runs configured; exiting")
+                return 0
+            wait = max(1.0, (target - now).total_seconds())
+            _log(f"next run: {target.isoformat()}")
+            while wait > 0 and not STOP_PATH.exists():
+                chunk = min(wait, max_wait_seconds)
+                time.sleep(chunk)
+                wait -= chunk
+            if STOP_PATH.exists():
+                break
+            run_once(config)
+        _log("watchdog stopped")
+        return 0
+    finally:
+        STOP_PATH.unlink(missing_ok=True)
+        _release_lock()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default=str(CONFIG_PATH))
+    sub = parser.add_subparsers(dest="command", required=True)
+    add = sub.add_parser("add")
+    add.add_argument("time")
+    remove = sub.add_parser("remove")
+    remove.add_argument("time")
+    sub.add_parser("list")
+    sub.add_parser("start")
+    sub.add_parser("stop")
+    sub.add_parser("status")
+    sub.add_parser("run-now")
+    args = parser.parse_args(argv)
+
+    path = Path(args.config)
+    try:
+        config = load_config(path)
+    except (ValueError, OSError) as exc:
+        print(f"watchdog: {exc}", file=sys.stderr)
+        return 1
+
+    if args.command == "add":
+        _parse_time(args.time)
+        runs = sorted({*config.get("runs", []), args.time})
+        config["runs"] = runs
+        save_config(config, path)
+        print("runs:", ", ".join(runs))
+        return 0
+    if args.command == "remove":
+        config["runs"] = [t for t in config.get("runs", []) if t != args.time]
+        save_config(config, path)
+        print("runs:", ", ".join(config["runs"]) or "(none)")
+        return 0
+    if args.command == "list":
+        print(json.dumps(config, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "run-now":
+        return run_once(config)
+    if args.command == "stop":
+        RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        STOP_PATH.write_text("stop", encoding="utf-8")
+        print("watchdog: stop requested")
+        return 0
+    if args.command == "status":
+        running = PID_PATH.is_file()
+        pid = PID_PATH.read_text(encoding="utf-8").strip() if running else ""
+        tz = ZoneInfo(str(config.get("timezone") or DEFAULT_CONFIG["timezone"]))
+        target = next_run(datetime.now(tz), config)
+        print(f"running: {running} pid={pid or '-'}")
+        print(f"next: {target.isoformat() if target else 'n/a'}")
+        return 0
+    if args.command == "start":
+        return daemon(config)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

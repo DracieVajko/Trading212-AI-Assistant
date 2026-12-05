@@ -1,0 +1,71 @@
+"""Tests for the lightweight watchdog scheduler (no daemon started)."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from scripts import watchdog
+
+
+def _config(**overrides):
+    cfg = dict(watchdog.DEFAULT_CONFIG)
+    cfg.update(overrides)
+    return cfg
+
+
+def test_next_run_same_day() -> None:
+    tz = ZoneInfo("Europe/Bratislava")
+    now = datetime(2026, 12, 7, 7, 0, tzinfo=tz)  # Monday
+    target = watchdog.next_run(now, _config(runs=["08:00", "21:00"]))
+    assert target == datetime(2026, 12, 7, 8, 0, tzinfo=tz)
+
+
+def test_next_run_rolls_to_next_weekday() -> None:
+    tz = ZoneInfo("Europe/Bratislava")
+    now = datetime(2026, 12, 7, 22, 0, tzinfo=tz)  # Monday after last run
+    target = watchdog.next_run(now, _config(runs=["08:00", "21:00"]))
+    assert target == datetime(2026, 12, 8, 8, 0, tzinfo=tz)
+
+
+def test_next_run_skips_weekend() -> None:
+    tz = ZoneInfo("Europe/Bratislava")
+    now = datetime(2026, 12, 12, 9, 0, tzinfo=tz)  # Saturday
+    target = watchdog.next_run(now, _config(runs=["08:00"]))
+    assert target == datetime(2026, 12, 14, 8, 0, tzinfo=tz)
+
+
+def test_next_run_empty() -> None:
+    tz = ZoneInfo("Europe/Bratislava")
+    assert watchdog.next_run(datetime(2026, 12, 7, 7, 0, tzinfo=tz), _config(runs=[])) is None
+
+
+def test_cli_add_remove_list(tmp_path: Path, capsys) -> None:
+    config = tmp_path / "watchdog.json"
+    assert watchdog.main(["--config", str(config), "add", "09:15"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert "09:15" in data["runs"]
+    assert watchdog.main(["--config", str(config), "remove", "09:15"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert "09:15" not in data["runs"]
+    assert watchdog.main(["--config", str(config), "list"]) == 0
+    assert "runs" in capsys.readouterr().out
+
+
+def test_run_once_writes_marker(tmp_path: Path) -> None:
+    marker = tmp_path / "ran.txt"
+    script = tmp_path / "run.bat"
+    script.write_text(f'@echo off\r\necho ok > "{marker}"\r\n', encoding="utf-8")
+    code = watchdog.run_once({"command": str(script)})
+    assert code == 0
+    assert marker.is_file()
+
+
+def test_status_not_running(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(watchdog, "PID_PATH", tmp_path / "missing.pid")
+    monkeypatch.setattr(watchdog, "RUNTIME_DIR", tmp_path)
+    config = tmp_path / "watchdog.json"
+    config.write_text(json.dumps(_config(runs=["08:00"])), encoding="utf-8")
+    assert watchdog.main(["--config", str(config), "status"]) == 0

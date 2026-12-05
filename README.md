@@ -832,6 +832,27 @@ py -3.12 scripts/digest.py --analysis reports/current/portfolio_analysis.json
 Notifications reuse the existing email/ntfy settings; the completion message
 now includes the digest path. No secrets are included in the digest.
 
+## Watchdog (startup scheduler, no Task Scheduler)
+
+`scripts/watchdog.py` runs from PC login until shutdown or manual stop:
+
+```cmd
+py -3.12 scripts/watchdog.py add 09:00
+py -3.12 scripts/watchdog.py remove 09:00
+py -3.12 scripts/watchdog.py list
+py -3.12 scripts/watchdog.py start
+py -3.12 scripts/watchdog.py stop
+py -3.12 scripts/watchdog.py status
+```
+
+- Schedule lives in `watchdog.json` (gitignored): `timezone`, `runs`, `days`,
+  `command`, `catch_up`.
+- `install_watchdog.bat` creates a Startup shortcut (`pyw -3.12 ... start`);
+  `uninstall_watchdog.bat` stops it and removes the shortcut.
+- One process, one sleep loop, no threads or polling: low RAM. A single
+  instance lock lives in `runtime/`; `stop` writes a stop flag.
+- Disable any old Task Scheduler entries for the same runs to avoid duplicates.
+
 ## SEC filing analysis (advisory prompts + evidence)
 
 Seven evidence-first 10-Q prompts (revenue by business, guidance changes, new

@@ -25,6 +25,9 @@
 - Daily digest: `reports/digest/digest_<date>.md|json` with holdings,
   monitoring, earnings, executed/attempted orders and report links; the
   completion notification includes its path.
+- Watchdog: `scripts/watchdog.py` runs the configured times from PC login
+  until shutdown/stop, with `install_watchdog.bat` / `uninstall_watchdog.bat`,
+  a single-instance lock and a low-RAM sleep loop.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

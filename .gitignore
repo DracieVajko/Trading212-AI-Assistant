@@ -157,3 +157,6 @@ training_pack/
 # Opt-in customer contribution packs (anonymized local data)
 contributions/
 
+# Local watchdog schedule (machine-specific times)
+watchdog.json
+
