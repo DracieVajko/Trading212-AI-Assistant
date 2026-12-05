@@ -35,6 +35,8 @@
 - Memory: `scipy` and the research re-exports load lazily, cutting the full
   pipeline's import RSS from ~135 MB to ~94 MB; the watchdog and the general
   assistant stay near 20 MB.
+- Notifications: optional Windows toast (`NOTIFY_DESKTOP=1`) alongside email
+  and ntfy; urgent and summary tiers both use it.
 - General brief now also writes a machine-readable JSON next to the Markdown
   and supports `--notify`.
 - Provider cleanup: removed the discontinued Mistral API provider (classic

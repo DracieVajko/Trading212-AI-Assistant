@@ -691,6 +691,7 @@ The engine can send notifications after a run:
 
 - **Email** (SMTP) — daily/weekly report summary
 - **ntfy.sh** — push notifications to mobile (iOS/Android)
+- **Windows toast** — local desktop notification (Windows 10/11)
 
 Configure in `api.env`:
 ```env
@@ -700,10 +701,13 @@ NOTIFY_EMAIL_TO=recipient@example.com
 NOTIFY_NTFY_TOPIC=portfolio-alerts
 NOTIFY_ON_FAIL=1
 NOTIFY_ON_COMPLETE=1
+NOTIFY_DESKTOP=1
 ```
 
-- `NOTIFY_ON_FAIL=1` — sends urgent email + ntfy on run failure/PARTIAL
-- `NOTIFY_ON_COMPLETE=1` — sends summary email on successful run
+- `NOTIFY_ON_FAIL=1` — sends urgent email + ntfy + toast on run failure/PARTIAL
+- `NOTIFY_ON_COMPLETE=1` — sends summary email + toast on successful run
+- `NOTIFY_DESKTOP=1` — enables the Windows toast (off by default; uses the
+  PowerShell AppId, no app registration needed)
 - If not configured, notifications are silently skipped (no errors)
 
 ## Rotation Strategies (advisory only)
