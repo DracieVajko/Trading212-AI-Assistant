@@ -17,7 +17,7 @@ python-dotenv>=1.0.0,<2
 pydantic>=2.14.2,<3
 feedparser>=6.0.14,<7
 defusedxml>=0.7.1,<1.0  # hardened XML parsing for RSS/discovery feeds
-finvizfinance>=1.0.0,<2
+finvizfinance>=1.7.1,<2
 pyyaml>=6.0  # investor_profile.yaml / tax_facts.yaml parsing (setup_agent)
 # Pillow is transitive via matplotlib; pin the security floor because the
 # bundled 12.x parser has multiple image-decoding CVEs (fixed in 13.0.0).
