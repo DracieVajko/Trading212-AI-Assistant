@@ -7,7 +7,7 @@
 # --- Core (required; verify_environment.py fails without these) ---
 requests>=2.31.0,<3
 certifi>=2026.10.23,<2027  # security floor: compromised emSign CA bundle fix (GHSA-6q48-6c7w-9gw2)
-yfinance>=1.6.0,<1.9
+yfinance>=1.8.0,<1.9
 pandas==2.2.3
 numpy==1.26.4
 scipy==1.13.1  # required for scipy.signal.find_peaks in research/peak_valley.py (prominence + distance semantics)
