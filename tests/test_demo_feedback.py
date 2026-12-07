@@ -1,7 +1,6 @@
 """Demo trade feedback: closed-trade pairing, scoring, prompt block."""
 from __future__ import annotations
 
-import json
 
 from investment_engine.day_trader import demo_feedback as fb
 

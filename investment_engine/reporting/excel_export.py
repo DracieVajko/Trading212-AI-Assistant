@@ -85,7 +85,6 @@ def export_holdings_excel(
 
     # PIE membership: set of display symbols that appear in any pie's holdings
     pie_holdings_map: dict[str, str] = {}  # display -> pie name
-    pie_all_positions: list[tuple[str, dict]] = []  # (pie_name, pos_dict)
     for block in (pie_blocks or []):
         if not isinstance(block, dict):
             continue

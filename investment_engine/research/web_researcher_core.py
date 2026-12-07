@@ -999,6 +999,10 @@ class WebResearcher:
 
                         body_text = await page.inner_text("body")
 
+                        from investment_engine.research.web_researcher_helpers import (
+                            extract_tv_text_signals,
+                        )
+
                         fallback = extract_tv_text_signals(body_text or "", symbol)
 
                         if data.price is None and fallback.get("price") is not None:

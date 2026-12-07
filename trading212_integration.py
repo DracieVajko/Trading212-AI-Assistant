@@ -1,6 +1,7 @@
 """Compatibility shim (Phase 2): canonical home is trading212.integration.
 
 Do not add code here. Import from trading212.integration instead.
+Sunset: remove once the .bat launchers import the package directly.
 Running this file as a script (used by run_t212_analysis.bat and
 run_t212_export.bat) delegates to trading212.integration.__main__.
 """

@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 
 from investment_engine.day_trader.broker.guard import evaluate
-from investment_engine.day_trader.config import ExecutionConfig, DayTraderConfig
+from investment_engine.day_trader.config import DayTraderConfig
 from investment_engine.day_trader.broker.t212_orders import T212OrderClient
 
 

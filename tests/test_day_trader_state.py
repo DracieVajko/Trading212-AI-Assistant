@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from investment_engine.day_trader.state import read_json, write_json

@@ -11,8 +11,7 @@ Designed to work with the existing portfolio_ai_assistant data structures
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -121,9 +120,6 @@ class BacktestEngine:
         prices = prices.loc[common_index]
         signals = signals.loc[common_index]
 
-        # Calculate returns
-        returns = prices["close"].pct_change().fillna(0)
-
         # Create entry/exit signals for vectorbt (boolean Series required)
         # Use the first column as the signal source
         signal_col = signals.columns[0] if len(signals.columns) > 0 else None
@@ -163,7 +159,7 @@ class BacktestEngine:
                 total_trades = trades_obj.count()
                 winning_trades = int((pf.trades.profit > 0).sum())
                 losing_trades = int((pf.trades.profit < 0).sum())
-                avg_trade_return = float(trades.profit.mean())
+                avg_trade_return = float(trades_obj.profit.mean())
             except Exception:
                 win_rate = 0.0
                 total_trades = 0

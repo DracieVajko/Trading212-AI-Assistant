@@ -7,7 +7,6 @@ risk analysis. Helps identify concentration risks and diversification benefits.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -26,9 +25,9 @@ def compute_correlation_matrix(
     Returns:
         Correlation matrix DataFrame.
     """
-    if returns.empty or len(returns.columns) < 2:
+    if returns_df.empty or len(returns_df.columns) < 2:
         return pd.DataFrame()
-    return returns.corr()
+    return returns_df.corr()
 
 
 def compute_covariance_matrix(
@@ -152,8 +151,6 @@ def compute_diversification_score(
     if n_assets == 0:
         return {"diversification_score": 0.0, "n_assets": 0}
 
-    # Equal weight would be 1/n
-    equal_weight = 1.0 / n_assets
     weights_array = np.array([weights.get(t, 0.0) for t in weights.keys()])
 
     # Concentration component (lower HHI = more diversified)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
@@ -24,7 +23,6 @@ def _run(features: str, labels: str, output: str) -> int:
 
     X = _read(features)
     y = [float(row[0]) for row in _read(labels)]
-    model = ml_baseline.fit_logistic(X, y)
     results = ml_baseline.walk_forward(X, y, train_size=max(2, len(X) // 2), test_size=max(1, len(X) // 4))
     out = Path(output)
     out.parent.mkdir(parents=True, exist_ok=True)

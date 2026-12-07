@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from investment_engine.backtesting import tear_sheet
 

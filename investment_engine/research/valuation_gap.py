@@ -77,12 +77,19 @@ def get_historical_avg(
     ticker = ticker.upper().strip()
     if metric not in ("pe_ratio", "ev_ebitda"):
         return None
+    queries = {
+        "pe_ratio": (
+            "SELECT pe_ratio FROM valuation_history "
+            "WHERE ticker=? AND pe_ratio IS NOT NULL"
+        ),
+        "ev_ebitda": (
+            "SELECT ev_ebitda FROM valuation_history "
+            "WHERE ticker=? AND ev_ebitda IS NOT NULL"
+        ),
+    }
     conn = _get_conn(db_path)
     try:
-        rows = conn.execute(
-            f"SELECT {metric} FROM valuation_history WHERE ticker=? AND {metric} IS NOT NULL",
-            (ticker,),
-        ).fetchall()
+        rows = conn.execute(queries[metric], (ticker,)).fetchall()
         values = [r[0] for r in rows if r[0] is not None]
         if len(values) < min_samples:
             return None

@@ -40,7 +40,6 @@ class FakeClient:
 def test_bracket_blocked_by_guard():
     client = FakeClient()
     intent = {"ticker": "AAPL_US_EQ", "side": "BUY", "quantity": 1, "order_type": "market", "stop_price": 100, "target_price": 120}
-    decision = SimpleNamespace(allowed=False, reasons=["nope"]) if False else None
     from types import SimpleNamespace
     decision = SimpleNamespace(allowed=False, reasons=["nope"])
     result = run_bracket(client, intent, decision)

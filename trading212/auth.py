@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 # Runtime diagnostics belong inside the project, never beside it.
 ROOT = Path(__file__).resolve().parents[1]
 
+__all__ = ["ROOT", "Trading212Auth", "Trade212Client", "dump_raw_t212_diagnostics"]
+
 
 # ===========================================================================
 # TRADING212 AUTHENTICATION

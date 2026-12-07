@@ -27,6 +27,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger('Trading212Integration')
 
+__all__ = [
+    "SYSTEM_PROMPT",
+    "OllamaClient",
+    "Trading212Integration",
+    "build_portfolio_prompt",
+    "create_integration",
+]
+
 
 # ===========================================================================
 # ODYSSEUS / OLLAMA  AI BRIDGE
@@ -60,7 +68,7 @@ class OllamaClient:
                     return self.odysseus_url
             except Exception:
                 pass
-            logger.warning(f"[OllamaClient] Odysseus unavailable; falling back to Ollama")
+            logger.warning("[OllamaClient] Odysseus unavailable; falling back to Ollama")
         return self.ollama_url
 
     def _resolve_model(self, base_url: str) -> str:

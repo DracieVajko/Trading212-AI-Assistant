@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from investment_engine.brokers.base import BrokerOrderError, BrokerSummary, Holding
 from scripts import broker_smoke

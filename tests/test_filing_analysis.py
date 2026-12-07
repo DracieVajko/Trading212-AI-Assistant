@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from investment_engine.research import filing_prompts, filings
 

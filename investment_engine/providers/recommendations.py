@@ -148,8 +148,6 @@ def _build_ai_recommendations(
     # Collect live-account feedback (read-only) so the live branch also learns.
     try:
         import os as _os
-        from pathlib import Path as _Path
-        from dotenv import load_dotenv as _ld
         load_secrets()
         from investment_engine.day_trader.broker.t212_orders import T212OrderClient
         from investment_engine.day_trader.demo_feedback import collect_and_score_trades

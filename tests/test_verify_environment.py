@@ -58,6 +58,8 @@ def test_logs_probe_is_representative_file():
 
 
 def test_logs_probe_is_ignored_in_this_repository():
+    if not (ve.ROOT / ".gitignore").is_file():
+        pytest.skip("not a repository checkout (no .gitignore)")
     covered = ve._gitignore_covers(ve.SECRET_GUARD_PROBES["logs"])
     if covered is None:
         pytest.skip("git is not available")
@@ -111,6 +113,8 @@ def test_git_fallback_honours_negation(tmp_path, monkeypatch):
 
 
 def test_repository_probes_are_covered_by_fallback():
+    if not (ve.ROOT / ".gitignore").is_file():
+        pytest.skip("not a repository checkout (no .gitignore)")
     for label, probe in ve.SECRET_GUARD_PROBES.items():
         assert ve._gitignore_fallback_mentions(probe), f"{label} probe not ignored"
 

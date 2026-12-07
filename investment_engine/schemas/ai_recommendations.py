@@ -129,7 +129,6 @@ def parse_ai_recommendations(json_str: str) -> dict:
     - Validated AIRecommendations object (if successful)
     - {"error": "...", "raw_response": "..."} if validation fails
     """
-    import json
 
     if not json_str or not str(json_str).strip():
         return {"error": "Empty response from model", "raw_response": ""}

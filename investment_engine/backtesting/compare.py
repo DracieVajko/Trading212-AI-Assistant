@@ -36,7 +36,6 @@ from investment_engine.backtesting.engine import BacktestEngine
 def _get_code_version() -> str:
     """Try git commit, else unknown."""
     try:
-        # Run git rev-parse HEAD from repo root if git available
         result = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
@@ -497,7 +496,7 @@ def _generate_summary_md(result_json, metrics_by_variant, relative, costs_cfg, w
     lines.append(f"- Excluded: {len(excluded)}")
     for e in excluded:
         lines.append(f"  - {e['symbol']}: {e['reason']}")
-    lines.append(f"- Coverage per symbol (bars):")
+    lines.append("- Coverage per symbol (bars):")
     for sym, cnt in coverage_by_symbol.items():
         lines.append(f"  - {sym}: {cnt}")
     lines.append(f"- Validation: {'PASS' if result_json['validation_report']['ok'] else 'FAIL'}; errors: {result_json['validation_report']['errors'] or 'none'}; warnings: {result_json['validation_report']['warnings'] or 'none'}")
@@ -544,10 +543,10 @@ def _generate_summary_md(result_json, metrics_by_variant, relative, costs_cfg, w
     lines.append("")
     lines.append("## Costs and execution assumptions")
     lines.append(f"- Commission: {costs_cfg.get('commission_bps')} bps, Slippage: {costs_cfg.get('slippage_bps')} bps, FX spread: {costs_cfg.get('fx_spread_bps')} bps, Min ticket: €{costs_cfg.get('min_ticket_eur')}")
-    lines.append(f"- Buy-and-hold: entry cost once at first open with slippage on fill price")
-    lines.append(f"- Periodic rebalance: costs applied to every rebalance trade at next open")
-    lines.append(f"- Strategy: costs on every fill at next open (entry) and stop/break/time exits")
-    lines.append(f"- Price data: normalized EUR close for valuation, open for execution; missing data forward-filled for equity but reported as dropped")
+    lines.append("- Buy-and-hold: entry cost once at first open with slippage on fill price")
+    lines.append("- Periodic rebalance: costs applied to every rebalance trade at next open")
+    lines.append("- Strategy: costs on every fill at next open (entry) and stop/break/time exits")
+    lines.append("- Price data: normalized EUR close for valuation, open for execution; missing data forward-filled for equity but reported as dropped")
     lines.append("")
     lines.append("## Limitations")
     lines.append("- In-sample vs out-of-sample: this comparison uses a single period (see date range) and is in-sample for the strategy's fixed parameters (no walk-forward). Do not optimize parameters on this period.")

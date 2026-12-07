@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -37,6 +38,7 @@ DEFAULT_CONFIG = {
     "runs": ["08:00", "14:30", "21:00"],
     "days": ["mon", "tue", "wed", "thu", "fri"],
     "command": "run_automated.bat",
+    "run_timeout_seconds": 3600,
     "catch_up": False,
 }
 
@@ -49,6 +51,8 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("watchdog.json must be an object")
+    if data.get("command") is not None and not isinstance(data["command"], str):
+        raise ValueError("watchdog.json command must be a string")
     merged = dict(DEFAULT_CONFIG)
     merged.update(data)
     return merged
@@ -93,10 +97,14 @@ def next_run(now: datetime, config: dict) -> datetime | None:
 
 
 def _log(message: str) -> None:
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
-    with LOG_PATH.open("a", encoding="utf-8") as handle:
-        handle.write(f"{stamp} {message}\n")
+    try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        with LOG_PATH.open("a", encoding="utf-8") as handle:
+            handle.write(f"{stamp} {message}\n")
+    except OSError:
+        # Logging is diagnostic; it must never change the scheduler result.
+        pass
 
 
 def _pid_alive(pid: int) -> bool:
@@ -104,10 +112,10 @@ def _pid_alive(pid: int) -> bool:
         return False
     try:
         import psutil
-
+    except ImportError:
+        psutil = None
+    if psutil is not None:
         return psutil.pid_exists(pid)
-    except Exception:
-        pass
     if os.name == "nt":
         try:
             import ctypes
@@ -169,13 +177,77 @@ def _release_lock() -> None:
         pass
 
 
-def run_once(config: dict) -> int:
-    command = str(config.get("command") or DEFAULT_CONFIG["command"])
-    _log(f"run: {command}")
+def _run_timeout(config: dict) -> float:
+    """Positive command timeout in seconds; invalid values use the default."""
+    raw = config.get("run_timeout_seconds", DEFAULT_CONFIG["run_timeout_seconds"])
     try:
-        result = subprocess.run(command, cwd=str(ROOT), shell=True)
-        _log(f"run exit={result.returncode}")
-        return int(result.returncode)
+        timeout = float(raw)
+    except (TypeError, ValueError):
+        return float(DEFAULT_CONFIG["run_timeout_seconds"])
+    if timeout <= 0:
+        return float(DEFAULT_CONFIG["run_timeout_seconds"])
+    return timeout
+
+
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    """Best-effort kill of the shell and everything it spawned."""
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    else:
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _run_command(command: str, timeout: float) -> int:
+    """Run through the platform shell and kill the tree on timeout."""
+    kwargs: dict = {"cwd": str(ROOT), "shell": True}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    process = subprocess.Popen(command, **kwargs)
+    try:
+        return process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(process)
+        raise
+
+
+def run_once(config: dict) -> int:
+    """Run the configured command once and return its exit code.
+
+    ``command`` is trusted local configuration and runs through the platform
+    shell (cmd.exe on Windows, /bin/sh elsewhere), which batch files and shell
+    built-ins require. Never populate it from untrusted input.
+
+    A command that exceeds ``run_timeout_seconds`` (default 3600) returns 124.
+    """
+    command = str(config.get("command") or DEFAULT_CONFIG["command"])
+    timeout = _run_timeout(config)
+    _log(f"run: {command} (timeout={timeout:g}s)")
+    try:
+        returncode = _run_command(command, timeout)
+        _log(f"run exit={returncode}")
+        return int(returncode)
+    except subprocess.TimeoutExpired:
+        _log(f"run timeout after {timeout:g}s")
+        return 124
     except Exception as exc:
         _log(f"run failed: {type(exc).__name__}: {exc}")
         return 1

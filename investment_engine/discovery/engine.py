@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
+
 try:
     from investment_engine.research.news_engine import validate_idea_with_news
 except Exception:
     validate_idea_with_news = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["DiscoveryEngine", "validate_idea_with_news"]
 

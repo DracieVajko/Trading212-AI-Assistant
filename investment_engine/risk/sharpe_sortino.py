@@ -6,7 +6,6 @@ Provides risk-adjusted return metrics for portfolio performance evaluation.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -139,9 +138,9 @@ def compute_treynor_ratio(
     portfolio_returns = combined.iloc[:, 0]
     market_returns_aligned = combined.iloc[:, 1]
 
-    # Calculate beta
-    covariance = portfolio_returns.cov(market_returns)
-    market_variance = market_returns.var()
+    # Calculate beta on the aligned (dropna) series, not the raw inputs.
+    covariance = portfolio_returns.cov(market_returns_aligned)
+    market_variance = market_returns_aligned.var()
 
     if market_variance == 0:
         return 0.0

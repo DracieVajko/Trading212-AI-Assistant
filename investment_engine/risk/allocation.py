@@ -36,22 +36,6 @@ def equal_weight_allocation(
     return {ticker: weight for ticker in tickers}
 
 
-def risk_parity_allocation(
-    returns: pd.DataFrame,
-) -> dict[str, float]:
-    """Risk parity allocation - equal risk contribution from each asset.
-
-    Args:
-        returns: DataFrame of returns with datetime index and ticker columns.
-
-    Returns:
-        Dict of ticker -> weight.
-    """
-    from .risk_parity import compute_risk_parity_weights
-
-    return compute_risk_parity_weights(returns)
-
-
 def min_variance_allocation(
     returns: pd.DataFrame,
     no_short: bool = True,

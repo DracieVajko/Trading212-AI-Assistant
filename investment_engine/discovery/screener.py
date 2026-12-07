@@ -9,7 +9,6 @@ Wraps discovery.py and signals_ext.py into a single callable that:
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import pandas as pd
 

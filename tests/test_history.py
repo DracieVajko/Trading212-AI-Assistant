@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 
 from investment_engine import history
 

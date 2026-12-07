@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 
 ROOT = Path(__file__).resolve().parent.parent
 SECRETS_PATH = Path(os.getenv("PORTFOLIO_SECRETS_FILE", str(Path.home() / ".portfolio-secrets" / "api.env"))).expanduser()

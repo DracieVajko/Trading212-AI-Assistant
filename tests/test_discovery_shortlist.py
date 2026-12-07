@@ -11,7 +11,6 @@ import logging
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import pytest
 
 from investment_engine.day_trader import premarket as pm
 from investment_engine.day_trader.config import DayTraderConfig

@@ -2,3 +2,7 @@
 # Install in CI and locally with: pip install -r requirements-dev.txt
 pytest>=8,<10
 openpyxl>=3.1  # used by tests/test_path_anchoring.py
+pytest-cov>=5,<8  # coverage reporting (pyproject.toml [tool.coverage])
+ruff>=0.6  # lint gate: ruff check .
+mypy>=1.10  # non-blocking type baseline: mypy investment_engine
+pip-audit>=2.7  # dependency vulnerability audit in CI

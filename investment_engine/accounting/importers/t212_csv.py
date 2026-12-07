@@ -272,13 +272,10 @@ def import_t212_activity_csv(file_path: str | Path) -> list[LedgerEvent]:
             
             currency = str(row.get(col_map.get("currency", ""), "EUR")).strip().upper() if col_map.get("currency") else "EUR"
             
-            # For FX conversion fee with empty currency, infer from exchange rate or default to USD
+            # FX conversion fees are charged in USD when the row has no
+            # currency or reports the account currency (EUR).
             if event_type == EventType.FX_CONVERSION_FEE and (not currency or currency == "EUR"):
-                # Try to infer from exchange rate - if rate != 1.0, likely not EUR
-                if exchange_rate and exchange_rate != Decimal("1.0"):
-                    currency = "USD"  # Most common for FX fees
-                else:
-                    currency = "USD"
+                currency = "USD"
             
             # Amounts - for trades, Amount is gross; for taxes/fees, Tax column holds the amount
             gross_amount = _parse_decimal(row.get(col_map.get("amount", ""), "") if col_map.get("amount") else "")

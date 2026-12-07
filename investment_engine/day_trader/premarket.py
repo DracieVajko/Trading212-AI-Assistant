@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import DayTraderConfig
-from .runner import ToolResult, run_tool
+from .runner import run_tool
 from .state import ensure_state_root, read_json, write_json
 from .universe_builder import build_universe_symbols, write_universe_file
 

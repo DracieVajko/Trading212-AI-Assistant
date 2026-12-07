@@ -82,7 +82,7 @@ def _deterministic_summary(
         f"- Largest drawdowns: {worst_txt}.",
         (f"- Cash target: 0% (disabled by user); {_buys} BUY signal(s) require manual confirmation."
          if target <= 0 and _buys else
-         (f"- Cash target: 0% (disabled by user); no validated BUY signals this run."
+         ("- Cash target: 0% (disabled by user); no validated BUY signals this run."
           if target <= 0 else
           f"- Cash target: {target:.0f}% requires manual trims or deposits; no new deployment.")),
     ])

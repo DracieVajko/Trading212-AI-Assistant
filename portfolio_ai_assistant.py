@@ -431,7 +431,6 @@ def main() -> int:
     config = json.loads(config_path.read_text(encoding="utf-8"))
     raw_settings = config.get("settings", {})
     try:
-        from dotenv import load_dotenv
         load_secrets()
     except Exception:
         pass
@@ -536,7 +535,6 @@ def main() -> int:
                 _portfolio_symbols = []
                 try:
                     import os as _os
-                    from dotenv import load_dotenv as _ld
                     load_secrets()
                     from investment_engine.day_trader.broker.t212_orders import T212OrderClient
                     _lc = T212OrderClient("live", _os.getenv("TRADING212_API_KEY"), _os.getenv("TRADING212_API_SECRET"))
@@ -614,7 +612,7 @@ def main() -> int:
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")
                 _did_day_trader = True
-                from investment_engine.day_trader.execute import demo_execution_allowed, execute_demo_tickets
+                from investment_engine.day_trader.execute import execute_demo_tickets
                 # Demo runs whenever allow-orders is set (independent of config env).
                 if args.day_trader_allow_orders and getattr(_dt_cfg.execution, "demo_enabled", True):
                     try:
@@ -636,7 +634,6 @@ def main() -> int:
                                 _demo_cfg.execution.allowed_sides = _sides
                         from investment_engine.day_trader.broker.t212_orders import T212OrderClient
                         import os as _os
-                        from dotenv import load_dotenv as _ld
                         load_secrets()
                         _demo_client = T212OrderClient(
                             "demo",
@@ -679,7 +676,6 @@ def main() -> int:
                     try:
                         import copy as _copy
                         import os as _os
-                        from dotenv import load_dotenv as _ld
                         load_secrets()
                         from investment_engine.day_trader import DayTraderConfig
                         from investment_engine.day_trader.broker.t212_orders import T212OrderClient
@@ -733,7 +729,6 @@ def main() -> int:
         if args.day_trader_mirror_demo:
             try:
                 import os as _os
-                from dotenv import load_dotenv as _ld
                 load_secrets()
                 from investment_engine.day_trader import DayTraderConfig, mirror_to_demo
                 from investment_engine.day_trader.broker.t212_orders import T212OrderClient
@@ -1255,12 +1250,12 @@ def main() -> int:
                                         "status_reasons": status_reasons})
             if run_status == RUN_STATUS_PARTIAL:
                 logger.warning("Run completed with degraded stages: %s", status_reasons)
-                print(f"\nPARTIAL: Run completed with degraded AI stages. Status document saved.")
+                print("\nPARTIAL: Run completed with degraded AI stages. Status document saved.")
                 print(f"Run id: {run_id}")
                 return 2
             else:  # ABORTED
                 logger.error("Run aborted: no trustworthy broker data. Status document saved.")
-                print(f"\nABORTED: No trustworthy broker data. Diagnostic document saved.")
+                print("\nABORTED: No trustworthy broker data. Diagnostic document saved.")
                 print(f"Run id: {run_id}")
                 return 3
 

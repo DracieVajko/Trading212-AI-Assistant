@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from investment_engine.discovery.universe_builder import build_universe_symbols
+
 # Canonical mapping: broker_symbol (US) -> list of (symbol, currency, venue)
 # Ordered by preference (most liquid first)
 US_TO_EU_MAP: dict[str, list[dict[str, str]]] = {
@@ -197,172 +199,19 @@ def resolve_symbol_for_currency(
 
     # Map common broker symbol formats
     # e.g., "AAPL_US_EQ" -> "AAPL", "NVDA_US_EQ" -> "NVDA"
-    base_symbol = broker_symbol.split("_")[0] if "_" in broker_symbol else broker_symbol
 
     # If account currency matches broker currency, return as-is
     if account_currency == "USD":
         return broker_symbol
     if account_currency == "EUR":
         # Check if we have a EUR-denominated equivalent
-        eu_options = universe_map.get(broker_symbol, []) if universe_mapping else []
+        eu_options = universe_map.get(broker_symbol, []) if universe_map else []
         for option in eu_options:
             if option.get("currency") == "EUR":
                 return option["ticker"]
 
     # Fallback: return original
     return broker_symbol
-
-
-def build_currency_aware_universe(
-    config: Any,
-    portfolio_positions: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
-    """Build a universe with currency-aware symbols.
-
-    For each position/ticker, check if there's a EUR-denominated equivalent
-    available on European exchanges. If so, use that instead of the US listing.
-
-    Args:
-        config: DayTraderConfig or similar config object
-        portfolio_positions: Current portfolio positions
-
-    Returns:
-        List of universe entries with currency-aware symbols
-    """
-    from investment_engine.day_trader.config import DayTraderConfig
-
-    if not isinstance(config, DayTraderConfig):
-        # Legacy support
-        universe_list = list(
-            _FALLBACK_UNIVERSE
-            + _EU_UNIVERSE
-            + _CHINA_UNIVERSE
-            + _ETF_UNIVERSE
-        )
-        return [{"ticker": s, "source": "universe"} for s in universe_list]
-
-    universe_list: list[dict[str, Any]] = []
-
-    # Add ETFs (usually already EUR-denominated on EU exchanges)
-    for etf in config.universe.extra_symbols:
-        universe_list.append(
-            {
-                "ticker": etf,
-                "source": "universe_etf",
-                "currency": "EUR",
-                "region": "EU",
-            }
-        )
-
-    # Add EU universe stocks
-    for ticker in _EU_UNIVERSE:
-        universe_list.append(
-            {"ticker": ticker, "source": "universe_eu", "currency": "EUR", "region": "EU"}
-        )
-
-    # Add China universe
-    for ticker in _CHINA_UNIVERSE:
-        universe_list.append(
-            {"ticker": ticker, "source": "universe_china", "currency": "USD", "region": "CN"}
-        )
-
-    # Add US stocks with currency-aware mapping
-    sp500_tickers = [
-        "AAPL_US_EQ",
-        "MSFT_US_EQ",
-        "NVDA_US_EQ",
-        "AMZN_US_EQ",
-        "GOOGL_US_EQ",
-        "META_US_EQ",
-        "TSLA_US_EQ",
-        "BRK-B_US_EQ",
-        "AVGO_US_EQ",
-        "JPM_US_EQ",
-        "LLY_US_EQ",
-        "V_US_EQ",
-        "UNH_US_EQ",
-        "XOM_US_EQ",
-        "MA_US_EQ",
-        "JNJ_US_EQ",
-        "PG_US_EQ",
-        "HD_US_EQ",
-        "MRK_US_EQ",
-        "COST_US_EQ",
-        "ABBV_US_EQ",
-        "CVX_US_EQ",
-        "BAC_US_EQ",
-        "KO_US_EQ",
-        "PEP_US_EQ",
-        "ADBE_US_EQ",
-        "WMT_US_EQ",
-        "CRM_US_EQ",
-        "MCD_US_EQ",
-        "NFLX_US_EQ",
-        "TMO_US_EQ",
-        "ACN_US_EQ",
-        "ABT_US_EQ",
-        "LIN_US_EQ",
-        "DHR_US_EQ",
-        "ORCL_US_EQ",
-        "TXN_US_EQ",
-        "NEE_US_EQ",
-        "PM_US_EQ",
-        "CAT_US_EQ",
-        "RTX_US_EQ",
-        "UPS_US_EQ",
-        "LOW_US_EQ",
-        "INTU_US_EQ",
-        "AMGN_US_EQ",
-        "IBM_US_EQ",
-        "GS_US_EQ",
-        "BLK_US_EQ",
-        "ISRG_US_EQ",
-        "MDT_US_EQ",
-    ]
-
-    for ticker in sp500_tickers:
-        # Check if we have a EUR equivalent
-        eu_equiv = None
-        for eu_entry in _EU_UNIVERSE:
-            if eu_entry == ticker.replace("_US_EQ", ".DE") or eu_entry == ticker.replace(
-                "_US_EQ", ".F"
-            ):
-                eu_equiv = eu_entry
-                break
-
-        if eu_equiv and config.universe.include_eu:
-            universe_list.append(
-                {
-                    "ticker": eu_equiv,
-                    "source": "universe_sp500_eur",
-                    "currency": "EUR",
-                    "region": "EU",
-                    "original_ticker": ticker,
-                    "currency_converted": True,
-                }
-            )
-        else:
-            universe_list.append(
-                {
-                    "ticker": ticker,
-                    "source": "universe_sp500",
-                    "currency": "USD",
-                    "region": "US",
-                    "original_ticker": ticker,
-                    "currency_converted": False,
-                }
-            )
-
-    # Remove duplicates while preserving order
-    seen = set()
-    unique_universe = []
-    for item in universe_list:
-        ticker = item["ticker"]
-        if ticker not in seen:
-            seen.add(ticker)
-            unique_universe.append(item)
-
-    return unique_universe[: config.universe.max_symbols]
 
 
 def build_currency_aware_universe(

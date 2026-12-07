@@ -7,7 +7,6 @@ Every prompt requires the model to name the filing section it used.
 
 from __future__ import annotations
 
-from typing import Any
 
 EVIDENCE_RULE = (
     "Use only the attached filing. Never invent a number. For every figure, "

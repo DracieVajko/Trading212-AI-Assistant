@@ -4,13 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from investment_engine.research.news_engine import (
     NewsItem,
-    _item_published_dt,
-    _item_source,
-    _item_title,
-    _item_url,
-    news_dedupe_key,
     score_feed_quality,
-    source_tier,
 )
 
 
@@ -43,7 +37,6 @@ def test_corroboration_boost():
     now = datetime.now(timezone.utc)
     a = _item("Apple beats earnings", "Reuters", "https://reuters.com/a", 2, 40, now)
     b = _item("Apple beats earnings", "CNBC", "https://cnbc.com/a", 2, 40, now)
-    before = a.relevance_score
     score_feed_quality([a, b], now=now)
     assert a.relevance_score > 40 and b.relevance_score > 40
 
@@ -66,6 +59,7 @@ def test_retry_on_429_then_success(monkeypatch):
     from investment_engine.research.news_engine import StrictNewsFetcher
 
     fetcher = StrictNewsFetcher(min_relevance=0, max_age_hours=48)
+    fetcher.enable_file_cache = False  # exercise the HTTP path, not a cached file
     resp_429 = MagicMock()
     resp_429.status_code = 429
     resp_429.headers = {"Retry-After": "1"}
@@ -81,6 +75,9 @@ def test_retry_on_429_then_success(monkeypatch):
     </channel></rss>"""
     fetcher._session.get = MagicMock(side_effect=[resp_429, resp_ok])
     items = fetcher._fetch_google_news("Apple earnings")
+    assert fetcher._session.get.call_count == 2  # retried after the 429
+    assert [it.title for it in items] == ["Apple beats earnings"]
+
 def test_sorted_by_score_then_date():
     now = datetime.now(timezone.utc)
     low = _item("Apple misses", "Reuters", "https://reuters.com/low", 1, 10, now)

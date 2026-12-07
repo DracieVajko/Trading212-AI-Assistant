@@ -26,7 +26,7 @@ def purge_all(repo_root: Path, confirm: str | None = None) -> int:
         print("=" * 60)
         print("FULL OUTPUT PURGE - IRREVERSIBLE")
         print("=" * 60)
-        print(f"This will DELETE ALL FILES AND FOLDERS under:")
+        print("This will DELETE ALL FILES AND FOLDERS under:")
         for root in ALLOWED_ROOTS:
             print(f"  {repo_root / root}")
         print()

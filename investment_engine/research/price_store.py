@@ -22,6 +22,15 @@ DEFAULT_DB_PATH = ROOT / "data" / "market_data.db"
 
 _COLUMNS = ["open", "high", "low", "close", "volume"]
 
+_UPSERT_BARS_SQL = (
+    "INSERT INTO bars (symbol,date,open,high,low,close,volume,"
+    "adjusted,source,fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
+    "ON CONFLICT(symbol,date) DO UPDATE SET "
+    "open=excluded.open, high=excluded.high, low=excluded.low, "
+    "close=excluded.close, volume=excluded.volume, "
+    "adjusted=excluded.adjusted, source=excluded.source"
+)
+
 
 def _connect(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
     path = Path(db_path)
@@ -96,16 +105,7 @@ def upsert_bars(
         )
 
     with _connect(db_path) as conn:
-        placeholders = ",".join(["?"] * 10)
-        conn.executemany(
-            f"INSERT INTO bars (symbol,date,open,high,low,close,volume,"
-            f"adjusted,source,fetched_at) VALUES ({placeholders}) "
-            "ON CONFLICT(symbol,date) DO UPDATE SET "
-            "open=excluded.open, high=excluded.high, low=excluded.low, "
-            "close=excluded.close, volume=excluded.volume, "
-            "adjusted=excluded.adjusted, source=excluded.source",
-            rows,
-        )
+        conn.executemany(_UPSERT_BARS_SQL, rows)
     logger.debug("price_store: %s — %d rows (%s)", symbol, len(rows), source)
     return len(rows)
 

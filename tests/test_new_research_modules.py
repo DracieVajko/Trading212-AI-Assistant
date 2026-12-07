@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from investment_engine.research.volume_anomaly import (
     compute_volume_anomaly,
     confirm_catalyst_with_volume,
-    scan_volume_anomalies,
 )
 from investment_engine.research.multi_timeframe_sr import (
     compute_risk_reward,
@@ -19,7 +17,6 @@ from investment_engine.research.multi_timeframe_sr import (
 from investment_engine.research.peer_benchmark import benchmark_peers, sector_relative_strength
 from investment_engine.research.valuation_gap import (
     analyze_valuation_gap,
-    get_historical_avg,
     record_valuation,
 )
 from investment_engine.research.capex_backlog import analyze_capex_change, extract_capex_backlog

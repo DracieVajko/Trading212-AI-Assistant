@@ -26,11 +26,6 @@ SUMMARY_GUARDRAILS = (
     "omit it."
 )
 
-# Run budget: replaced by _lv.RUN_BUDGET (monotonic). Kept for backwards compat.
-_RUN_DEADLINE_S: float = 900.0
-_RUN_START_TIME: float = 0.0
-
-
 # Helpers below were extracted into focused modules. They are re-exported here
 # with their historical private names so existing imports and tests keep
 # working; new code should import the public names from the owning module.

@@ -30,6 +30,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger('Trading212Portfolio')
 
+__all__ = [
+    "INSTRUMENT_CURRENCY_OVERRIDES",
+    "PortfolioMonitor",
+    "get_live_fx_rates",
+    "parse_position",
+]
+
 
 # ---------------------------------------------------------------------------
 # Currency/Price-Unit Normalization
@@ -64,7 +71,6 @@ INSTRUMENT_CURRENCY_OVERRIDES: Dict[str, Tuple[str, str, int]] = {
     "IQQHd_EQ": ("EUR", "EUR", 1),      # iShares Clean Energy, EUR
     "ERNXd_EQ": ("EUR", "EUR", 1),      # Earnest, EUR
     "DJGTEEXd_EQ": ("EUR", "EUR", 1),   # iShares Titans 50, EUR
-    "VWSBd_EQ": ("EUR", "EUR", 1),      # duplicate for safety
     # GBX-denominated (UK/LSE)
     "EGTl_EQ": ("GBP", "GBX", 100),     # European Green Transition, London
     "SYNl_EQ": ("GBP", "GBX", 100),     # Synergia Energy, London

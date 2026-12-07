@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from investment_engine.day_trader.config import DayTraderConfig
 
 
 def _is_eur_ticker(ticker: str) -> bool:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
 
 from investment_engine.research import ml_baseline
 

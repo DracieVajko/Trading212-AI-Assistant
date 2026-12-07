@@ -1,6 +1,7 @@
 """Compatibility shim (Phase 2): canonical home is trading212.auth.
 
 Do not add code here. Import from trading212.auth instead.
+Sunset: remove once the .bat launchers import the package directly.
 Running this file as a script delegates to trading212.auth.__main__.
 """
 

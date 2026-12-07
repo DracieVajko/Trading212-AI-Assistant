@@ -5,7 +5,6 @@ import inspect
 
 import numpy as np
 import pandas as pd
-import pytest
 
 
 def _frame(n=260, start=100.0, step=0.2):

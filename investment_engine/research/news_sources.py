@@ -104,6 +104,14 @@ CRYPTO_QUERY_MAP = {
     "SOL": ["Solana price", "SOL market", "Solana ecosystem"],
 }
 
+# Analyst-coverage queries per portfolio asset; {name} and {symbol} are filled
+# by fetch_analyst_recommendations.
+ANALYST_QUERY_TEMPLATES = [
+    "{name} analyst rating",
+    "{name} price target",
+    "{symbol} analyst upgrade downgrade",
+]
+
 
 # ---------------------------------------------------------------------------
 # Section tagging for deep dive sections

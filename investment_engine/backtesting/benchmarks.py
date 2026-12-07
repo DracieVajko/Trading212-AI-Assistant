@@ -127,8 +127,10 @@ def equal_weight_buy_and_hold(
     n = len(eligible)
     weight = 1.0 / n
     weights = {sym: weight for sym in eligible}
-    # Verify sum
-    assert abs(sum(weights.values()) - 1.0) < 1e-9
+    # Verify sum without assert: asserts vanish under ``python -O``.
+    total_weight = sum(weights.values())
+    if abs(total_weight - 1.0) >= 1e-9:
+        raise ValueError(f"equal weights must sum to 1.0, got {total_weight!r}")
 
     # Entry at first date's open
     entry_date = all_dates[0]

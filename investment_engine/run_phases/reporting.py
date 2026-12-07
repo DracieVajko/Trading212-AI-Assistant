@@ -656,7 +656,6 @@ def build_report(inputs: ReportInputs) -> RunResult:
             "Facebook/Instagram (no permitted access)",
             "private forums and groups (no permitted access)",
         ],
-        "previous_run": previous_run if "previous_run" in dir() else None,
         "run_budget": build_run_budget(
             start_time if "start_time" in dir() else None,
             report_dt,

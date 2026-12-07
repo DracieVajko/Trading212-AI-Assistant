@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from investment_engine.day_trader.broker.guard import GuardDecision, evaluate
+from investment_engine.day_trader.broker.guard import evaluate
 
 
 def _cfg():

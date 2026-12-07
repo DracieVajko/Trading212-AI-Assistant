@@ -5,17 +5,15 @@ import hashlib
 import json
 import logging
 import os
-import time
 import re
 import threading
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import quote_plus, urlparse
+from typing import Any
+from urllib.parse import urlparse
 
-import feedparser
-import requests
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +198,6 @@ def clear_news_file_cache():
     except Exception:
         pass
 
-from dataclasses import dataclass
 
 
 _INJECTION_RES = (
@@ -612,7 +609,6 @@ def sanitize_news_item(title: str, url: str, source: str = "") -> dict:
       text (only a hash), and callers must drop them, never store them.
     Pure; never raises.
     """
-    import hashlib
 
     out = {"title": "", "url": "", "source_id": "", "injection_suspected": False,
            "text_hash": ""}
