@@ -1,0 +1,24 @@
+# Tooling configuration only - this repository is run from source, not packaged.
+#
+# ruff: correctness rules that are currently clean. Broader style rules
+# (E4/E7/E7xx, isort) can be ratcheted in later; vendor/ is third-party code.
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["vendor"]
+
+[tool.ruff.lint]
+select = ["F", "E9"]
+
+# mypy: non-blocking baseline. Missing third-party stubs are ignored; strictness
+# is ratcheted per package once annotations are complete.
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_configs = true
+
+[tool.coverage.run]
+source = ["investment_engine"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
