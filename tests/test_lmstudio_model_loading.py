@@ -243,3 +243,72 @@ def test_unload_api_uses_v1_instance_id(monkeypatch):
     assert len(unloads) == 1
     assert unloads[0][2] == {"instance_id": "qwen"}
     assert fake.models["qwen"]["loaded_instances"] == []
+
+
+class _LaggyHTTP(_FakeHTTP):
+    """Load succeeds, but /api/v1/models keeps reporting no instance yet.
+
+    This is the real 2026-12-07 symptom: the next stage saw "not loaded" and
+    POSTed /load again for the same model.
+    """
+
+    def post(self, url, json=None, timeout=None):
+        if url.endswith("/api/v1/models/load"):
+            self.calls.append(("POST", url, json))
+            return _Resp({"instance_id": json["model"], "status": "loaded"})
+        return super().post(url, json=json, timeout=timeout)
+
+
+def test_second_stage_does_not_load_the_same_model_again(monkeypatch):
+    fake = _LaggyHTTP([_model("test-model")])
+    _wire(monkeypatch, fake)
+
+    first = mod.ensure_model_context("http://fake:1234/v1", "test-model", 8192)
+    second = mod.ensure_model_context("http://fake:1234/v1", "test-model", 8192)
+
+    assert first["status"] == "loaded"
+    assert second["status"] == "load_pending"
+    assert len(fake.load_calls()) == 1
+
+
+def test_explicit_unload_allows_a_fresh_load(monkeypatch):
+    fake = _LaggyHTTP([_model("test-model")])
+    _wire(monkeypatch, fake)
+
+    mod.ensure_model_context("http://fake:1234/v1", "test-model", 8192)
+    assert mod.unload_model_v1("http://fake:1234/v1", "test-model") is True
+    result = mod.ensure_model_context("http://fake:1234/v1", "test-model", 8192)
+
+    assert result["status"] == "loaded"
+    assert len(fake.load_calls()) == 2
+
+
+class _BusyThenOk(_LaggyHTTP):
+    """Warmup answers 400 'model is currently loaded', then generation is fine."""
+
+    def __init__(self, models) -> None:
+        super().__init__(models)
+        self.chat_calls = 0
+
+    def post(self, url, json=None, timeout=None):
+        if url.endswith("/chat/completions"):
+            self.chat_calls += 1
+            self.calls.append(("POST", url, json))
+            if self.chat_calls == 1:
+                return _Resp(
+                    {"error": {"message": "model is currently loaded"}}, status_code=400
+                )
+            return _Resp({"choices": [{"message": {"content": "ok"}}]})
+        return super().post(url, json=json, timeout=timeout)
+
+
+def test_busy_warmup_after_our_load_does_not_retry(monkeypatch):
+    fake = _BusyThenOk([_model("test-model")])
+    _wire(monkeypatch, fake)
+    provider = _provider()
+
+    out = provider.generate("x" * 32000, stage="summary", context={"max_output_tokens": 512})
+
+    assert out == "ok"
+    assert len(fake.load_calls()) == 1
+    assert fake.chat_calls == 2  # warmup (busy, accepted) + real call

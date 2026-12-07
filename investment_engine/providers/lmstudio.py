@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
-import os
+from typing import Any
 
 import requests
 
@@ -15,9 +16,6 @@ from .context_budget import (
 )
 from .context_budget import (
     context_target as _context_target,
-)
-from .context_budget import (
-    estimate_tokens as _estimate_tokens,
 )
 from .concurrency import get_manager as _get_concurrency_manager
 
@@ -83,10 +81,18 @@ def reset_server_models_cache() -> None:
 _v1_models_cache: dict[str, tuple[float, dict | None]] = {}
 _V1_MODELS_TTL_S = 15.0
 
+#: Duplicate-load guard. LM Studio's /api/v1/models can lag behind a load (the
+#: model is loading but no instance is reported yet), so the next stage would
+#: POST /load a second time for the same model. One load per (base, model) per
+#: window is enough; a genuinely unloaded model is only re-loaded after the TTL.
+_LOAD_DEDUP_S = 180.0
+_last_load: dict[tuple[str, str], tuple[float, int]] = {}
+
 
 def reset_v1_models_cache() -> None:
     """Clear the v1 model-state cache (tests, after load/unload)."""
     _v1_models_cache.clear()
+    _last_load.clear()
 
 
 def _root_url(base_url: str) -> str:
@@ -181,10 +187,12 @@ def unload_model_v1(
             )
             if r.status_code == 200 and not _unsupported_endpoint(r.text):
                 _v1_models_cache.pop(base, None)
+                _last_load.pop((base, str(instance_id)), None)
                 logger.info("LM Studio unloaded %s", instance_id)
                 return True
             if r.status_code == 404 and "not loaded" in (r.text or "").lower():
                 _v1_models_cache.pop(base, None)
+                _last_load.pop((base, str(instance_id)), None)
                 logger.debug("LM Studio unload %s: already unloaded", instance_id)
                 return True
             logger.warning("LM Studio unload %s -> HTTP %s: %s",
@@ -312,6 +320,7 @@ def ensure_model_context(
     entry = entries.get(model)
     if entry is None:
         return {"status": "not_served", "context_length": target}
+    dedup_key = (_root_url(base_url), model)
     max_ctx = int(entry.get("max_context_length") or 0)
     if max_ctx > 0:
         # If the prompt requires more context than the model can provide,
@@ -331,11 +340,25 @@ def ensure_model_context(
         if _context_is_sufficient(current, target):
             return {"status": "already_loaded", "context_length": current}
         unload_model_v1(base_url, str(inst.get("id") or model))
+        _last_load.pop(dedup_key, None)
+    else:
+        # The load we issued a moment ago may not be visible in the listing yet.
+        # Do not POST /load a second time for the same model within the window.
+        previous = _last_load.get(dedup_key)
+        if previous is not None:
+            age = time.monotonic() - previous[0]
+            if age < _LOAD_DEDUP_S and _context_is_sufficient(previous[1], target):
+                logger.info(
+                    "LM Studio: %s load already requested %.0fs ago; not loading twice",
+                    model, age,
+                )
+                return {"status": "load_pending", "context_length": previous[1]}
     if exclusive:
         for instance_id in _other_loaded_instances(entries, keep=model):
             unload_model_v1(base_url, instance_id)
     loaded = load_model_v1(base_url, model, target)
     if loaded:
+        _last_load[dedup_key] = (time.monotonic(), target)
         return {"status": "loaded", "context_length": target}
     return {"status": "load_failed", "context_length": target}
 
@@ -416,15 +439,21 @@ class LMStudioProvider(BaseLLMProvider):
     def name(self) -> str:
         return "LM Studio"
 
-    def _ensure_context(self, model: str, prompt_tokens: int, output_tokens: int) -> None:
-        """Load the model at a context sized for this call. Never raises."""
+    def _ensure_context(self, model: str, prompt_tokens: int, output_tokens: int) -> str:
+        """Load the model at a context sized for this call. Never raises.
+
+        Returns the load status (``loaded``, ``already_loaded``,
+        ``load_pending``, ...) so the warmup can tell whether the model is
+        already on its way and must not be loaded a second time.
+        """
         if not self.auto_load:
-            return
+            return ""
         try:
             target = _context_target(prompt_tokens, output_tokens, self.max_context_tokens)
 
             # Check capacity before loading. If at capacity, wait and poll.
-            manager = _get_concurrency_manager(
+            # Configure the process-wide concurrency manager before loading.
+            _get_concurrency_manager(
                 max_concurrent=self.max_concurrent_models,
                 poll_interval=120,
                 acquire_timeout=3600,
@@ -476,10 +505,12 @@ class LMStudioProvider(BaseLLMProvider):
                     f"prompt ({target} tokens) exceeds model max context "
                     f"({result.get('context_length', 0)}) — falling back"
                 )
+            return str(result.get("status") or "")
         except RuntimeError:
             raise
         except Exception as exc:
             logger.debug("LM Studio context ensure skipped for %s: %s", model, exc)
+            return ""
 
     def _warmup_model(self, model: str, prompt_tokens: int = 0, output_tokens: int = 0) -> None:
         """Ensure the model is loaded at a sane context, then warm it up."""
@@ -520,7 +551,7 @@ class LMStudioProvider(BaseLLMProvider):
                             "watchdog timeout: foreign model still loaded after "
                             f"{self.watchdog_timeout_s:.0f}s; falling back to API"
                         )
-            self._ensure_context(model, prompt_tokens, output_tokens)
+            load_status = self._ensure_context(model, prompt_tokens, output_tokens)
             if self.exclusive_load and self.max_concurrent_models <= 1:
                 eviction = evict_disallowed_models(
                     self.base_url,
@@ -584,7 +615,16 @@ class LMStudioProvider(BaseLLMProvider):
                         logger.error(error_msg)
                         raise RuntimeError(error_msg)
                     elif r.status_code in (400, 503) and any(m in (r.text or "").lower() for m in _BUSY_MARKERS):
-                        # Model busy / already loaded / server busy — wait and retry
+                        # Model busy / already loaded / server busy.
+                        # If our own load already went through, the busy answer
+                        # means it is loaded: do not retry the load.
+                        if load_status in ("loaded", "already_loaded", "load_pending"):
+                            _model_warmed.add(key)
+                            logger.info(
+                                "Model %s is loaded (warmup answered busy); continuing",
+                                model,
+                            )
+                            return
                         if attempt < _MAX_WARMUP_RETRIES - 1:
                             logger.warning(
                                 "Model %s busy (%s), waiting %.1fs before retry (%d/%d)",
@@ -602,6 +642,8 @@ class LMStudioProvider(BaseLLMProvider):
                         # may become ready by the next stage. Only the definitive
                         # 400 "Failed to load model" above is cached permanently.
                         logger.warning("Model warmup returned %s: %s", r.status_code, r.text[:200])
+                    if load_status in ("loaded", "already_loaded", "load_pending"):
+                        _model_warmed.add(key)
                     return
                 except RuntimeError:
                     raise
@@ -610,6 +652,11 @@ class LMStudioProvider(BaseLLMProvider):
                     # must not poison the model for the whole run — next stage
                     # retries the warmup instead of falling back immediately.
                     logger.warning("Model warmup failed (transient, will retry): %s", e)
+                    if load_status in ("loaded", "already_loaded", "load_pending"):
+                        # Our load already succeeded; the warmup read timed out
+                        # because the model was still starting. Do not load again.
+                        _model_warmed.add(key)
+                        return
 
     def _server_root(self) -> str:
         """Server root without the /v1 suffix (for management endpoints)."""

@@ -253,6 +253,8 @@ class EngineSettings:
     
     # Gemini (Google) – free tier available
     gemini_api_key: str = _env("GEMINI_API_KEY", "")
+    #: Second Google AI Studio key (same provider, separate quota).
+    gemini_api_key_alt: str = _env("GEMINI_API_KEY_ALT", "")
     gemini_model: str = _env("GEMINI_MODEL", "gemini-2.5-flash")
     gemini_base_url: str = _env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
     
@@ -261,6 +263,25 @@ class EngineSettings:
     opencode_zen_api_key: str = _env("OPENCODE_ZEN_API_KEY", "")
     opencode_zen_model: str = _env("OPENCODE_ZEN_MODEL", "opencode-zen-free")
     opencode_zen_base_url: str = _env("OPENCODE_ZEN_BASE_URL", "https://api.opencode.ai/v1")
+    #: Zen was excluded from the auto chain after empty responses were observed.
+    #: With a working key, opt in: OPENCODE_ZEN_IN_CHAIN=1.
+    opencode_zen_in_chain: bool = _env_bool("OPENCODE_ZEN_IN_CHAIN", False)
+
+    # Groq (OpenAI-compatible, fast free tier)
+    groq_api_key: str = _env("GROQ_API_KEY", "")
+    groq_model: str = _env("GROQ_MODEL", "llama-3.1-8b-instant")
+    groq_base_url: str = _env("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+    groq_max_output_tokens: int = _env_int("GROQ_MAX_OUTPUT_TOKENS", 8192)
+
+    # OmniRoute (OpenAI-compatible router; model ids are provider-specific)
+    omniroute_api_key: str = _env("OMNIROUTE_API_KEY", "")
+    omniroute_model: str = _env("OMNIROUTE_MODEL", "s3-pro-free")
+    omniroute_base_url: str = _env("OMNIROUTE_BASE_URL", "https://api.cheaperinference.com/v1")
+    omniroute_max_output_tokens: int = _env_int("OMNIROUTE_MAX_OUTPUT_TOKENS", 8192)
+
+    #: Ordered cloud links for API-only mode. Default keeps the historical
+    #: Gemini-only chain; set e.g. "gemini,openrouter,groq,omniroute".
+    api_only_chain: str = _env("API_ONLY_CHAIN", "gemini")
     
     # llama.cpp (OpenAI-compatible API on Raspberry Pi 5, port 11435)
     # Tries tailscale IP first, then docker internal. NOTE: the Pi server runs
@@ -365,7 +386,12 @@ class EngineSettings:
             "openrouter_api_key",
             "openrouter_api_key_alt",
             "gemini_api_key",
+            "gemini_api_key_alt",
             "opencode_zen_api_key",
+            "groq_api_key",
+            "omniroute_api_key",
+            "groq_base_url",
+            "omniroute_base_url",
             "lm_studio_base_url",
             "openrouter_base_url",
             "ollama_base_url",

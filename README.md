@@ -266,8 +266,8 @@ Key reference (all optional unless noted; placeholders in `api.env.example`):
 | Broker | `TRADING212_API_KEY`, `TRADING212_API_SECRET`, `TRADING212_ACCOUNT_ID` |
 | Execution safety | `T212_LIVE_ORDER_ENABLED`, `T212_LIVE_ACK` (never set in shipped configs) |
 | Local AI | `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL`, `LM_STUDIO_CONTEXT_TOKENS`, `LM_STUDIO_MAX_OUTPUT_TOKENS`, `LM_STUDIO_REASONING_EFFORT`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `MAX_CONCURRENT_MODELS` |
-| Cloud fallback | `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENCODE_ZEN_API_KEY` |
-| Mode | `PROVIDER`, `EXECUTION_MODE`, `LMSTUDIO_ENABLED`, `API_ONLY`, `LOAD_GUARD` |
+| Cloud fallback | `GEMINI_API_KEY`, `GEMINI_API_KEY_ALT`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENCODE_ZEN_API_KEY`, `GROQ_API_KEY`, `GROQ_MODEL`, `OMNIROUTE_API_KEY`, `OMNIROUTE_BASE_URL`, `OMNIROUTE_MODEL` |
+| Mode | `PROVIDER`, `EXECUTION_MODE`, `API_ONLY_CHAIN`, `LMSTUDIO_ENABLED`, `API_ONLY`, `LOAD_GUARD` |
 | Run limits | `RUN_DEADLINE_SECONDS`, `RUN_WATCHDOG_SECONDS`, `CHAIN_BUDGET_SECONDS`, `PROVIDER_ATTEMPT_MAX_S` |
 | Notifications | `NOTIFY_EMAIL*`, `NOTIFY_NTFY_TOPIC`, `NOTIFY_ON_FAIL`, `NOTIFY_ON_COMPLETE` |
 
@@ -321,7 +321,7 @@ flowchart TD
         DEMO["demo branch — own snapshot, demo orders"]
     end
 
-    BRAIN["AI stage chain: LM Studio → llama.cpp → Ollama → Gemini → OpenRouter → deterministic fallback"]
+    BRAIN["AI stage chain: LM Studio → Ollama → Gemini → OpenRouter → Groq → OmniRoute → deterministic fallback"]
 
     subgraph GATES["Deterministic gates"]
         TQ["Trend quality: false cross, chase, structure, volume"]
@@ -546,8 +546,9 @@ Benchmark result on the author's machine (2026-11): a small sparse MoE
 (`nvidia-nemotron-3.5-bolt-e4b`) reached ~45–51 tok/s with 5/5 format
 compliance and beat a 9B dense model (~5 tok/s, broken JSON) — decisively.
 
-Chain: LM Studio → llama.cpp (Pi) → Ollama (Pi) → Gemini → OpenRouter `:free` →
-deterministic fallback. The real winner per stage is recorded in
+Chain: LM Studio → Ollama (Pi) → Gemini → OpenRouter `:free` → Groq →
+OmniRoute → deterministic fallback. OpenCode Zen is opt-in
+(`OPENCODE_ZEN_IN_CHAIN=1`). The real winner per stage is recorded in
 `run_manifest.json` (`providers_per_stage`). Configure in the `ai_backends`
 section of `portfolio_config.json`.
 
@@ -646,7 +647,7 @@ reports/archive/<run_id>/                        # full copy of current/ for thi
 ```
 
 Provider policy: local-first chain, **LM Studio is the default primary**
-(LM Studio → llama.cpp on Pi → Ollama on Pi → Gemini → OpenRouter `:free`
+(LM Studio → Ollama on Pi → Gemini → OpenRouter `:free` → Groq → OmniRoute
 → deterministic fallback). Disable locals with
 `--execution-mode public` / `API_ONLY=1`, or LM Studio alone with
 `LMSTUDIO_ENABLED=0`. Every run records the actual winning provider/model
@@ -662,6 +663,19 @@ Pre-flight checks (offline, no secrets printed):
 py -3.12 scripts/verify_environment.py          :: interpreter, deps, gitignore, syntax
 py -3.12 scripts/verify_environment.py --smoke  :: plus one fast offline test module
 py -3.12 -m pytest tests/ -q                    :: full offline unit suite (includes tests/backtest)
+
+Quality gates (dev dependencies from `requirements-dev.txt`; config in
+`pyproject.toml`):
+
+```cmd
+ruff check .                                        :: correctness lint (F + E9)
+py -3.12 -m pytest tests/ -q --cov=investment_engine  :: coverage report
+py -3.12 -m mypy investment_engine                    :: type baseline (non-blocking)
+py -3.12 -m pip_audit --desc on                       :: dependency CVE audit
+```
+
+CI runs the lint gate on Ubuntu, the watchdog tests on Windows, and keeps
+mypy/pip-audit report-only until their baselines are reviewed.
 ```
 
 ## Technical indicators (optional dependencies)
@@ -734,7 +748,8 @@ Local LLM providers (LM Studio, llama.cpp, Ollama) are automatically skipped whe
 - Model is not resident (Ollama `/api/ps`) → 120s cooldown
 - Generation attempt times out → 300s cooldown
 
-Falls back to cloud APIs (Gemini → OpenRouter) automatically.
+Falls back to cloud APIs (Gemini → OpenRouter → Groq → OmniRoute)
+automatically.
 
 Kill switch: `LOAD_GUARD=0` in `api.env` disables all guard checks.
 
@@ -912,7 +927,10 @@ py -3.12 scripts/watchdog.py status
 ```
 
 - Schedule lives in `watchdog.json` (gitignored): `timezone`, `runs`, `days`,
-  `command`, `catch_up`.
+  `command`, `run_timeout_seconds`, `catch_up`. `run_timeout_seconds`
+  (default 3600) bounds one run; a timeout returns 124 and kills the shell's
+  process tree. `command` runs through the platform shell, so it must be
+  trusted local configuration.
 - `install_watchdog.bat` creates a Startup shortcut (`pyw -3.12 ... start`,
   falling back to `pythonw`/`python`); `uninstall_watchdog.bat` stops it and
   removes the shortcut.

@@ -112,6 +112,8 @@ def test_api_env_example_has_only_placeholders():
             "LM_STUDIO_WATCHDOG_TIMEOUT_S",
             "LM_STUDIO_WATCHDOG_POLL_S",
             "OLLAMA_ENABLED",
+            "OPENCODE_ZEN_IN_CHAIN",
+            "API_ONLY_CHAIN",
         ):
             continue  # policy/limit values cannot carry a text marker
         assert any(
@@ -131,7 +133,11 @@ def test_api_env_example_no_localhost_secrets_leak(tmp_path):
         "LM_STUDIO_BANNED_MODELS", "LM_STUDIO_EVICT_TIMEOUT_S",
         "LM_STUDIO_TASK_PRIORITY", "LM_STUDIO_WATCHDOG_TIMEOUT_S", "LM_STUDIO_WATCHDOG_POLL_S",
         "OLLAMA_BASE_URL", "OLLAMA_MODEL", "OLLAMA_ENABLED", "LLAMACPP_BASE_URL", "LLAMACPP_MODEL",
-        "OPENROUTER_API_KEY", "GEMINI_API_KEY", "OPENCODE_ZEN_API_KEY",
+        "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY_ALT",
+        "OPENCODE_ZEN_API_KEY", "OPENCODE_ZEN_IN_CHAIN",
+        "GROQ_API_KEY", "GROQ_MODEL",
+        "OMNIROUTE_API_KEY", "OMNIROUTE_BASE_URL", "OMNIROUTE_MODEL",
+        "API_ONLY_CHAIN",
         "GEMINI_MODEL", "OPENROUTER_MODEL",
         "DECISION_MODEL", "WRITER_MODEL", "FINANCE_MODEL", "THINKING_MODEL",
         "LOCAL_FALLBACK_MODEL",

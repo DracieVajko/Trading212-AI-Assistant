@@ -23,12 +23,6 @@ if not defined T212_LIVE_ORDER_ENABLED set T212_LIVE_ORDER_ENABLED=1
 if not defined T212_LIVE_ACK set T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING
 if not defined T212_LIVE_BUY_AUTO_APPROVE set T212_LIVE_BUY_AUTO_APPROVE=1
 
-REM Live auto-trading: enabled by default per explicit user approval (2026-11-30).
-REM External overrides win (set to 0 to disable live auto-orders).
-if not defined T212_LIVE_ORDER_ENABLED set T212_LIVE_ORDER_ENABLED=1
-if not defined T212_LIVE_ACK set T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING
-if not defined T212_LIVE_BUY_AUTO_APPROVE set T212_LIVE_BUY_AUTO_APPROVE=1
-
 REM Auto-update from GitHub before running (set AUTO_UPDATE=0 to disable).
 if not defined AUTO_UPDATE set AUTO_UPDATE=1
 

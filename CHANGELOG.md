@@ -57,12 +57,22 @@
   shows the status, unverified commands warn on stderr, and
   `scripts/broker_smoke.py` produces a read-only, value-free report for PRs.
 - `ManualBrokerAdapter.order_history(limit=...)` now matches the contract.
+- Cloud fallbacks: Groq and OmniRoute (generic OpenAI-compatible provider),
+  a second Gemini key as its own `GeminiAlt` link, and an ordered
+  `API_ONLY_CHAIN` (`gemini,openrouter,groq,omniroute,...`). OpenCode Zen is
+  opt-in via `OPENCODE_ZEN_IN_CHAIN=1`.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were
   deleted; holdings and exposure come from the broker API snapshot.
 
 ### Fixed
+- LM Studio can no longer load the same model twice in a row: a load issued
+  moments ago is treated as pending (`load_pending`) for 180 s even when
+  `/api/v1/models` still reports no instance, and a "model is currently
+  loaded" warmup answer after our own load no longer retries or re-loads.
+- Gemini errors are redacted before they reach logs or run events: the API key
+  travels in the URL query, so a connection error would previously leak it.
 - Live day-trader execution now passes `history_mode` through
   `execute_demo_tickets`, so the live branch no longer fails with a
   `TypeError`.

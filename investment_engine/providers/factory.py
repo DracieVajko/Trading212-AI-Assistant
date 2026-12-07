@@ -11,10 +11,11 @@ from investment_engine.providers.fallback import (
     ChainedFallbackProvider,
     FallbackProvider,
 )
-from investment_engine.providers.gemini import GeminiProvider
+from investment_engine.providers.gemini import GeminiAltProvider, GeminiProvider
 from investment_engine.providers.llamacpp import LlamaCppProvider
 from investment_engine.providers.lmstudio import LMStudioProvider
 from investment_engine.providers.ollama import OllamaProvider
+from investment_engine.providers.openai_compat import OpenAICompatProvider
 from investment_engine.providers.opencode_zen import OpenCodeZenProvider
 from investment_engine.providers.openrouter import OpenRouterProvider
 from investment_engine.providers.permissions import API_ONLY_DISABLED
@@ -49,26 +50,53 @@ class ProviderFactory:
     API_ONLY_DISABLED = API_ONLY_DISABLED
 
     @staticmethod
-    def api_only_chain(settings: EngineSettings) -> BaseLLMProvider:
-        """Gemini -> deterministic fallback. Locals never constructed.
+    def _api_only_names(settings: EngineSettings) -> list[str]:
+        raw = str(getattr(settings, "api_only_chain", "gemini") or "gemini")
+        names = [part.strip().lower() for part in raw.split(",") if part.strip()]
+        return names or ["gemini"]
 
-        The execution-mode resolver already forbids this path when locals are
-        allowed; the invariant is enforced by construction here (only cloud
-        provider classes are referenced), not by runtime stack inspection.
+    @staticmethod
+    def api_only_chain(settings: EngineSettings) -> BaseLLMProvider:
+        """Cloud-only chain in the order configured by API_ONLY_CHAIN.
+
+        Default ``gemini`` keeps the historical single-link chain. Any link
+        whose key is missing is skipped, and an unknown name only logs.
         """
 
+        builders = {
+            "gemini": ProviderFactory._gemini,
+            "gemini_alt": ProviderFactory._gemini_alt,
+            "openrouter": ProviderFactory._openrouter,
+            "groq": ProviderFactory._groq,
+            "omniroute": ProviderFactory._omniroute,
+            "opencode_zen": ProviderFactory._opencode_zen,
+        }
+        key_fields = {
+            "gemini": "gemini_api_key",
+            "gemini_alt": "gemini_api_key_alt",
+            "openrouter": "openrouter_api_key",
+            "groq": "groq_api_key",
+            "omniroute": "omniroute_api_key",
+            "opencode_zen": "opencode_zen_api_key",
+        }
         chain: list[BaseLLMProvider] = []
-        if getattr(settings, "gemini_api_key", ""):
+        for name in ProviderFactory._api_only_names(settings):
+            build = builders.get(name)
+            if build is None:
+                logger.warning("ProviderFactory: unknown API-only link %r", name)
+                continue
+            # Settings are the source of truth: a provider constructor may fall
+            # back to os.getenv, which would resurrect a key the caller blanked.
+            field = key_fields.get(name, "")
+            if not str(getattr(settings, field, "") or ""):
+                logger.info("ProviderFactory: API-only link %s skipped (no key)", name)
+                continue
             try:
-                chain.append(ProviderFactory._gemini(settings))
+                provider = build(settings)
             except Exception:
                 logger.debug("best-effort ignore")
-        # OpenRouter removed from API-only chain (free models unreliable, timeouts)
-        # if getattr(settings, "openrouter_api_key", ""):
-        #     try:
-        #         chain.append(ProviderFactory._openrouter(settings))
-        #     except Exception:
-        #         pass
+                continue
+            chain.append(provider)
         if len(chain) == 1:
             return chain[0]
         if chain:
@@ -168,8 +196,14 @@ class ProviderFactory:
             return ProviderFactory._openrouter(settings)
         if preferred == "gemini":
             return ProviderFactory._gemini(settings)
+        if preferred == "gemini_alt":
+            return ProviderFactory._gemini_alt(settings)
         if preferred == "opencode_zen":
             return ProviderFactory._opencode_zen(settings)
+        if preferred == "groq":
+            return ProviderFactory._groq(settings)
+        if preferred == "omniroute":
+            return ProviderFactory._omniroute(settings)
         if preferred == "ollama":
             return ProviderFactory._ollama(settings)
         if preferred == "lmstudio":
@@ -237,6 +271,13 @@ class ProviderFactory:
             except Exception:
                 logger.debug("best-effort ignore")
 
+        # 4b. Gemini with the second key (separate quota).
+        if getattr(settings, "gemini_api_key_alt", ""):
+            try:
+                chain.append(ProviderFactory._gemini_alt(settings))
+            except Exception:
+                logger.debug("best-effort ignore")
+
         # 5. OpenRouter – :free models only (FREE_MODELS rotation inside the
         # provider when model is "openrouter/free"; a user-pinned specific
         # model is used as-is with no silent fallback). Skipped without key.
@@ -246,9 +287,31 @@ class ProviderFactory:
             except Exception:
                 logger.debug("best-effort ignore")
 
+        # 6. Groq – fast OpenAI-compatible free tier.
+        if getattr(settings, "groq_api_key", ""):
+            try:
+                chain.append(ProviderFactory._groq(settings))
+            except Exception:
+                logger.debug("best-effort ignore")
 
-        # Note: OpenCode Zen NOT in auto chain (empty responses observed).
-        # Available only with explicit PROVIDER=opencode_zen.
+        # 7. OmniRoute – OpenAI-compatible router (model ids are its own).
+        if getattr(settings, "omniroute_api_key", ""):
+            try:
+                chain.append(ProviderFactory._omniroute(settings))
+            except Exception:
+                logger.debug("best-effort ignore")
+
+        # 8. OpenCode Zen – opt-in: empty responses were observed historically.
+        if getattr(settings, "opencode_zen_api_key", "") and bool(
+            getattr(settings, "opencode_zen_in_chain", False)
+        ):
+            try:
+                chain.append(ProviderFactory._opencode_zen(settings))
+            except Exception:
+                logger.debug("best-effort ignore")
+
+        # Note: OpenCode Zen is opt-in (OPENCODE_ZEN_IN_CHAIN=1).
+        # Available explicitly with PROVIDER=opencode_zen regardless.
 
         # Filter only key-based providers when key missing; keep local providers (LMStudio/llama.cpp/Ollama) even if not currently reachable
         filtered: list[BaseLLMProvider] = []
@@ -293,6 +356,8 @@ class ProviderFactory:
             settings.openrouter_api_key
             or getattr(settings, "gemini_api_key", "")
             or getattr(settings, "opencode_zen_api_key", "")
+            or getattr(settings, "groq_api_key", "")
+            or getattr(settings, "omniroute_api_key", "")
         )
         if _has_cloud and (settings.provider or "").lower() == "lmstudio":
             # Explicit lmstudio request – still attach chain as fallback for robustness
@@ -323,6 +388,16 @@ class ProviderFactory:
         ).build()
 
     @staticmethod
+    def _gemini_alt(settings: EngineSettings) -> BaseLLMProvider:
+        return CloudProviderSpec(
+            factory=GeminiAltProvider,
+            api_key=getattr(settings, "gemini_api_key_alt", ""),
+            model=settings.gemini_model,
+            base_url=settings.gemini_base_url,
+            max_output_tokens=settings.gemini_max_output_tokens,
+        ).build()
+
+    @staticmethod
     def _opencode_zen(settings: EngineSettings) -> BaseLLMProvider:
         return CloudProviderSpec(
             factory=OpenCodeZenProvider,
@@ -331,6 +406,28 @@ class ProviderFactory:
             base_url=settings.opencode_zen_base_url,
             max_output_tokens=settings.opencode_zen_max_output_tokens,
         ).build()
+
+    @staticmethod
+    def _groq(settings: EngineSettings) -> BaseLLMProvider:
+        return OpenAICompatProvider(
+            "Groq",
+            api_key=getattr(settings, "groq_api_key", ""),
+            model=getattr(settings, "groq_model", "llama-3.1-8b-instant"),
+            base_url=getattr(settings, "groq_base_url", "https://api.groq.com/openai/v1"),
+            max_output_tokens=getattr(settings, "groq_max_output_tokens", 8192),
+        )
+
+    @staticmethod
+    def _omniroute(settings: EngineSettings) -> BaseLLMProvider:
+        return OpenAICompatProvider(
+            "OmniRoute",
+            api_key=getattr(settings, "omniroute_api_key", ""),
+            model=getattr(settings, "omniroute_model", "s3-pro-free"),
+            base_url=getattr(
+                settings, "omniroute_base_url", "https://api.cheaperinference.com/v1"
+            ),
+            max_output_tokens=getattr(settings, "omniroute_max_output_tokens", 8192),
+        )
 
     @staticmethod
     def _ollama(settings: EngineSettings) -> BaseLLMProvider:
@@ -350,7 +447,9 @@ class ProviderFactory:
 
     @staticmethod
     def _is_available(provider: BaseLLMProvider) -> bool:
-        # OpenRouter/Gemini/Zen availability is api_key presence
+        # Availability of keyed cloud providers is api_key presence.
+        if isinstance(provider, OpenAICompatProvider):
+            return bool(provider.api_key)
         if isinstance(provider, OpenRouterProvider):
             return bool(provider.api_key)
         if isinstance(provider, GeminiProvider):

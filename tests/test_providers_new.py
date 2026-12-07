@@ -1,0 +1,187 @@
+"""Tests for the generic OpenAI-compatible provider and the extended chain."""
+
+from __future__ import annotations
+
+import pytest
+import requests
+
+from investment_engine.config.settings import EngineSettings
+from investment_engine.providers import openai_compat
+from investment_engine.providers.factory import ProviderFactory
+from investment_engine.providers.openai_compat import OpenAICompatProvider
+
+
+class _Resp:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+        self.text = str(payload)
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.exceptions.HTTPError(response=self)
+
+
+def _provider(**kw) -> OpenAICompatProvider:
+    kw.setdefault("display_name", "Groq")
+    kw.setdefault("api_key", "test-key")
+    kw.setdefault("model", "llama-3.1-8b-instant")
+    kw.setdefault("base_url", "https://api.groq.com/openai/v1")
+    return OpenAICompatProvider(**kw)
+
+
+def _settings(**overrides) -> EngineSettings:
+    base = dict(
+        execution_mode="auto",
+        api_only=False,
+        lmstudio_enabled=False,
+        ollama_enabled=False,
+        gemini_api_key="",
+        gemini_api_key_alt="",
+        openrouter_api_key="",
+        opencode_zen_api_key="",
+        opencode_zen_in_chain=False,
+        groq_api_key="",
+        omniroute_api_key="",
+        api_only_chain="gemini",
+    )
+    base.update(overrides)
+    return EngineSettings(**base)
+
+
+def test_no_key_returns_error_string(monkeypatch) -> None:
+    called = []
+    monkeypatch.setattr(openai_compat.requests, "post", lambda *a, **k: called.append(1))
+    assert "not configured" in _provider(api_key="").generate("hi", stage="decision")
+    assert called == []
+
+
+def test_generate_success(monkeypatch) -> None:
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen.update(url=url, json=json, headers=headers)
+        return _Resp({"choices": [{"message": {"content": "  hello  "}}]})
+
+    monkeypatch.setattr(openai_compat.requests, "post", fake_post)
+    out = _provider().generate("prompt", stage="decision")
+
+    assert out == "hello"
+    assert seen["url"].endswith("/chat/completions")
+    assert seen["json"]["model"] == "llama-3.1-8b-instant"
+    assert seen["headers"]["Authorization"] == "Bearer test-key"
+    assert "test-key" not in str(seen["json"])
+
+
+def test_http_error_raises_without_key(monkeypatch) -> None:
+    monkeypatch.setattr(
+        openai_compat.requests,
+        "post",
+        lambda *a, **k: _Resp("rate limited", status_code=429),
+    )
+    with pytest.raises(RuntimeError, match="HTTP 429"):
+        _provider().generate("prompt", stage="decision")
+
+
+def test_empty_choices_is_an_error_string(monkeypatch) -> None:
+    monkeypatch.setattr(
+        openai_compat.requests, "post", lambda *a, **k: _Resp({"choices": []})
+    )
+    assert "no choices" in _provider().generate("p", stage="decision")
+
+
+def test_groq_and_omniroute_join_the_auto_chain() -> None:
+    chain = ProviderFactory.create(
+        _settings(gemini_api_key="g", groq_api_key="k", omniroute_api_key="m")
+    )
+    assert chain.name == "Chain(Gemini->Groq->OmniRoute)"
+
+
+def test_api_only_chain_honours_configured_order() -> None:
+    chain = ProviderFactory.create(
+        _settings(
+            api_only=True,
+            api_only_chain="gemini,groq,omniroute",
+            gemini_api_key="g",
+            groq_api_key="k",
+            omniroute_api_key="m",
+        )
+    )
+    assert chain.name == "Chain(Gemini->Groq->OmniRoute)"
+
+
+def test_api_only_default_stays_gemini_only() -> None:
+    chain = ProviderFactory.create(
+        _settings(
+            api_only=True,
+            gemini_api_key="g",
+            groq_api_key="k",
+            omniroute_api_key="m",
+        )
+    )
+    assert chain.name == "Gemini"
+
+
+def test_api_only_skips_links_without_keys() -> None:
+    chain = ProviderFactory.create(
+        _settings(
+            api_only=True,
+            api_only_chain="gemini,groq,omniroute",
+            gemini_api_key="g",
+            groq_api_key="",
+            omniroute_api_key="m",
+        )
+    )
+    assert chain.name == "Chain(Gemini->OmniRoute)"
+
+
+def test_explicit_groq_provider() -> None:
+    chain = ProviderFactory.create(_settings(provider="groq", groq_api_key="k"))
+    assert chain.name == "Groq"
+
+
+def test_unknown_api_only_link_is_ignored() -> None:
+    chain = ProviderFactory.create(
+        _settings(api_only=True, api_only_chain="gemini,nope", gemini_api_key="g")
+    )
+    assert chain.name == "Gemini"
+
+
+def test_alt_gemini_key_is_a_separate_link() -> None:
+    chain = ProviderFactory.create(
+        _settings(gemini_api_key="g", gemini_api_key_alt="a")
+    )
+    assert chain.name == "Chain(Gemini->GeminiAlt)"
+
+
+def test_api_only_can_use_the_alt_gemini_key() -> None:
+    chain = ProviderFactory.create(
+        _settings(
+            api_only=True,
+            api_only_chain="gemini,gemini_alt",
+            gemini_api_key="g",
+            gemini_api_key_alt="a",
+        )
+    )
+    assert chain.name == "Chain(Gemini->GeminiAlt)"
+
+
+def test_gemini_error_never_leaks_the_key(monkeypatch) -> None:
+    from investment_engine.providers import gemini as gemini_mod
+
+    def boom(url, json=None, timeout=None):
+        # requests puts the full URL (with ?key=...) into its exception text.
+        raise ConnectionError(f"HTTPSConnectionPool: {url} failed")
+
+    monkeypatch.setattr(gemini_mod.requests, "post", boom)
+    provider = gemini_mod.GeminiProvider(api_key="SECRETKEY123")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        provider.generate("p", stage="decision")
+
+    message = str(excinfo.value)
+    assert "SECRETKEY123" not in message
+    assert "<redacted>" in message or "ConnectionError" in message

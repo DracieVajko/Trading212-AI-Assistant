@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import os
+import re
 
 import requests
 
 from .base import BaseLLMProvider
+
+
+def _redact(text: str) -> str:
+    """Never let a ``?key=...`` query value reach a log or run event."""
+    return re.sub(r"(key=)[^&\s]+", r"\1<redacted>", str(text))
 
 
 class GeminiProvider(BaseLLMProvider):
@@ -64,4 +70,18 @@ class GeminiProvider(BaseLLMProvider):
             body = e.response.text[:500] if e.response is not None else str(e)
             raise RuntimeError(f"Gemini HTTP {e.response.status_code if e.response else ''}: {body}") from e
         except Exception as e:
-            raise RuntimeError(f"Gemini error: {e}") from e
+            # The URL carries ?key=..., so never interpolate the raw message.
+            raise RuntimeError(f"Gemini error: {type(e).__name__} ({_redact(e)})") from None
+
+
+class GeminiAltProvider(GeminiProvider):
+    """Second Google AI Studio key: same API, separate quota.
+
+    A distinct ``name`` keeps the chain's per-provider cooldowns independent,
+    so exhausting the primary key's quota moves to the alt key instead of
+    skipping the provider entirely.
+    """
+
+    @property
+    def name(self) -> str:
+        return "GeminiAlt"
