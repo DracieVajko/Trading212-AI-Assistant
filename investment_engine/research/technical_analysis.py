@@ -49,6 +49,24 @@ def finviz_enabled() -> bool:
     return HAS_FINVIZ and not _FINVIZ_DISABLED
 
 
+def _finviz_records(value: Any, limit: int) -> list[dict]:
+    """Normalize a finvizfinance return into at most ``limit`` records.
+
+    Since 1.7.0 empty results are an empty DataFrame (screener) or ``[]``
+    (Ticker), and several Ticker methods still return ``None`` on failure.
+    Treat all three as "no data" instead of calling ``.head`` on ``None``.
+    """
+    if value is None:
+        return []
+    if hasattr(value, "empty"):
+        if value.empty:
+            return []
+        return value.head(limit).to_dict("records")
+    if isinstance(value, list):
+        return [row for row in value[:limit]]
+    return []
+
+
 def group_sector_breadth_from_table(df, sectors: list[str] | None = None) -> dict[str, Any]:
     """Parse a finviz GROUP sector table (1 row = 1 sector) into breadth data.
 
@@ -515,11 +533,11 @@ class FinVizEnrichment:
             return {
                 "fundamentals": stock.ticker_fundament(),
                 "description": stock.ticker_description(),
-                "news": stock.ticker_news().head(10).to_dict("records"),
-                "insider": stock.ticker_inside_trader().head(5).to_dict("records"),
-                "peers": stock.ticker_peer(),
-                "etf_holders": stock.ticker_etf_holders(),
-                "outer_ratings": stock.ticker_outer_ratings().to_dict("records") if hasattr(stock, 'ticker_outer_ratings') else [],
+                "news": _finviz_records(stock.ticker_news(), 10),
+                "insider": _finviz_records(stock.ticker_inside_trader(), 5),
+                "peers": stock.ticker_peer() or [],
+                "etf_holders": stock.ticker_etf_holders() or [],
+                "outer_ratings": _finviz_records(stock.ticker_outer_ratings(), 20) if hasattr(stock, 'ticker_outer_ratings') else [],
             }
         except Exception as e:
             if _finviz_api_broken(e):
@@ -564,10 +582,10 @@ class FinVizEnrichment:
             return {"news": [], "blogs": []}
         try:
             fnews = FinvizNews()
-            all_news = fnews.get_news()
+            all_news = fnews.get_news() or {}
             return {
-                "news": all_news.get("news", pd.DataFrame()).head(20).to_dict("records"),
-                "blogs": all_news.get("blogs", pd.DataFrame()).head(10).to_dict("records"),
+                "news": _finviz_records(all_news.get("news"), 20),
+                "blogs": _finviz_records(all_news.get("blogs"), 10),
             }
         except Exception as e:
             if _finviz_api_broken(e):
@@ -582,7 +600,7 @@ class FinVizEnrichment:
             return []
         try:
             finsider = FinvizInsider(option=option)
-            return finsider.get_insider().head(20).to_dict("records")
+            return _finviz_records(finsider.get_insider(), 20)
         except Exception as e:
             if _finviz_api_broken(e):
                 disable_finviz(str(e)[:120])
@@ -597,7 +615,9 @@ class FinVizEnrichment:
         try:
             fo = FinvizOverview()
             fo.set_filter(filters_dict=filters)
-            return fo.screener_view()
+            result = fo.screener_view()
+            # 1.7.0+: empty DataFrame instead of None when nothing matches.
+            return pd.DataFrame() if result is None else result
         except Exception as e:
             if _finviz_api_broken(e):
                 disable_finviz(str(e)[:120])
