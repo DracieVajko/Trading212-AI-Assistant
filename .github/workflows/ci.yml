@@ -51,3 +51,16 @@ jobs:
           else
             echo "Secret scan clean"
           fi
+
+  rust-core:
+    # The desktop app's UI-free core: no GUI system libraries needed.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Format check
+        run: cargo fmt --manifest-path desktop/portfolio-console/Cargo.toml --all -- --check
+
+      - name: Test console core
+        run: cargo test --manifest-path desktop/portfolio-console/Cargo.toml -p console-core

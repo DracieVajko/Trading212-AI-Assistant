@@ -8,6 +8,12 @@ Usage:
   py -3.12 scripts/configure.py check
   py -3.12 scripts/configure.py set broker alpaca
   py -3.12 scripts/configure.py set environment paper|live
+  py -3.12 scripts/configure.py set demo on|off
+  py -3.12 scripts/configure.py set live on|off
+  py -3.12 scripts/configure.py config get day_trader.execution.live_enabled
+  py -3.12 scripts/configure.py config set day_trader.execution.max_order_eur 250
+  py -3.12 scripts/configure.py config unset day_trader.execution.live_max_order_eur
+  py -3.12 scripts/configure.py runs --limit 5
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +31,7 @@ if str(ROOT) not in sys.path:
 
 CONFIG_PATH = ROOT / "portfolio_config.json"
 WATCHDOG_PATH = ROOT / "watchdog.json"
+REPORTS_DIR = ROOT / "reports"
 
 BROKER_NAMES = ("manual", "alpaca", "ibkr", "saxo", "t212")
 ENVIRONMENTS = ("paper", "live")
@@ -47,6 +55,8 @@ SECRET_NAMES = (
     "OPENCODE_ZEN_API_KEY",
     "SEC_USER_AGENT",
 )
+
+_MISSING = object()
 
 
 def _load(path: Path) -> dict:
@@ -73,17 +83,39 @@ def _settings(config: dict) -> dict:
 
 
 def _watchlist(settings: dict) -> list[str]:
-    watch = settings.get("watchlist") or {}
-    values = watch.get("manual_tickers") if isinstance(watch, dict) else None
+    watch = settings.get("watchlist")
+    if isinstance(watch, list):
+        values = watch
+    elif isinstance(watch, dict):
+        values = watch.get("manual_tickers")
+    else:
+        values = None
     return [str(v).strip().upper() for v in (values or []) if str(v).strip()]
+
+
+def _execution(settings: dict) -> dict:
+    day_trader = settings.get("day_trader")
+    execution = day_trader.get("execution") if isinstance(day_trader, dict) else None
+    return execution if isinstance(execution, dict) else {}
+
+
+def _flag(value: object, default: bool) -> str:
+    if value is None:
+        return f"{'on' if default else 'off'} (default)"
+    return "on" if bool(value) else "off"
 
 
 def show() -> int:
     config = _load(CONFIG_PATH)
     settings = _settings(config)
+    execution = _execution(settings)
     print(f"config: {CONFIG_PATH}")
     print(f"broker: {settings.get('broker', 'alpaca')}")
     print(f"environment: {settings.get('broker_environment', 'paper')}")
+    print(f"demo account: {_flag(execution.get('demo_enabled'), True)}")
+    print(f"live account: {_flag(execution.get('live_enabled'), True)}")
+    print(f"max order EUR: {execution.get('max_order_eur', '(default 50)')}")
+    print(f"max sell EUR: {execution.get('max_sell_eur', '(default 100)')}")
     print(f"watchlist: {', '.join(_watchlist(settings)) or '(empty)'}")
     watchdog = _load(WATCHDOG_PATH)
     runs = watchdog.get("runs") if isinstance(watchdog.get("runs"), list) else []
@@ -103,6 +135,123 @@ def check() -> int:
     return 0
 
 
+def _parse_value(raw: str):
+    """JSON when it parses (true, 250, ["A"]), plain string otherwise."""
+    text = raw.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def _path_parts(path: str) -> list[str]:
+    parts = [part.strip() for part in str(path or "").split(".") if part.strip()]
+    if not parts:
+        raise ValueError("empty config path")
+    return parts
+
+
+def get_path(data: dict, path: str):
+    current = data
+    for part in _path_parts(path):
+        if not isinstance(current, dict) or part not in current:
+            return _MISSING
+        current = current[part]
+    return current
+
+
+def set_path(data: dict, path: str, value) -> None:
+    parts = _path_parts(path)
+    current = data
+    for part in parts[:-1]:
+        nxt = current.get(part)
+        if not isinstance(nxt, dict):
+            nxt = {}
+            current[part] = nxt
+        current = nxt
+    current[parts[-1]] = value
+
+
+def unset_path(data: dict, path: str) -> bool:
+    parts = _path_parts(path)
+    current = data
+    for part in parts[:-1]:
+        if not isinstance(current, dict) or part not in current:
+            return False
+        current = current[part]
+    if isinstance(current, dict) and parts[-1] in current:
+        del current[parts[-1]]
+        return True
+    return False
+
+
+def config_command(action: str, path: str, value: str | None = None) -> int:
+    config = _load(CONFIG_PATH)
+    if action == "get":
+        found = get_path(config, path)
+        if found is _MISSING:
+            print(f"{path}: (not set)", file=sys.stderr)
+            return 1
+        if isinstance(found, (dict, list)):
+            print(json.dumps(found, indent=2, ensure_ascii=False))
+        elif isinstance(found, bool):
+            print(f"{path}: {'true' if found else 'false'}")
+        else:
+            print(f"{path}: {found}")
+        return 0
+    if action == "set":
+        if value is None:
+            print("configure: config set needs a value", file=sys.stderr)
+            return 1
+        parsed = _parse_value(value)
+        set_path(config, path, parsed)
+        _save(CONFIG_PATH, config)
+        print(f"{path} = {json.dumps(parsed, ensure_ascii=False)}")
+        return 0
+    if action == "unset":
+        if not unset_path(config, path):
+            print(f"{path}: (not set)", file=sys.stderr)
+            return 1
+        _save(CONFIG_PATH, config)
+        print(f"{path}: removed")
+        return 0
+    print(f"configure: unknown config action {action}", file=sys.stderr)
+    return 1
+
+
+def list_runs(limit: int = 10, base: Path = REPORTS_DIR) -> int:
+    """List recent run artifacts (directories and digest files), newest first."""
+    entries = []
+    if base.is_dir():
+        for path in base.rglob("*"):
+            if path.is_dir():
+                files = sum(1 for f in path.iterdir() if f.is_file())
+                if files == 0:
+                    continue
+                entries.append((path.stat().st_mtime, path, "dir", files))
+            elif path.suffix.lower() in (".md", ".json", ".csv", ".log"):
+                entries.append((path.stat().st_mtime, path, "file", 1))
+    entries.sort(key=lambda e: e[0], reverse=True)
+    if not entries:
+        print(f"(no run outputs under {base})")
+        return 0
+    for mtime, path, kind, count in entries[: max(1, int(limit))]:
+        stamp = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
+        rel = path.relative_to(base).as_posix()
+        extra = f"{count} files" if kind == "dir" else f"{path.stat().st_size} B"
+        print(f"{stamp}  {rel}  ({extra})")
+    return 0
+
+
+def _toggle(raw: str) -> bool | None:
+    value = str(raw or "").strip().lower()
+    if value in ("1", "true", "on", "yes", "enabled", "enable"):
+        return True
+    if value in ("0", "false", "off", "no", "disabled", "disable"):
+        return False
+    return None
+
+
 def set_value(key: str, value: str) -> int:
     key = key.strip().lower()
     value = value.strip()
@@ -119,8 +268,31 @@ def set_value(key: str, value: str) -> int:
             )
             return 1
         field, value = "broker_environment", value.lower()
+    elif key in ("demo", "live"):
+        enabled = _toggle(value)
+        if enabled is None:
+            print(f"configure: {key} expects on/off", file=sys.stderr)
+            return 1
+        config = _load(CONFIG_PATH)
+        settings = _settings(config)
+        day_trader = settings.setdefault("day_trader", {})
+        if not isinstance(day_trader, dict):
+            print("configure: settings.day_trader must be an object", file=sys.stderr)
+            return 1
+        execution = day_trader.setdefault("execution", {})
+        if not isinstance(execution, dict):
+            print("configure: settings.day_trader.execution must be an object", file=sys.stderr)
+            return 1
+        execution[f"{key}_enabled"] = enabled
+        _save(CONFIG_PATH, config)
+        print(f"{key}_enabled: {'on' if enabled else 'off'}")
+        print(
+            "note: switching accounts also needs --day-trader-allow-orders and, "
+            "for live, T212_LIVE_ORDER_ENABLED + T212_LIVE_ACK"
+        )
+        return 0
     else:
-        print("configure: keys are broker, environment", file=sys.stderr)
+        print("configure: keys are broker, environment, demo, live", file=sys.stderr)
         return 1
 
     config = _load(CONFIG_PATH)
@@ -144,6 +316,15 @@ def main(argv: list[str] | None = None) -> int:
     setter = sub.add_parser("set")
     setter.add_argument("key")
     setter.add_argument("value")
+    config_parser = sub.add_parser("config")
+    config_sub = config_parser.add_subparsers(dest="action", required=True)
+    for action in ("get", "set", "unset"):
+        item = config_sub.add_parser(action)
+        item.add_argument("path")
+        if action == "set":
+            item.add_argument("value")
+    runs = sub.add_parser("runs")
+    runs.add_argument("--limit", type=int, default=10)
     args = parser.parse_args(argv)
 
     try:
@@ -153,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
             return check()
         if args.command == "set":
             return set_value(args.key, args.value)
+        if args.command == "config":
+            return config_command(args.action, args.path, getattr(args, "value", None))
+        if args.command == "runs":
+            return list_runs(args.limit)
     except (ValueError, OSError) as exc:
         print(f"configure: {exc}", file=sys.stderr)
         return 1

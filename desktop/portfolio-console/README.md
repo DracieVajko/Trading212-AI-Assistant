@@ -1,0 +1,102 @@
+# Portfolio Console (Rust desktop app)
+
+A small native app for managing this repo's configuration and watching what
+runs produce. It is a sibling of the Python CLI, not a replacement for it.
+
+## What it does
+
+| Tab | Purpose |
+|---|---|
+| Dashboard | Broker/environment, demo/live toggles, watchdog PID, next run, watchdog log tail |
+| Config | Edit broker, environment, demo/live accounts, order caps; raw JSON view |
+| Runs | Browse every text artifact under `reports/` (newest first) and preview it |
+| Schedule | Edit `watchdog.json` (times, days, command, timeout), start/stop the watchdog |
+| Settings | Python launcher, startup window (normal/minimized/maximized), autostart at login |
+
+It never touches secrets: keys stay in the secrets file managed by the Python
+side (`scripts/configure.py check` reports presence only).
+
+## Build and run
+
+```cmd
+cd desktop\portfolio-console
+cargo build --release -p console-app
+target\release\console-app.exe --repo C:\path\to\PortfolioAI_Assistant
+```
+
+Arguments:
+
+| Flag | Meaning |
+|---|---|
+| `--repo <path>` | Repository root (default: walk up from the working dir looking for `portfolio_config.json`) |
+| `--normal` / `--minimized` / `--maximized` | Startup window mode for this launch |
+
+On Windows the Rust toolchain may default to MSVC; if no Visual Studio linker
+is installed, use the GNU toolchain:
+
+```cmd
+cargo +stable-x86_64-pc-windows-gnu build --release -p console-app
+```
+
+Linux additionally needs the usual GUI dev packages (`libxkbcommon-dev`,
+`libwayland-dev`, `libx11-dev`). macOS builds with Xcode command line tools.
+
+## Autostart at login
+
+Settings → "Autostart at login" writes one file, no admin rights:
+
+| OS | File |
+|---|---|
+| Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\portfolio-console.cmd` |
+| Linux | `~/.config/autostart/portfolio-console.desktop` |
+| macOS | `~/Library/LaunchAgents/com.portfolio-console.app.plist` |
+
+The startup window setting decides whether the entry passes `--minimized`,
+`--maximized` or nothing.
+
+## Measured footprint (release build, Windows, 2026-12-09)
+
+Idle app started with `--minimized`, 4 s after launch, three samples:
+
+| Renderer | Working set | Private | Threads | CPU at startup |
+|---|---|---|---|---|
+| wgpu (eframe default) | 274–298 MB | 454–473 MB | 28 | 1.2–1.7 s |
+| **glow / OpenGL** | **74–93 MB** | **102–115 MB** | 10–13 | 0.6 s |
+
+Idle CPU with the glow build: **0 s over 10 s** (no continuous repaint).
+The release binary is 11.5 MB.
+
+The app uses `Renderer::Glow` for this reason. It does not embed an AI model:
+inference runs on the Python side, and the console only spawns short-lived
+Python commands when you press Start/Stop.
+
+Further options (not done, needs a reason): disabling `accesskit` and unused
+eframe features, or shrinking the default font set. The wins there are small
+next to the renderer change, and the feature juggling risks the Linux build,
+which cannot be compiled on this Windows machine.
+
+## Architecture
+
+```
+crates/console-core   UI-free logic (config JSON, schedule math, run scanning,
+                      autostart rendering, launcher commands) + unit tests
+crates/console-app    egui/eframe front end (single binary, no webview)
+```
+
+`console-core` has no GUI dependencies, so `cargo test -p console-core` runs
+headless (and in CI). The app crate is built and smoke-tested on a desktop.
+
+Why egui: this is a technical dashboard with a handful of screens, not a
+content product. Immediate-mode egui gives one binary, no webview, no Node
+toolchain, low idle memory and fast iteration. Tauri would add a webview
+process for little benefit here.
+
+## Verified
+
+- `cargo test -p console-core`: 42 tests (config paths, atomic save, schedule
+  math incl. weekends and DST-free local times, run scanning, autostart file
+  content for all three OSes, launcher commands).
+- `cargo build -p console-app` on Windows (GNU toolchain) and a 5-second
+  startup smoke test with `--minimized` (process stayed alive, no errors).
+- Not verified: the GUI on Linux/macOS, and interacting with a running
+  watchdog from the app on those systems.

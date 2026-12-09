@@ -2,7 +2,20 @@
 
 ## [Unreleased]
 
+### Changed
+- Portfolio Console uses the OpenGL (glow) renderer: measured working set on
+  Windows dropped from 274–298 MB (wgpu) to 74–93 MB, threads 28 → 10–13 and
+  startup CPU 1.2–1.7 s → 0.6 s; idle CPU is 0 %. Release binary: 11.5 MB.
+
 ### Added
+- Portfolio Console: a Rust desktop app (egui, no webview) for config editing,
+  run-output browsing, watchdog scheduling and cross-platform autostart with
+  a configurable startup window (normal/minimized/maximized). UI-free core
+  logic is unit-tested headless.
+- `configure.py` gained `set demo|live on|off`, dotted-path
+  `config get|set|unset` on `portfolio_config.json` and `runs` (recent run
+  artifacts). `show` now reports account toggles, caps and both watchlist
+  shapes.
 - Discovery 2: one tracked universe (manual tickers, S&P 500, Nasdaq-100,
   EU/China lists and sector ETFs) with a scored shortlist feeding the day
   trader; manual tickers are managed with `scripts/tickers.py`.

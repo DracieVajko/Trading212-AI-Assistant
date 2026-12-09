@@ -55,6 +55,94 @@ def test_set_rejects_unknown_values(tmp_path: Path, monkeypatch, capsys) -> None
     assert "broker must be one of" in capsys.readouterr().err
 
 
+def test_set_demo_and_live_toggles(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+
+    assert configure.main(["set", "demo", "off"]) == 0
+    assert configure.main(["set", "live", "on"]) == 0
+    execution = json.loads(config.read_text(encoding="utf-8"))["settings"]["day_trader"]["execution"]
+    assert execution == {"demo_enabled": False, "live_enabled": True}
+    assert "T212_LIVE_ORDER_ENABLED" in capsys.readouterr().out
+    assert configure.main(["set", "live", "maybe"]) == 1
+
+
+def test_show_reports_list_watchlist_and_execution(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = _config(
+        tmp_path,
+        {
+            "watchlist": ["nvda"],
+            "day_trader": {"execution": {"demo_enabled": False, "live_enabled": True}},
+        },
+    )
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    monkeypatch.setattr(configure, "WATCHDOG_PATH", tmp_path / "missing.json")
+    assert configure.main(["show"]) == 0
+    out = capsys.readouterr().out
+    assert "watchlist: NVDA" in out
+    assert "demo account: off" in out
+    assert "live account: on" in out
+
+
+def test_config_get_set_unset_roundtrip(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = _config(tmp_path, {"day_trader": {"execution": {"live_enabled": True}}})
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+
+    assert configure.main(["config", "get", "settings.day_trader.execution.live_enabled"]) == 0
+    assert "true" in capsys.readouterr().out
+
+    assert configure.main(["config", "set", "settings.day_trader.execution.max_order_eur", "250"]) == 0
+    assert configure.main(["config", "set", "settings.day_trader.execution.live_allowed_sides", '["BUY"]']) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    execution = data["settings"]["day_trader"]["execution"]
+    assert execution["max_order_eur"] == 250
+    assert execution["live_allowed_sides"] == ["BUY"]
+
+    assert configure.main(["config", "unset", "settings.day_trader.execution.live_enabled"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert "live_enabled" not in data["settings"]["day_trader"]["execution"]
+
+    capsys.readouterr()
+    assert configure.main(["config", "get", "settings.day_trader.execution.live_enabled"]) == 1
+    assert configure.main(["config", "unset", "settings.day_trader.execution.live_enabled"]) == 1
+    assert "(not set)" in capsys.readouterr().err
+
+
+def test_config_set_creates_nested_paths(tmp_path: Path, monkeypatch) -> None:
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    assert configure.main(["config", "set", "settings.day_trader.execution.max_sell_eur", "75"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["settings"]["day_trader"]["execution"]["max_sell_eur"] == 75
+
+
+def test_config_set_keeps_strings_with_colons(tmp_path: Path, monkeypatch) -> None:
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    assert configure.main(["config", "set", "settings.watchdog.first_run", "08:30"]) == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["settings"]["watchdog"]["first_run"] == "08:30"
+
+
+def test_runs_lists_newest_first(tmp_path: Path, capsys) -> None:
+    (tmp_path / "current").mkdir()
+    (tmp_path / "current" / "brief.md").write_text("x", encoding="utf-8")
+    (tmp_path / "digest").mkdir()
+    (tmp_path / "digest" / "digest_2026-12-09.md").write_text("x", encoding="utf-8")
+    (tmp_path / "empty").mkdir()
+
+    assert configure.list_runs(limit=5, base=tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "current" in out and "digest" in out
+    assert "empty" not in out
+    assert out.index("current") != out.index("digest") or out.count("\n") == 2
+
+
+def test_runs_empty(tmp_path: Path, capsys) -> None:
+    assert configure.list_runs(base=tmp_path / "missing") == 0
+    assert "no run outputs" in capsys.readouterr().out
+
+
 def test_check_reports_presence_only(tmp_path: Path, monkeypatch, capsys) -> None:
     secrets = tmp_path / "api.env"
     secrets.write_text("ALPACA_API_KEY_ID=super-secret-value\n", encoding="utf-8")

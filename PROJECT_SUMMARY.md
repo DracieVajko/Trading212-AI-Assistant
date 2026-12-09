@@ -197,3 +197,27 @@ localhost) come from `api.env`; no private endpoints are committed.
   pipeline import RSS ~94 MB (was ~135 MB). Watchdog/general ~20 MB.
 - T212 remains the only auto-trading path; the Alpaca adapter is opt-in and
   paper-first.
+
+## 12. Portfolio Console + extended CLI (2026-12-09)
+
+- `desktop/portfolio-console/` — Rust workspace, two crates:
+  - `console-core` (UI-free): `config` (RepoPaths, atomic JSON save, dotted
+    paths, BrokerConfig), `schedule` (watchdog.json typed view preserving
+    unknown keys, time normalization, next-run math), `runs` (scan/preview/tail
+    under reports/), `autostart` (Windows Startup .cmd, Linux .desktop, macOS
+    LaunchAgent; startup mode normal/minimized/maximized), `python` (launcher
+    commands, pid file, log tail). 42 unit tests, `cargo test -p console-core`.
+  - `console-app` (egui/eframe 0.38): Dashboard, Config, Runs, Schedule,
+    Settings tabs; `--repo`, `--normal|--minimized|--maximized`.
+- Framework choice: egui over Tauri (technical dashboard, no webview, no Node,
+  low idle memory, one binary). See `desktop/portfolio-console/README.md`.
+- Rust toolchain note: this PC has only the GNU toolchain linker; use
+  `cargo +stable-x86_64-pc-windows-gnu` (MSVC link.exe is absent).
+- `scripts/configure.py` extended: `set demo|live on|off`,
+  `config get|set|unset <dotted.path>` (root-relative in
+  portfolio_config.json), `runs --limit N`; `show` reports account toggles,
+  caps and both watchlist shapes.
+- CI (`rust-core` job): `cargo fmt --check` + `cargo test -p console-core`.
+- Verified: core tests 42 passed, app builds (debug) and launched with
+  `--minimized` for 5 s without errors, Python suite passed, ruff clean.
+- Not verified: GUI on Linux/macOS, real autostart entries on those systems.

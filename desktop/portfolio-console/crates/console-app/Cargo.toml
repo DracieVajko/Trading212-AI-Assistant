@@ -1,0 +1,13 @@
+[package]
+name = "console-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Portfolio Console desktop app (egui)"
+
+[dependencies]
+console-core = { workspace = true }
+eframe = { workspace = true, features = ["glow"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }

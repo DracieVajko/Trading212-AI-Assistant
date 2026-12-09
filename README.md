@@ -892,6 +892,50 @@ bug, attach the read-only probe output (counts and field names only, no values):
 py -3.12 scripts/broker_smoke.py --broker alpaca --out smoke_alpaca.json
 ```
 
+## Portfolio Console (Rust desktop app)
+
+`desktop/portfolio-console/` is a small native desktop app (egui, no webview)
+for managing configs and browsing run outputs. It is a sibling of the Python
+CLI, not a replacement.
+
+| Tab | Purpose |
+|---|---|
+| Dashboard | Account summary, watchdog PID/next run/log tail |
+| Config | Broker, environment, demo/live accounts, order caps |
+| Runs | Every text artifact under `reports/`, newest first, with preview |
+| Schedule | Edit `watchdog.json`, start/stop the watchdog |
+| Settings | Python launcher, startup window, autostart at login |
+
+```cmd
+cd desktop\portfolio-console
+cargo build --release -p console-app
+```
+
+Autostart (Settings tab) writes a Startup entry for Windows, an XDG
+`.desktop` file for Linux or a LaunchAgent plist for macOS, with
+`--minimized` / `--maximized` according to the startup window setting. The
+core logic is UI-free and tested headless (`cargo test -p console-core`);
+details in
+[`desktop/portfolio-console/README.md`](desktop/portfolio-console/README.md).
+
+Measured release footprint on Windows: **~75 MB working set, 0 % idle CPU**
+(OpenGL renderer; the default wgpu renderer used ~274 MB). The app embeds no
+AI model.
+
+The Python CLI got matching commands (`scripts/configure.py`):
+
+```cmd
+py -3.12 scripts/configure.py set demo off        # demo_enabled
+py -3.12 scripts/configure.py set live on         # live_enabled
+py -3.12 scripts/configure.py config get settings.day_trader.execution.live_enabled
+py -3.12 scripts/configure.py config set settings.day_trader.execution.max_order_eur 250
+py -3.12 scripts/configure.py config unset settings.day_trader.execution.live_max_order_eur
+py -3.12 scripts/configure.py runs --limit 5
+```
+
+`config` paths are dotted paths from the root of `portfolio_config.json`;
+values are parsed as JSON when possible, otherwise as strings.
+
 ## Daily digest and notifications
 
 Every complete run writes one page with the essentials:
