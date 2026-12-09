@@ -68,6 +68,19 @@ impl RepoPaths {
     }
 }
 
+/// Walk up from `start` looking for a repository root (config or watchdog
+/// script). Returns `None` after 8 levels.
+pub fn find_repo_root(start: &Path) -> Option<PathBuf> {
+    let mut candidate = start;
+    for _ in 0..8 {
+        if RepoPaths::new(candidate.to_path_buf()).looks_like_repo() {
+            return Some(candidate.to_path_buf());
+        }
+        candidate = candidate.parent()?;
+    }
+    None
+}
+
 /// Read a JSON object from disk; a missing file is an empty object.
 pub fn load_json(path: &Path) -> Result<Value, String> {
     if !path.is_file() {
@@ -159,6 +172,63 @@ pub fn display_value(value: &Value) -> String {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     }
+}
+
+/// Watchlist tickers from either shape: `["AAPL"]` or
+/// `{"manual_tickers": ["AAPL"]}`. Uppercased, trimmed, empties dropped.
+pub fn watchlist(value: &Value) -> Vec<String> {
+    let raw = match get_path(value, "settings.watchlist") {
+        Some(Value::Array(items)) => Some(items.clone()),
+        Some(Value::Object(_)) => get_path(value, "settings.watchlist.manual_tickers")
+            .and_then(Value::as_array)
+            .cloned(),
+        _ => None,
+    };
+    raw.unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|item| item.trim().to_uppercase())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+/// Write the watchlist back in the shape the file already uses (list stays a
+/// list, object keeps `manual_tickers` and any sibling keys).
+pub fn set_watchlist(value: &mut Value, tickers: &[String]) {
+    let array = Value::Array(tickers.iter().cloned().map(Value::String).collect());
+    let is_object = matches!(
+        get_path(value, "settings.watchlist"),
+        Some(Value::Object(_))
+    );
+    if is_object {
+        set_path(value, "settings.watchlist.manual_tickers", array);
+    } else {
+        set_path(value, "settings.watchlist", array);
+    }
+}
+
+/// Add tickers (uppercased, de-duplicated) and return the new list.
+pub fn watchlist_add(value: &mut Value, symbols: &[String]) -> Vec<String> {
+    let mut tickers = watchlist(value);
+    for symbol in symbols {
+        let ticker = symbol.trim().to_uppercase();
+        if !ticker.is_empty() && !tickers.contains(&ticker) {
+            tickers.push(ticker);
+        }
+    }
+    set_watchlist(value, &tickers);
+    tickers
+}
+
+/// Remove tickers (case-insensitive) and return the new list.
+pub fn watchlist_remove(value: &mut Value, symbols: &[String]) -> Vec<String> {
+    let drop: Vec<String> = symbols.iter().map(|s| s.trim().to_uppercase()).collect();
+    let tickers: Vec<String> = watchlist(value)
+        .into_iter()
+        .filter(|ticker| !drop.contains(ticker))
+        .collect();
+    set_watchlist(value, &tickers);
+    tickers
 }
 
 /// The execution-relevant view of `portfolio_config.json`.
@@ -312,6 +382,34 @@ mod tests {
         assert_eq!(cfg.environment, "paper");
         assert_eq!(cfg.demo_label(), "on (default)");
         assert_eq!(cfg.live_label(), "on (default)");
+    }
+
+    #[test]
+    fn watchlist_reads_both_shapes() {
+        let list = json!({"settings": {"watchlist": ["aapl", " MSFT ", ""]}});
+        assert_eq!(watchlist(&list), vec!["AAPL", "MSFT"]);
+        let object = json!({"settings": {"watchlist": {"manual_tickers": ["nvda"]}}});
+        assert_eq!(watchlist(&object), vec!["NVDA"]);
+        assert!(watchlist(&json!({"settings": {}})).is_empty());
+    }
+
+    #[test]
+    fn watchlist_writes_back_the_same_shape() {
+        let mut list = json!({"settings": {"watchlist": ["AAPL"]}});
+        assert_eq!(
+            watchlist_add(&mut list, &["msft".into(), "AAPL".into()]),
+            vec!["AAPL", "MSFT"]
+        );
+        assert!(list["settings"]["watchlist"].is_array());
+
+        let mut object =
+            json!({"settings": {"watchlist": {"manual_tickers": ["AAPL"], "note": "x"}}});
+        assert_eq!(
+            watchlist_remove(&mut object, &["aapl".to_string()]),
+            Vec::<String>::new()
+        );
+        assert_eq!(object["settings"]["watchlist"]["manual_tickers"], json!([]));
+        assert_eq!(object["settings"]["watchlist"]["note"], json!("x"));
     }
 
     #[test]

@@ -62,8 +62,8 @@ jobs:
       - name: Format check
         run: cargo fmt --manifest-path desktop/portfolio-console/Cargo.toml --all -- --check
 
-      - name: Test console core
-        run: cargo test --manifest-path desktop/portfolio-console/Cargo.toml -p console-core
+      - name: Test console core and CLI
+        run: cargo test --manifest-path desktop/portfolio-console/Cargo.toml -p console-core -p console-cli
 
   rust-app:
     # Type-check the GUI crate on Linux (no window is opened in CI).

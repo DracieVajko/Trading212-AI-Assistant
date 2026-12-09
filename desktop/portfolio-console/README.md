@@ -97,11 +97,36 @@ which cannot be compiled on this Windows machine.
 ```
 crates/console-core   UI-free logic (config JSON, schedule math, run scanning,
                       autostart rendering, launcher commands) + unit tests
+crates/console-cli    headless CLI reusing the core (config, watchlist, runs,
+                      schedule, autostart)
 crates/console-app    egui/eframe front end (single binary, no webview)
 ```
 
 `console-core` has no GUI dependencies, so `cargo test -p console-core` runs
 headless (and in CI). The app crate is built and smoke-tested on a desktop.
+
+## CLI (`console-cli`)
+
+```cmd
+console-cli show
+console-cli config get settings.day_trader.execution.live_enabled
+console-cli config set settings.day_trader.execution.max_order_eur 250
+console-cli config unset settings.day_trader.execution.live_max_order_eur
+console-cli watchlist add AAPL MSFT
+console-cli watchlist remove MSFT
+console-cli runs --limit 5 --kind digest --query 2026-12
+console-cli schedule add 08:00
+console-cli schedule remove 08:00
+console-cli schedule list
+console-cli autostart status
+console-cli autostart enable --mode minimized
+console-cli autostart disable
+```
+
+`--repo <path>` works before or after the command. Paths are dotted paths from
+the root of `portfolio_config.json`; values are parsed as JSON when possible
+(`true`, `250`, `["A"]`) and as strings otherwise (`08:30`). The CLI never
+reads or prints secrets.
 
 Why egui: this is a technical dashboard with a handful of screens, not a
 content product. Immediate-mode egui gives one binary, no webview, no Node

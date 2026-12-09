@@ -895,7 +895,8 @@ py -3.12 scripts/broker_smoke.py --broker alpaca --out smoke_alpaca.json
 ## Portfolio Console (Rust desktop app)
 
 `desktop/portfolio-console/` is a small native desktop app (egui, no webview)
-for managing configs and browsing run outputs. It is a sibling of the Python
+for managing configs and browsing run outputs, plus a headless CLI
+(`console-cli`) built on the same Rust core. It is a sibling of the Python
 CLI, not a replacement.
 
 | Tab | Purpose |

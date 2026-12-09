@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/console-core", "crates/console-app"]
+members = ["crates/console-core", "crates/console-cli", "crates/console-app"]
 resolver = "2"
 
 [workspace.package]

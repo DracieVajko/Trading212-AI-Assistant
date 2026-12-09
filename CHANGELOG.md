@@ -17,6 +17,8 @@
   `config get|set|unset` on `portfolio_config.json` and `runs` (recent run
   artifacts). `show` now reports account toggles, caps and both watchlist
   shapes.
+- `console-cli` (Rust): headless port of the config/watchlist/runs/schedule/
+  autostart commands, reusing the same core as the desktop app.
 - Discovery 2: one tracked universe (manual tickers, S&P 500, Nasdaq-100,
   EU/China lists and sector ETFs) with a scored shortlist feeding the day
   trader; manual tickers are managed with `scripts/tickers.py`.

@@ -664,6 +664,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "console-cli"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "console-core",
+ "serde_json",
+]
+
+[[package]]
 name = "console-core"
 version = "0.1.0"
 dependencies = [

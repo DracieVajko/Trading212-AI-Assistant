@@ -8,27 +8,15 @@ mod app;
 use std::path::PathBuf;
 
 use console_core::autostart::StartupMode;
-use console_core::config::RepoPaths;
+use console_core::config::{find_repo_root, RepoPaths};
 
 /// Locate the repository root: `--repo`, else walk up from the working dir.
-fn find_repo_root(explicit: Option<PathBuf>) -> PathBuf {
+fn find_root(explicit: Option<PathBuf>) -> PathBuf {
     if let Some(root) = explicit {
         return root;
     }
     let start = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut candidate = start.as_path();
-    for _ in 0..8 {
-        if candidate.join("portfolio_config.json").is_file()
-            || candidate.join("scripts").join("watchdog.py").is_file()
-        {
-            return candidate.to_path_buf();
-        }
-        match candidate.parent() {
-            Some(parent) => candidate = parent,
-            None => break,
-        }
-    }
-    start
+    find_repo_root(&start).unwrap_or(start)
 }
 
 fn main() -> eframe::Result<()> {
@@ -39,7 +27,7 @@ fn main() -> eframe::Result<()> {
         .and_then(|index| args.get(index + 1))
         .map(PathBuf::from);
     let cli_mode = args.iter().find_map(|arg| StartupMode::from_arg(arg));
-    let root = find_repo_root(repo_arg);
+    let root = find_root(repo_arg);
     let paths = RepoPaths::new(root);
 
     let mut settings = app::AppSettings::load(&paths);
