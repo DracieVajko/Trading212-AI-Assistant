@@ -377,10 +377,38 @@ impl ConsoleApp {
         ui.heading("Watchdog log (tail)");
         egui::ScrollArea::vertical()
             .id_salt("watchdog-log")
-            .max_height(260.0)
+            .max_height(180.0)
             .show(ui, |ui| {
                 ui.monospace(self.watchdog_log_tail());
             });
+
+        ui.separator();
+        ui.heading("Latest digest");
+        match runs::latest_digest(&self.paths.reports_dir()) {
+            Some(path) => {
+                ui.label(
+                    path.strip_prefix(self.paths.reports_dir())
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string(),
+                );
+                match runs::preview(&path, 8_000) {
+                    Ok((text, truncated)) => {
+                        let head: String = text.lines().take(14).collect::<Vec<_>>().join("\n");
+                        ui.monospace(head);
+                        if truncated {
+                            ui.label("… (open the Runs tab for the full file)");
+                        }
+                    }
+                    Err(exc) => {
+                        ui.colored_label(egui::Color32::from_rgb(235, 110, 110), exc);
+                    }
+                }
+            }
+            None => {
+                ui.label("(no digest yet)");
+            }
+        }
     }
 
     fn config_tab(&mut self, ui: &mut egui::Ui) {

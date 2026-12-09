@@ -146,6 +146,28 @@ pub fn scan_reports(base: &Path, limit: usize) -> Vec<RunEntry> {
     entries
 }
 
+/// Newest digest Markdown under `base/digest`, if any.
+pub fn latest_digest(base: &Path) -> Option<PathBuf> {
+    let dir = base.join("digest");
+    let mut best: Option<(u64, PathBuf)> = None;
+    for item in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = item.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else { continue };
+        let stamp = modified_epoch_s(&meta);
+        if best
+            .as_ref()
+            .map(|(known, _)| stamp > *known)
+            .unwrap_or(true)
+        {
+            best = Some((stamp, path));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
 /// Filter entries by kind (`None` = every kind) and a case-insensitive
 /// substring of the full path. Empty query matches everything.
 pub fn filter_entries(entries: &[RunEntry], kind: Option<RunKind>, query: &str) -> Vec<RunEntry> {
@@ -320,6 +342,19 @@ mod tests {
         std::fs::write(&path, content).unwrap();
         let text = tail(&path, 3).unwrap();
         assert_eq!(text, "line 498\nline 499\nline 500");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn latest_digest_prefers_markdown() {
+        let base = std::env::temp_dir().join(format!("runs-digest-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("digest")).unwrap();
+        assert_eq!(latest_digest(&base), None);
+        std::fs::write(base.join("digest").join("digest_2026-12-09.json"), "{}").unwrap();
+        assert_eq!(latest_digest(&base), None);
+        std::fs::write(base.join("digest").join("digest_2026-12-09.md"), "# digest").unwrap();
+        let found = latest_digest(&base).unwrap();
+        assert!(found.ends_with("digest_2026-12-09.md"));
         std::fs::remove_dir_all(&base).ok();
     }
 

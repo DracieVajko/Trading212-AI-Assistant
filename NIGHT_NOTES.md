@@ -15,7 +15,7 @@ Resume with: read this file, then `git log --oneline -10`.
 
 ## Status
 
-- [ ] Step 1
+- [x] Step 1 - run filter/search in core + Runs tab (commit 8df8c7d)
 - [ ] Step 2
 - [ ] Step 3
 - [ ] Step 4
