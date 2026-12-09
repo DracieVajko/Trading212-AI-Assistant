@@ -64,3 +64,13 @@ jobs:
 
       - name: Test console core
         run: cargo test --manifest-path desktop/portfolio-console/Cargo.toml -p console-core
+
+  rust-app:
+    # Type-check the GUI crate on Linux (no window is opened in CI).
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check console app
+        run: cargo check --manifest-path desktop/portfolio-console/Cargo.toml -p console-app

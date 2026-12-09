@@ -16,11 +16,11 @@ Resume with: read this file, then `git log --oneline -10`.
 ## Status
 
 - [x] Step 1 - run filter/search in core + Runs tab (commit 8df8c7d)
-- [ ] Step 2
-- [ ] Step 3
-- [ ] Step 4
-- [ ] Step 5
-- [ ] Step 6
+- [x] Step 2 - repo-root warning (commit 1fe75c6)
+- [x] Step 3 - latest digest on the dashboard (commit 8763b0a)
+- [ ] Step 4 - packaging script + docs
+- [ ] Step 5 - cross-platform proof + CI windows job
+- [ ] Step 6 - final sweep
 
 ## Decisions
 

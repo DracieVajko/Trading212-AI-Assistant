@@ -110,10 +110,14 @@ process for little benefit here.
 
 ## Verified
 
-- `cargo test -p console-core`: 42 tests (config paths, atomic save, schedule
-  math incl. weekends and DST-free local times, run scanning, autostart file
+- `cargo test -p console-core`: 45 tests (config paths, atomic save, schedule
+  math incl. weekends, run scanning/filtering, latest digest, autostart file
   content for all three OSes, launcher commands).
-- `cargo build -p console-app` on Windows (GNU toolchain) and a 5-second
-  startup smoke test with `--minimized` (process stayed alive, no errors).
-- Not verified: the GUI on Linux/macOS, and interacting with a running
-  watchdog from the app on those systems.
+- `cargo build --release -p console-app` on Windows (GNU toolchain) and a
+  5-second startup smoke test with `--minimized` (process stayed alive, no
+  errors).
+- `cargo check --target x86_64-unknown-linux-gnu` for both crates: type-checks
+  for Linux from this machine (no window is opened).
+- CI: `rust-core` (fmt + core tests) and `rust-app` (`cargo check`) jobs.
+- Not verified: actually running the GUI on Linux/macOS, and interacting with
+  a running watchdog from the app on those systems.
