@@ -304,6 +304,16 @@ impl ConsoleApp {
 
     // ------------------------------------------------------------------ UI
     fn dashboard(&mut self, ui: &mut egui::Ui) {
+        if !self.paths.looks_like_repo() {
+            ui.colored_label(
+                egui::Color32::from_rgb(235, 110, 110),
+                format!(
+                    "Repository not found at {}. Start the app with --repo <path>.",
+                    self.paths.root().display()
+                ),
+            );
+            ui.separator();
+        }
         let cfg = BrokerConfig::from_value(&self.config);
         ui.heading("Account");
         egui::Grid::new("dashboard-grid")

@@ -61,6 +61,11 @@ impl RepoPaths {
             .join("portfolio-console")
             .join(".portfolio-console.json")
     }
+
+    /// True when the root contains the expected repo markers.
+    pub fn looks_like_repo(&self) -> bool {
+        self.config_file().is_file() || self.watchdog_script().is_file()
+    }
 }
 
 /// Read a JSON object from disk; a missing file is an empty object.
@@ -307,6 +312,17 @@ mod tests {
         assert_eq!(cfg.environment, "paper");
         assert_eq!(cfg.demo_label(), "on (default)");
         assert_eq!(cfg.live_label(), "on (default)");
+    }
+
+    #[test]
+    fn repo_marker_detection() {
+        let dir = std::env::temp_dir().join(format!("console-repo-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        let paths = RepoPaths::new(&dir);
+        assert!(!paths.looks_like_repo());
+        std::fs::write(dir.join("scripts").join("watchdog.py"), "").unwrap();
+        assert!(paths.looks_like_repo());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
