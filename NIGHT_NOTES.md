@@ -20,7 +20,10 @@ Resume with: read this file, then `git log --oneline -10`.
 - [x] Step 3 - latest digest on the dashboard (commit 8763b0a)
 - [x] Step 4 - packaging script + docs (commit ab0e7e6)
 - [x] Step 5 - cross-platform proof + CI jobs (commit cf6afbc, CI green)
-- [x] Step 6 - final sweep (this commit)
+- [x] Step 6 - final sweep (commit 99a61c2)
+- [x] Day follow-up: console-cli Rust port (commit 5b929d2, CI green)
+- [x] Day follow-up: security triage `docs/security/bandit-triage.md`
+- [x] Day follow-up: training pack check (fresh export works; decision_outcomes 555 -> 711; not published, external write needs consent)
 
 ## Final verification (step 6)
 
