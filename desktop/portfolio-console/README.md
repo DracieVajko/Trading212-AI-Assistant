@@ -18,8 +18,25 @@ side (`scripts/configure.py check` reports presence only).
 
 ## Build and run
 
+Windows (release build copied to `dist\portfolio-console.exe`):
+
 ```cmd
 cd desktop\portfolio-console
+.\build.ps1
+dist\portfolio-console.exe --repo C:\path\to\PortfolioAI_Assistant
+```
+
+Linux/macOS:
+
+```sh
+cd desktop/portfolio-console
+./build.sh
+dist/portfolio-console --repo /path/to/PortfolioAI_Assistant
+```
+
+Or with plain cargo:
+
+```cmd
 cargo build --release -p console-app
 target\release\console-app.exe --repo C:\path\to\PortfolioAI_Assistant
 ```

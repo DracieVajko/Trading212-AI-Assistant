@@ -162,5 +162,6 @@ watchdog.json
 
 # Rust console build output and machine-local settings
 desktop/portfolio-console/target/
+desktop/portfolio-console/dist/
 desktop/portfolio-console/.portfolio-console.json
 
