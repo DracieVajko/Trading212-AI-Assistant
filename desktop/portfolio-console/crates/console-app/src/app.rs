@@ -6,7 +6,7 @@ use std::process::Command;
 use console_core::autostart::{AutostartSpec, StartupMode};
 use console_core::config::{self as core_config, BrokerConfig, RepoPaths};
 use console_core::python::{self, Launcher};
-use console_core::runs::{self, RunEntry};
+use console_core::runs::{self, RunEntry, RunKind};
 use console_core::schedule::{self, WatchdogConfig, DAY_KEYS};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -99,6 +99,8 @@ pub struct ConsoleApp {
     config: Value,
     watchdog: WatchdogConfig,
     runs: Vec<RunEntry>,
+    kind_filter: Option<RunKind>,
+    run_query: String,
     selected_run: Option<PathBuf>,
     preview: String,
     preview_truncated: bool,
@@ -139,6 +141,8 @@ impl ConsoleApp {
             config: Value::Object(Default::default()),
             watchdog: WatchdogConfig::default(),
             runs: Vec::new(),
+            kind_filter: None,
+            run_query: String::new(),
             selected_run: None,
             preview: String::new(),
             preview_truncated: false,
@@ -474,14 +478,37 @@ impl ConsoleApp {
             if ui.button("Refresh").clicked() {
                 self.reload_runs();
             }
-            ui.label(format!("{} artifacts under reports/", self.runs.len()));
+            ui.label("Filter");
+            egui::ComboBox::from_id_salt("run-kind-filter")
+                .selected_text(self.kind_filter.map(RunKind::label).unwrap_or("all kinds"))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.kind_filter, None, "all kinds");
+                    for kind in RunKind::ALL {
+                        ui.selectable_value(&mut self.kind_filter, Some(kind), kind.label());
+                    }
+                });
+            ui.add(
+                egui::TextEdit::singleline(&mut self.run_query)
+                    .hint_text("search path")
+                    .desired_width(220.0),
+            );
+            let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
+            ui.label(format!(
+                "{} / {} artifacts",
+                filtered.len(),
+                self.runs.len()
+            ));
         });
         ui.separator();
+        let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
         egui::ScrollArea::vertical()
             .id_salt("runs-list")
             .max_height(220.0)
             .show(ui, |ui| {
-                for entry in &self.runs {
+                if filtered.is_empty() {
+                    ui.label("No artifacts match the filter.");
+                }
+                for entry in &filtered {
                     let rel = entry.relative(&self.paths.reports_dir());
                     let label =
                         format!("[{}] {}  ({})", entry.kind.label(), rel, entry.size_label());

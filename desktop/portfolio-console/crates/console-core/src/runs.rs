@@ -20,6 +20,15 @@ pub enum RunKind {
 }
 
 impl RunKind {
+    pub const ALL: [RunKind; 6] = [
+        RunKind::Current,
+        RunKind::Digest,
+        RunKind::Archive,
+        RunKind::Debug,
+        RunKind::Log,
+        RunKind::Other,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             RunKind::Current => "current",
@@ -137,8 +146,26 @@ pub fn scan_reports(base: &Path, limit: usize) -> Vec<RunEntry> {
     entries
 }
 
-/// Read at most `max_bytes` of a text file for display.
-///
+/// Filter entries by kind (`None` = every kind) and a case-insensitive
+/// substring of the full path. Empty query matches everything.
+pub fn filter_entries(entries: &[RunEntry], kind: Option<RunKind>, query: &str) -> Vec<RunEntry> {
+    let needle = query.trim().to_lowercase();
+    entries
+        .iter()
+        .filter(|entry| kind.map(|wanted| entry.kind == wanted).unwrap_or(true))
+        .filter(|entry| {
+            needle.is_empty()
+                || entry
+                    .path
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .contains(&needle)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Read at most `max_bytes` of a text file for display.///
 /// Returns `(text, truncated)`. Invalid UTF-8 is replaced, never an error.
 pub fn preview(path: &Path, max_bytes: u64) -> Result<(String, bool), String> {
     let meta =
@@ -293,6 +320,31 @@ mod tests {
         std::fs::write(&path, content).unwrap();
         let text = tail(&path, 3).unwrap();
         assert_eq!(text, "line 498\nline 499\nline 500");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn filter_by_kind_and_query() {
+        let base = std::env::temp_dir().join(format!("runs-filter-{}", std::process::id()));
+        fixture(&base);
+        let entries = scan_reports(&base, 100);
+
+        let current = filter_entries(&entries, Some(RunKind::Current), "");
+        assert!(!current.is_empty());
+        assert!(current.iter().all(|e| e.kind == RunKind::Current));
+
+        let digest = filter_entries(&entries, Some(RunKind::Digest), "");
+        assert_eq!(digest.len(), 1);
+        assert!(digest[0].path.to_string_lossy().contains("digest_"));
+
+        let found = filter_entries(&entries, None, "BRIEF.MD");
+        assert_eq!(found.len(), 1);
+
+        let none = filter_entries(&entries, Some(RunKind::Log), "brief");
+        assert!(none.is_empty());
+
+        let all = filter_entries(&entries, None, "  ");
+        assert_eq!(all.len(), entries.len());
         std::fs::remove_dir_all(&base).ok();
     }
 
