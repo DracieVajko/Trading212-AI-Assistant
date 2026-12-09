@@ -612,9 +612,12 @@ def main() -> int:
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")
                 _did_day_trader = True
-                from investment_engine.day_trader.execute import execute_demo_tickets
-                # Demo runs whenever allow-orders is set (independent of config env).
-                if args.day_trader_allow_orders and getattr(_dt_cfg.execution, "demo_enabled", True):
+                from investment_engine.day_trader.execute import (
+                    branch_execution_enabled,
+                    execute_demo_tickets,
+                    live_preflight_recon,
+                )
+                if branch_execution_enabled(_branches, _dt_cfg, "demo", args.day_trader_allow_orders):
                     try:
                         import copy as _copy
                         _demo_cfg = _copy.deepcopy(_dt_cfg)
@@ -653,9 +656,13 @@ def main() -> int:
                         if not _known_instruments:
                             for _full in (locals().get("_portfolio_symbols") or []):
                                 _known_instruments[str(_full).split("_")[0].upper()] = str(_full)
+                        _demo_env = dict(os.environ)
+                        _demo_env["T212_ORDER_ENV"] = "demo"
+                        _demo_env["T212_DEMO_ORDER_ENABLED"] = "1"
                         _results = execute_demo_tickets(
                             _demo_cfg, _payload, _demo_client, _known_instruments,
                             db_path=str(ROOT / "data" / "day_trader" / "audit.db"),
+                            env=_demo_env,
                         )
                         for _r in _results:
                             _res = _r["result"]
@@ -671,8 +678,7 @@ def main() -> int:
                         print(f"Demo execution skipped: {_ex}")
                 # Live execution: buys (bracket with stop + take profit) and
                 # plain sells. Gated by live_enabled + the T212 kill switches.
-                from investment_engine.day_trader.execute import live_execution_allowed
-                if live_execution_allowed(args.day_trader_allow_orders, "live") and getattr(_dt_cfg.execution, "live_enabled", False):
+                if branch_execution_enabled(_branches, _dt_cfg, "live", args.day_trader_allow_orders):
                     try:
                         import copy as _copy
                         import os as _os
@@ -713,11 +719,19 @@ def main() -> int:
                             for _full in (locals().get("_portfolio_symbols") or []):
                                 _live_instruments[str(_full).split("_")[0].upper()] = str(_full)
                         # Live: buys and sells (brackets for buys, plain sells).
+                        _live_env = dict(os.environ)
+                        _live_env["T212_ORDER_ENV"] = "live"
+                        _live_env["T212_LIVE_ORDER_ENABLED"] = "1"
+                        _live_env["T212_LIVE_ACK"] = "I_UNDERSTAND_LIVE_TRADING"
+                        _live_recon = live_preflight_recon(_live_client)
+                        print(f"Live preflight reconciliation: {_live_recon}")
                         _live_payload = dict(_payload or {})
                         _live_results = execute_demo_tickets(
                             _live_cfg, _live_payload, _live_client, _live_instruments,
                             db_path=str(ROOT / "data" / "day_trader" / "audit_live.db"),
                             history_mode="live",
+                            env=_live_env,
+                            recon_status=_live_recon,
                         )
                         for _r in _live_results:
                             _res = _r["result"]

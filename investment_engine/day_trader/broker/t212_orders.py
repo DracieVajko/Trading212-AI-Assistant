@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_PATHS = {
     "/api/v0/equity/account/summary",
+    "/api/v0/equity/account/cash",
     "/api/v0/equity/positions",
     "/api/v0/equity/orders",
     "/api/v0/equity/history/orders",
@@ -130,6 +131,9 @@ class T212OrderClient:
             return {"error": f"HTTP {resp.status_code}", "status": "error", "body": body}
 
         return last_error
+
+    def get_cash(self) -> dict[str, Any]:
+        return self._request("GET", "/api/v0/equity/account/cash")
 
     def get_account_summary(self) -> dict[str, Any]:
         return self._request("GET", "/api/v0/equity/account/summary")

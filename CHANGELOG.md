@@ -73,6 +73,11 @@
   loaded" warmup answer after our own load no longer retries or re-loads.
 - Gemini errors are redacted before they reach logs or run events: the API key
   travels in the URL query, so a connection error would previously leak it.
+- Config-driven demo/live execution: `demo_enabled` / `live_enabled` and
+  `--branches` now decide which account trades; each branch gets its own
+  `T212_ORDER_ENV`. Live execution uses the canonical reconciliation status
+  from a fresh broker snapshot (fail-closed), accepts a live client in the
+  live branch, and writes refusal reasons to `order_events`.
 - Live day-trader execution now passes `history_mode` through
   `execute_demo_tickets`, so the live branch no longer fails with a
   `TypeError`.

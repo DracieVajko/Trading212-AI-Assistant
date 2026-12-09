@@ -1087,8 +1087,15 @@ Live execution requires ALL of:
 - `T212_LIVE_ORDER_ENABLED=1`
 - `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`
 - `T212_LIVE_BUY_AUTO_APPROVE=1` (for auto-approve)
+- canonical reconciliation **PASS** from a fresh broker snapshot (`live_preflight_recon`)
 
-Set any to `0`/empty to disable live trading instantly.
+Set any to `0`/empty to disable live trading instantly. The recon check is
+fail-closed: if the broker summary cannot be read or reconciliation is
+UNKNOWN/FAIL, the order is refused and the reason is written to
+`order_events` in `audit_live.db` (no silent block). Demo keeps its separate
+`T212_DEMO_ALLOW_UNVERIFIED_RECON=1` opt-in. `T212_ORDER_ENV` is set per branch
+by the runner (`demo` / `live`), so a global `demo` value can no longer block
+the live branch.
 
 ### Examples
 

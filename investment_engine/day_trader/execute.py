@@ -106,6 +106,27 @@ def live_execution_allowed(allow_orders: bool, environment: str) -> bool:
     return True
 
 
+def branch_execution_enabled(
+    branches: str, config: Any, mode: str, allow_orders: bool
+) -> bool:
+    """One decision for both branches: config toggle + CLI + branch + env gates.
+
+    ``mode`` is ``demo`` or ``live``; the account toggles are independent of
+    ``execution.environment`` so switching the config actually takes effect.
+    """
+    mode = str(mode).lower()
+    if mode not in ("demo", "live"):
+        return False
+    if str(branches).lower() not in ("both", mode):
+        return False
+    exec_cfg = getattr(config, "execution", None)
+    if not bool(getattr(exec_cfg, f"{mode}_enabled", False)):
+        return False
+    if mode == "live":
+        return live_execution_allowed(allow_orders, "live")
+    return demo_execution_allowed(allow_orders, "demo")
+
+
 def execute_demo_tickets(
     config: Any,
     payload: dict[str, Any] | None,
@@ -114,6 +135,8 @@ def execute_demo_tickets(
     *,
     db_path: str = "data/day_trader/audit.db",
     history_mode: str = "demo",
+    env: dict[str, str] | None = None,
+    recon_status: str | None = None,
 ) -> list[dict[str, Any]]:
     """Normalize every ticket and execute it; return per-ticket results."""
     results: list[dict[str, Any]] = []
@@ -123,7 +146,10 @@ def execute_demo_tickets(
         if norm is None:
             print(f"Demo execute {sym}: skipped (unmapped or incomplete ticket)")
             continue
-        res = execute_demo_plan(config, norm, client, db_path=db_path, history_mode=history_mode)
+        res = execute_demo_plan(
+            config, norm, client, env=env, db_path=db_path,
+            history_mode=history_mode, recon_status=recon_status,
+        )
         print(f"Demo execute {sym}: {res['status']} {res.get('reasons') or res.get('error') or ''}")
         results.append({"symbol": sym, "result": res})
     return results
@@ -201,6 +227,35 @@ def _owned_quantity(client: Any, symbol: str, *, attempts: int = 5, delay: float
     return owned
 
 
+def _record_reason(intent_id: int, db_path: str, event: str, reasons: list[str]) -> None:
+    """Persist why an intent was refused, so a silent live block is visible."""
+    try:
+        from investment_engine.day_trader.broker.audit import record_event
+
+        record_event(intent_id, event, payload={"reasons": reasons}, db_path=db_path)
+    except Exception as exc:  # audit is best-effort, never blocks a refusal
+        logger.debug("order event record failed: %s", type(exc).__name__)
+
+
+def live_preflight_recon(client: Any | None = None) -> str:
+    """Canonical reconciliation for the live branch, from broker data.
+
+    Uses the same reconciliation inputs as the main pipeline (cached catalog,
+    live FX, resolved position values). Never trusts a vendor ticket or an
+    env assertion. Returns PASS / FAIL / DEGRADED / UNKNOWN.
+    """
+    try:
+        from investment_engine.fetching import fetch_t212_data
+
+        t212_data = fetch_t212_data({})
+        from investment_engine.portfolio.broker_first import reconcile_from_t212_data
+
+        return reconcile_from_t212_data(t212_data)
+    except Exception as exc:
+        logger.debug("live preflight reconciliation unavailable: %s", type(exc).__name__)
+        return "UNKNOWN"
+
+
 def execute_demo_plan(
     config: Any,
     ticket: dict[str, Any],
@@ -209,7 +264,14 @@ def execute_demo_plan(
     *,
     db_path: str = "data/day_trader/audit.db",
     history_mode: str = "demo",
+    recon_status: str | None = None,
 ) -> dict[str, Any]:
+    """Place one ticket on the branch selected by ``history_mode``.
+
+    ``env`` is the branch-scoped environment (the caller overrides
+    T212_ORDER_ENV per branch); ``recon_status`` comes from the caller's own
+    reconciliation, never from the vendor ticket.
+    """
     from investment_engine.day_trader.broker.audit import (
         find_intent_by_fingerprint,
         record_intent,
@@ -218,7 +280,7 @@ def execute_demo_plan(
     from investment_engine.day_trader.broker.guard import evaluate
     from investment_engine.history import record_trade
 
-    env = dict(env or os.environ)
+    env = dict(env) if env is not None else dict(os.environ)
     if history_mode not in ("demo", "live"):
         history_mode = "demo"
     symbol = str(ticket.get("ticker") or ticket.get("symbol") or "").upper()
@@ -262,23 +324,34 @@ def execute_demo_plan(
     except Exception as exc:  # fail closed: no audited intent, no order
         return {"status": "FAILED", "error": f"{type(exc).__name__}: {exc}", "order": None, "reasons": []}
 
+    def _mark(status: str, broker_order_id: str | None = None) -> None:
+        _mark_intent(update_intent_status, intent_id, status, broker_order_id, db_path=db_path)
+
+    def _block(reasons: list[str]) -> dict[str, Any]:
+        _mark("BLOCKED")
+        _record_reason(intent_id, db_path, "blocked", list(reasons))
+        return {"status": "BLOCKED", "order": None, "reasons": list(reasons)}
+
     if not daily_orders:
         daily_orders = _count_placed_today(db_path, session_date)
     if daily_orders < 0:
-        _mark_intent(update_intent_status, intent_id, "FAILED", db_path=db_path)
-        return {"status": "BLOCKED", "order": None, "reasons": ["audit db unavailable"]}
+        return _block(["audit db unavailable"])
 
-    def _mark(status: str, broker_order_id: str | None = None) -> None:
-        _mark_intent(update_intent_status, intent_id, status, broker_order_id, db_path=db_path)
+    expected_env = "live" if history_mode == "live" else "demo"
+    if str(getattr(client, "environment", "")).lower() != expected_env:
+        return _block([f"client is not {expected_env}"])
 
     account_currency = getattr(getattr(config, "budget", None), "account_currency", None)
     if not account_currency:
         account_currency = ticket.get("account_currency") or "UNKNOWN"
 
-    recon_status = ticket.get("recon_status")
+    recon_status = str(recon_status or "").upper() or None
     if not recon_status:
         env_name = str(getattr(getattr(config, "execution", None), "environment", "")).lower()
-        if env_name == "demo" and os.getenv("T212_DEMO_ALLOW_UNVERIFIED_RECON") == "1":
+        if env_name == "demo" and (
+            env.get("T212_DEMO_ALLOW_UNVERIFIED_RECON") == "1"
+            or os.getenv("T212_DEMO_ALLOW_UNVERIFIED_RECON") == "1"
+        ):
             recon_status = "PASS"
         else:
             recon_status = "UNKNOWN"
@@ -302,13 +375,10 @@ def execute_demo_plan(
         allowed_symbols=ticket.get("allowed_symbols"),
     )
     if not decision.allowed:
-        _mark("BLOCKED")
-        return {"status": "BLOCKED", "order": None, "reasons": decision.reasons}
+        return _block(decision.reasons)
 
-    if getattr(client, "environment", "") != "demo":
-        _mark("FAILED")
-        return {"status": "BLOCKED", "order": None, "reasons": ["client is not demo"]}
-
+    # Client/environment is checked before the guard so a wrong-account
+    # mistake is reported precisely instead of being masked by recon.
     # Order-history-aware dedupe: one order per symbol+side per New York
     # trading day, regardless of quantity or plan changes between runs.
     from investment_engine import order_ledger

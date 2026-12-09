@@ -1078,6 +1078,49 @@ def sanitize_payload(payload: Any) -> Any:
     return payload
 
 
+def reconcile_from_t212_data(t212_data: dict | None, *, known_clean=None) -> str:
+    """Canonical reconciliation status from one T212 account-summary payload.
+
+    Uses exactly the snapshot inputs as the main pipeline (cached catalog,
+    live FX, resolved position values). Returns PASS/FAIL/DEGRADED/UNKNOWN;
+    never raises and never logs balances or identifiers.
+    """
+    if not isinstance(t212_data, dict):
+        return "UNKNOWN"
+    try:
+        from investment_engine.portfolio import t212_view
+        from trading212.portfolio import get_live_fx_rates
+
+        if str(t212_view.status(t212_data)).lower() != "ok":
+            return "UNKNOWN"
+        summary = t212_view.account_summary(t212_data)
+        positions = (
+            summary.get("raw_positions")
+            or summary.get("all_positions")
+            or t212_view.authoritative_positions(t212_data)
+        )
+        cash = {
+            "free": summary.get("cash_free", 0),
+            "pieCash": summary.get("cash_pie", 0),
+            "blocked": summary.get("cash_blocked", 0),
+            "invested": summary.get("invested", 0),
+            "total": summary.get("total_equity", 0),
+            "ppl": summary.get("unrealized_pnl_eur", 0),
+        }
+        snapshot = build_account_snapshot(
+            cash,
+            positions or [],
+            None,
+            known_clean=known_clean,
+            live_rates=(get_live_fx_rates().get("rates") or {}),
+            catalog=get_cached_catalog() or None,
+        )
+        return str(reconcile_snapshot(snapshot).reconciliation_status).upper()
+    except Exception as exc:
+        logger.debug("reconcile_from_t212_data failed: %s", type(exc).__name__)
+        return "UNKNOWN"
+
+
 def save_sanitized_snapshot(payloads: dict[str, Any], directory: Path | str = "data/cache",
                             stamp: str | None = None) -> Path:
     """Store raw API responses (sanitized) with timestamp for later debugging."""
