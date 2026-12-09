@@ -18,9 +18,26 @@ Resume with: read this file, then `git log --oneline -10`.
 - [x] Step 1 - run filter/search in core + Runs tab (commit 8df8c7d)
 - [x] Step 2 - repo-root warning (commit 1fe75c6)
 - [x] Step 3 - latest digest on the dashboard (commit 8763b0a)
-- [ ] Step 4 - packaging script + docs
-- [ ] Step 5 - cross-platform proof + CI windows job
-- [ ] Step 6 - final sweep
+- [x] Step 4 - packaging script + docs (commit ab0e7e6)
+- [x] Step 5 - cross-platform proof + CI jobs (commit cf6afbc, CI green)
+- [x] Step 6 - final sweep (this commit)
+
+## Final verification (step 6)
+
+- Python: `pytest tests/` 1506 passed, 2 skipped; `verify_environment.py` exit 0;
+  `ruff check .` clean.
+- Rust: `cargo test -p console-core` 45 passed; `cargo fmt --check` clean;
+  `cargo check -p console-app` clean; Linux cross-check
+  (`--target x86_64-unknown-linux-gnu`) clean for both crates.
+- CI run for cf6afbc: rust-core and rust-app green.
+
+## Morning summary
+
+Done: console filters/searches run artifacts, warns on a wrong repo root,
+shows the latest digest, has release build scripts, and CI now type-checks the
+GUI crate on Linux. Nothing broke. Nothing is blocked.
+Start here: `desktop/portfolio-console/README.md`, then try
+`.\build.ps1` and launch `dist\portfolio-console.exe`.
 
 ## Decisions
 

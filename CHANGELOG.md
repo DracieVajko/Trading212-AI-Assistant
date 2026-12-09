@@ -9,9 +9,10 @@
 
 ### Added
 - Portfolio Console: a Rust desktop app (egui, no webview) for config editing,
-  run-output browsing, watchdog scheduling and cross-platform autostart with
-  a configurable startup window (normal/minimized/maximized). UI-free core
-  logic is unit-tested headless.
+  run-output browsing (filter by kind/path), watchdog scheduling and
+  cross-platform autostart with a configurable startup window
+  (normal/minimized/maximized). UI-free core logic is unit-tested headless;
+  `build.ps1` / `build.sh` produce a release binary in `dist/`.
 - `configure.py` gained `set demo|live on|off`, dotted-path
   `config get|set|unset` on `portfolio_config.json` and `runs` (recent run
   artifacts). `show` now reports account toggles, caps and both watchlist

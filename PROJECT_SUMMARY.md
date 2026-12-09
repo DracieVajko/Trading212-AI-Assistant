@@ -218,6 +218,11 @@ localhost) come from `api.env`; no private endpoints are committed.
   portfolio_config.json), `runs --limit N`; `show` reports account toggles,
   caps and both watchlist shapes.
 - CI (`rust-core` job): `cargo fmt --check` + `cargo test -p console-core`.
-- Verified: core tests 42 passed, app builds (debug) and launched with
-  `--minimized` for 5 s without errors, Python suite passed, ruff clean.
-- Not verified: GUI on Linux/macOS, real autostart entries on those systems.
+- CI (`rust-app` job): `cargo check -p console-app` on Linux.
+- Cross-platform proof: `cargo check --target x86_64-unknown-linux-gnu` passes
+  for both crates from this Windows machine (type-check only, no window).
+- Release binary (glow renderer): 7.1 MB; runtime ~75 MB working set, 0 % idle
+  CPU.
+- Verified: core tests 45 passed, app builds (release + debug) and launched
+  with `--minimized` for 5 s without errors, Python suite passed, ruff clean.
+- Not verified: GUI runtime on Linux/macOS, real autostart entries there.
