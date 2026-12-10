@@ -98,6 +98,9 @@
   loaded" warmup answer after our own load no longer retries or re-loads.
 - Gemini errors are redacted before they reach logs or run events: the API key
   travels in the URL query, so a connection error would previously leak it.
+- `EngineSettings.from_mapping` no longer overwrites base-URL defaults with an
+  empty string when the matching env var is unset (Unsloth was built with an
+  empty base URL and failed with `MissingSchema`).
 - Config-driven demo/live execution: `demo_enabled` / `live_enabled` and
   `--branches` now decide which account trades; each branch gets its own
   `T212_ORDER_ENV`. Live execution uses the canonical reconciliation status

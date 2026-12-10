@@ -218,6 +218,15 @@ def test_unsloth_is_never_in_api_only_mode() -> None:
     assert chain.name == "Gemini"
 
 
+def test_from_mapping_keeps_base_url_defaults(monkeypatch) -> None:
+    monkeypatch.delenv("UNSLOTH_BASE_URL", raising=False)
+    settings = EngineSettings.from_mapping({})
+    assert settings.unsloth_base_url == "http://127.0.0.1:8888/v1"
+
+    monkeypatch.setenv("UNSLOTH_BASE_URL", "http://127.0.0.1:9999/v1")
+    assert EngineSettings.from_mapping({}).unsloth_base_url == "http://127.0.0.1:9999/v1"
+
+
 def test_gemini_error_never_leaks_the_key(monkeypatch) -> None:
     from investment_engine.providers import gemini as gemini_mod
 

@@ -410,8 +410,13 @@ class EngineSettings:
             "opencode_zen_base_url",
             "llamacpp_base_url",
         ):
-            if secret_field not in normalized:
-                normalized[secret_field] = _env(secret_field.upper(), "")
+            if secret_field in normalized:
+                continue
+            # Only an actually set env var overrides the dataclass default.
+            # Assigning "" here would silently erase base-URL defaults.
+            env_value = _env(secret_field.upper(), "")
+            if env_value:
+                normalized[secret_field] = env_value
         
         # Apply strategy profile to market_regime news settings
         if "market_regime" not in normalized:
