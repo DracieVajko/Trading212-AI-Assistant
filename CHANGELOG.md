@@ -92,6 +92,14 @@
   deleted; holdings and exposure come from the broker API snapshot.
 
 ### Fixed
+- Live and demo day-trader orders were rejected by T212: sizing used the
+  configured account value instead of real free cash and produced whole-share
+  quantities the account could not afford, and fractional quantities above
+  four decimals were refused (`invalid quantity precision 4`). Sizing now uses
+  the smaller real free cash across both accounts, sizes fractionally with
+  four decimals, and writes `trader/portfolio.json` so the vendor risk check
+  validates against reality. Verified on the live account: order placed and
+  cancelled before the open.
 - LM Studio can no longer load the same model twice in a row: a load issued
   moments ago is treated as pending (`load_pending`) for 180 s even when
   `/api/v1/models` still reports no instance, and a "model is currently

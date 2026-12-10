@@ -29,8 +29,24 @@ def _today_iso() -> str:
     return date.today().isoformat()
 
 
-def normalize_ticket(
-    sym: str,
+def _ticket_notional(raw: dict[str, Any], qty: float) -> float:
+    """Order value for the caps: explicit notional, else qty x plan entry."""
+    explicit = raw.get("notional")
+    try:
+        value = float(explicit or 0.0)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value > 0:
+        return value
+    plan = raw.get("plan") if isinstance(raw.get("plan"), dict) else {}
+    entry = plan.get("entry") if isinstance(plan, dict) else None
+    try:
+        return round(abs(qty) * float(entry), 2) if entry else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def normalize_ticket(    sym: str,
     ticket: Any,
     known_instruments: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
@@ -83,7 +99,7 @@ def normalize_ticket(
         "ticker": instrument,
         "side": side,
         "quantity": qty,
-        "notional": raw.get("notional", 0),
+        "notional": _ticket_notional(raw, qty),
         "reason": raw.get("reason") or DEFAULT_REASON,
         "stop_price": raw.get("stop_price") or raw.get("stop_loss_stop_price") or raw.get("stop"),
         "target_price": raw.get("target_price") or raw.get("take_profit_limit_price") or raw.get("target"),

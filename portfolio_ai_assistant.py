@@ -359,6 +359,38 @@ def _maybe_run_filing_analysis(result: dict, settings, run_id: str) -> None:
         result["filing_analysis_reports"] = reports
 
 
+def _free_cash_usd() -> float:
+    """Smallest free cash across the live and demo T212 accounts (USD/EUR mix).
+
+    Both branches share one ticket, so the smaller balance is the honest cap.
+    Returns 0.0 when neither account can be read; sizing then refuses instead
+    of sending an order the broker would reject.
+    """
+    import os as _os
+
+    from investment_engine.day_trader.broker.t212_orders import T212OrderClient
+
+    load_secrets()
+    balances: list[float] = []
+    for key_name, secret_name in (
+        ("TRADING212_API_KEY", "TRADING212_API_SECRET"),
+        ("T212_DEMO_API_KEY", "T212_DEMO_API_SECRET"),
+    ):
+        key = _os.getenv(key_name)
+        secret = _os.getenv(secret_name)
+        if not (key and secret):
+            continue
+        env = "live" if key_name.startswith("TRADING212") else "demo"
+        try:
+            cash = T212OrderClient(env, key, secret).get_cash()
+            free = cash.get("free")
+            if cash.get("error") is None and free is not None:
+                balances.append(float(free))
+        except Exception:
+            continue
+    return round(min(balances), 2) if balances else 0.0
+
+
 def main() -> int:
     check_python_version()
     # All output paths (reports/, logs/, data/, PIEs/) are project-relative.
@@ -551,6 +583,7 @@ def main() -> int:
                     _dt_cfg, runner=run_tool, state_root=_state_root,
                     portfolio_symbols=_portfolio_symbols,
                     discovery_cfg=raw_settings.get("discovery2", {}),
+                    cash_usd=_free_cash_usd(),
                 )
                 _shortlist_applied = True
                 _mode = runtime_mode(_day_trader_mode)
@@ -594,6 +627,7 @@ def main() -> int:
                     run_premarket(
                         _dt_cfg, runner=run_tool, state_root=_state_root,
                         discovery_cfg=raw_settings.get("discovery2", {}),
+                        cash_usd=_free_cash_usd(),
                     )
                     _ran_premarket = True
                     _shortlist_applied = True
@@ -608,7 +642,10 @@ def main() -> int:
                         portfolio_symbols=[],
                     )
                     _shortlist_applied = True
-                _payload = run_planning(_dt_cfg, runner=run_tool, state_root=_state_root)
+                _payload = run_planning(
+                    _dt_cfg, runner=run_tool, state_root=_state_root,
+                    cash_usd=_free_cash_usd(),
+                )
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")
                 _did_day_trader = True

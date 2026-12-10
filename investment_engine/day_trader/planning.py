@@ -33,8 +33,15 @@ def run_planning(
     runner=run_tool,
     state_root: str | Path = "data/day_trader",
     vendor_root: str | Path | None = None,
+    *,
+    cash_usd: float | None = None,
 ) -> dict[str, Any]:
-    """Run the planning pack for the first triggered setup. Never raises."""
+    """Run the planning pack for the first triggered setup. Never raises.
+
+    ``cash_usd`` turns on fractional, cash-aware sizing for T212: the vendor
+    sizer assumes Alpaca whole shares and would refuse (or oversize) a small
+    real account.
+    """
     state_root = ensure_state_root(state_root)
     trader_dir = state_root / "trader"
     vr = Path(vendor_root) if vendor_root is not None else VENDOR_ROOT
@@ -128,16 +135,44 @@ def run_planning(
             errors.append({"stage": "timemachine", "symbol": sym, "error": (res.stderr or "timemachine failed")[:300]})
 
         # budget sizing
-        res = runner(
-            _vendor_rel(vr, "trader-budget/size.py"),
-            ["--write"],
-            30,
-            True,
-            state_root,
-            None,
-        )
-        if not _tool_ok(res):
-            errors.append({"stage": "budget", "symbol": sym, "error": (res.stderr or "budget failed")[:300]})
+        if cash_usd is not None:
+            from investment_engine.day_trader import sizing as _sizing
+
+            _plan_payload = read_json(trader_dir / "plan.json", {}) or {}
+            _cfg_payload = read_json(trader_dir / "config.json", {}) or {}
+            try:
+                _sizing.write_orders(
+                    _plan_payload,
+                    _cfg_payload,
+                    float(cash_usd),
+                    path=trader_dir / "orders.json",
+                )
+                errors.append(
+                    {
+                        "stage": "budget",
+                        "symbol": sym,
+                        "error": f"fractional cash sizing: {float(cash_usd):.2f} USD free",
+                    }
+                )
+            except Exception as exc:
+                errors.append(
+                    {
+                        "stage": "budget",
+                        "symbol": sym,
+                        "error": f"{type(exc).__name__}: {exc}"[:300],
+                    }
+                )
+        else:
+            res = runner(
+                _vendor_rel(vr, "trader-budget/size.py"),
+                ["--write"],
+                30,
+                True,
+                state_root,
+                None,
+            )
+            if not _tool_ok(res):
+                errors.append({"stage": "budget", "symbol": sym, "error": (res.stderr or "budget failed")[:300]})
 
         # risk check (nonstop: pretend market is open at 10:15 ET so the
         # market-hours gate never blocks order placement outside session hours)

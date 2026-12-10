@@ -478,7 +478,7 @@ def _run_plan_cli(
         order.append(("premarket", discovery_cfg))
         return {"status": "OK"}
 
-    def fake_planning(config, runner=None, state_root=None):
+    def fake_planning(config, runner=None, state_root=None, **kwargs):
         order.append(("planning", None))
         return {"plan_status": "OK", "plan_symbol": "PDD", "status": "OK"}
 

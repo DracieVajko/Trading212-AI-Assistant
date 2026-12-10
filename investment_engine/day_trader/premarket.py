@@ -31,8 +31,15 @@ def run_premarket(
     vendor_root: str | Path | None = None,
     portfolio_symbols: list[str] | None = None,
     discovery_cfg: dict[str, Any] | None = None,
+    *,
+    cash_usd: float | None = None,
 ) -> dict[str, Any]:
-    """Run the premarket read-only pack. Never raises."""
+    """Run the premarket read-only pack. Never raises.
+
+    ``cash_usd`` is the real free cash on the executing account; it caps the
+    order size and is written to ``trader/portfolio.json`` so the vendor risk
+    check validates against reality instead of the configured account value.
+    """
     state_root = ensure_state_root(state_root)
     trader_dir = state_root / "trader"
     vr = Path(vendor_root) if vendor_root is not None else VENDOR_ROOT
@@ -44,7 +51,8 @@ def run_premarket(
             "budget": config.budget.account_value,
             "cash_buffer_pct": config.budget.cash_buffer_pct,
             "max_position_pct": config.budget.max_position_pct,
-            "max_order_usd": 100000,
+            # A single order must fit the real free cash on the account.
+            "max_order_usd": float(cash_usd) if cash_usd else 100000,
             "min_order_usd": 5,
             "max_loss_per_trade_usd": config.budget.max_loss_per_trade,
             "max_daily_loss_usd": config.budget.max_daily_loss,
@@ -65,6 +73,11 @@ def run_premarket(
             "sec_user_agent": _sec_user_agent(),
         },
     )
+    if cash_usd is not None:
+        write_json(
+            trader_dir / "portfolio.json",
+            {"cash": round(float(cash_usd), 2), "positions": []},
+        )
 
     errors: list[dict[str, Any]] = []
 
