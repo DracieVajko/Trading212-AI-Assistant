@@ -77,6 +77,9 @@
   a second Gemini key as its own `GeminiAlt` link, and an ordered
   `API_ONLY_CHAIN` (`gemini,openrouter,groq,omniroute,...`). OpenCode Zen is
   opt-in via `OPENCODE_ZEN_IN_CHAIN=1`.
+- Unsloth Desktop as a local provider (`UNSLOTH_BASE_URL`, `UNSLOTH_API_KEY`,
+  `UNSLOTH_MODEL`, default `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF`), joining
+  the local chain after Ollama when a key is configured.
 - Provider cleanup: removed the discontinued Mistral API provider (classic
   provider chain now Gemini → OpenRouter → deterministic fallback).
 - Local Pies sector removed: static PIE CSVs and the pie-exposure module were

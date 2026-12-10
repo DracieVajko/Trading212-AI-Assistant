@@ -302,6 +302,15 @@ class EngineSettings:
     ollama_keep_alive: str = _env("OLLAMA_KEEP_ALIVE", "5m")
     ollama_auto_context: bool = _env_bool("OLLAMA_AUTO_CONTEXT", True)
 
+    # Unsloth Desktop (local OpenAI-compatible API on llama-server).
+    # Default model: the Nemotron 3.5 Bolt E4B GGUF already benchmarked here;
+    # set UNSLOTH_MODEL to any id from GET /v1/models (e.g. the 9B Qwythos).
+    unsloth_enabled: bool = _env_bool("UNSLOTH_ENABLED", True)
+    unsloth_base_url: str = _env("UNSLOTH_BASE_URL", "http://127.0.0.1:8888/v1")
+    unsloth_model: str = _env("UNSLOTH_MODEL", "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF")
+    unsloth_api_key: str = _env("UNSLOTH_API_KEY", "")
+    unsloth_max_output_tokens: int = _env_int("UNSLOTH_MAX_OUTPUT_TOKENS", 8192)
+
     # Provider load guard: skip local endpoints while their host is busy or the
     # configured model is not resident (cloud chain serves instead). Kill-switch
     # LOAD_GUARD=0 restores the unguarded behaviour. See
@@ -390,8 +399,10 @@ class EngineSettings:
             "opencode_zen_api_key",
             "groq_api_key",
             "omniroute_api_key",
+            "unsloth_api_key",
             "groq_base_url",
             "omniroute_base_url",
+            "unsloth_base_url",
             "lm_studio_base_url",
             "openrouter_base_url",
             "ollama_base_url",

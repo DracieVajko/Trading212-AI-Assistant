@@ -17,6 +17,9 @@ from .base import BaseLLMProvider
 class OpenAICompatProvider(BaseLLMProvider):
     """Chat-completions client for OpenAI-compatible endpoints."""
 
+    #: True for loopback servers (kept in the chain even without a key).
+    local = False
+
     def __init__(
         self,
         display_name: str,

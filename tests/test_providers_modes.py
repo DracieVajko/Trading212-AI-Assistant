@@ -26,6 +26,7 @@ def _settings(**kw):
         ollama_context_tokens=128000,
         gemini_api_key="", openrouter_api_key="",
         opencode_zen_api_key="",
+        unsloth_api_key="",
     )
     base.update(kw)
     return EngineSettings(**{k: v for k, v in base.items()

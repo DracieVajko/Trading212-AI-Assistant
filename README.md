@@ -265,7 +265,7 @@ Key reference (all optional unless noted; placeholders in `api.env.example`):
 |---|---|
 | Broker | `TRADING212_API_KEY`, `TRADING212_API_SECRET`, `TRADING212_ACCOUNT_ID` |
 | Execution safety | `T212_LIVE_ORDER_ENABLED`, `T212_LIVE_ACK` (never set in shipped configs) |
-| Local AI | `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL`, `LM_STUDIO_CONTEXT_TOKENS`, `LM_STUDIO_MAX_OUTPUT_TOKENS`, `LM_STUDIO_REASONING_EFFORT`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `MAX_CONCURRENT_MODELS` |
+| Local AI | `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL`, `LM_STUDIO_CONTEXT_TOKENS`, `LM_STUDIO_MAX_OUTPUT_TOKENS`, `LM_STUDIO_REASONING_EFFORT`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `UNSLOTH_BASE_URL`, `UNSLOTH_MODEL`, `UNSLOTH_API_KEY`, `UNSLOTH_ENABLED`, `MAX_CONCURRENT_MODELS` |
 | Cloud fallback | `GEMINI_API_KEY`, `GEMINI_API_KEY_ALT`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENCODE_ZEN_API_KEY`, `GROQ_API_KEY`, `GROQ_MODEL`, `OMNIROUTE_API_KEY`, `OMNIROUTE_BASE_URL`, `OMNIROUTE_MODEL` |
 | Mode | `PROVIDER`, `EXECUTION_MODE`, `API_ONLY_CHAIN`, `LMSTUDIO_ENABLED`, `API_ONLY`, `LOAD_GUARD` |
 | Run limits | `RUN_DEADLINE_SECONDS`, `RUN_WATCHDOG_SECONDS`, `CHAIN_BUDGET_SECONDS`, `PROVIDER_ATTEMPT_MAX_S` |
@@ -321,7 +321,7 @@ flowchart TD
         DEMO["demo branch — own snapshot, demo orders"]
     end
 
-    BRAIN["AI stage chain: LM Studio → Ollama → Gemini → OpenRouter → Groq → OmniRoute → deterministic fallback"]
+    BRAIN["AI stage chain: LM Studio → Ollama → Unsloth → Gemini → OpenRouter → Groq → OmniRoute → deterministic fallback"]
 
     subgraph GATES["Deterministic gates"]
         TQ["Trend quality: false cross, chase, structure, volume"]
@@ -526,6 +526,25 @@ py -3.12 scripts/verify_environment.py   :: preflight incl. matplotlib + pip-che
    "context size has been exceeded" 400 is parsed for the real token count and
    retried smaller instead of hanging.
 
+### Unsloth Desktop (local OpenAI-compatible server)
+
+Unsloth Desktop serves an OpenAI-compatible API (llama-server underneath) on
+`http://127.0.0.1:8888/v1` by default, protected by a key created in
+**Settings → API** (`sk-unsloth-…`).
+
+```env
+UNSLOTH_BASE_URL=http://127.0.0.1:8888/v1
+UNSLOTH_API_KEY=sk-unsloth-...
+UNSLOTH_MODEL=unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+# alternative already downloaded here:
+# UNSLOTH_MODEL=empero-ai/Qwythos-9B-Claude-Mythos-5-1M-GGUF
+```
+
+The exact model ids come from `GET /v1/models`. The default is the Nemotron
+3.5 Bolt E4B GGUF (the model benchmarked best on this machine); the 9B Qwythos
+is a heavier alternative. Unsloth joins the local chain only when a key is
+configured, and it is never part of API-only mode.
+
 ### Per-stage routing (`portfolio_config.json` → `ai_backends`)
 
 | Stage | Config key | Typical pick |
@@ -546,7 +565,7 @@ Benchmark result on the author's machine (2026-11): a small sparse MoE
 (`nvidia-nemotron-3.5-bolt-e4b`) reached ~45–51 tok/s with 5/5 format
 compliance and beat a 9B dense model (~5 tok/s, broken JSON) — decisively.
 
-Chain: LM Studio → Ollama (Pi) → Gemini → OpenRouter `:free` → Groq →
+Chain: LM Studio → Ollama (Pi) → Unsloth (local) → Gemini → OpenRouter `:free` → Groq →
 OmniRoute → deterministic fallback. OpenCode Zen is opt-in
 (`OPENCODE_ZEN_IN_CHAIN=1`). The real winner per stage is recorded in
 `run_manifest.json` (`providers_per_stage`). Configure in the `ai_backends`
@@ -647,7 +666,7 @@ reports/archive/<run_id>/                        # full copy of current/ for thi
 ```
 
 Provider policy: local-first chain, **LM Studio is the default primary**
-(LM Studio → Ollama on Pi → Gemini → OpenRouter `:free` → Groq → OmniRoute
+(LM Studio → Ollama on Pi → Unsloth → Gemini → OpenRouter `:free` → Groq → OmniRoute
 → deterministic fallback). Disable locals with
 `--execution-mode public` / `API_ONLY=1`, or LM Studio alone with
 `LMSTUDIO_ENABLED=0`. Every run records the actual winning provider/model

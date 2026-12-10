@@ -114,6 +114,7 @@ def test_api_env_example_has_only_placeholders():
             "OLLAMA_ENABLED",
             "OPENCODE_ZEN_IN_CHAIN",
             "API_ONLY_CHAIN",
+            "UNSLOTH_ENABLED",
         ):
             continue  # policy/limit values cannot carry a text marker
         assert any(
@@ -133,6 +134,7 @@ def test_api_env_example_no_localhost_secrets_leak(tmp_path):
         "LM_STUDIO_BANNED_MODELS", "LM_STUDIO_EVICT_TIMEOUT_S",
         "LM_STUDIO_TASK_PRIORITY", "LM_STUDIO_WATCHDOG_TIMEOUT_S", "LM_STUDIO_WATCHDOG_POLL_S",
         "OLLAMA_BASE_URL", "OLLAMA_MODEL", "OLLAMA_ENABLED", "LLAMACPP_BASE_URL", "LLAMACPP_MODEL",
+        "UNSLOTH_BASE_URL", "UNSLOTH_MODEL", "UNSLOTH_API_KEY", "UNSLOTH_ENABLED",
         "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY_ALT",
         "OPENCODE_ZEN_API_KEY", "OPENCODE_ZEN_IN_CHAIN",
         "GROQ_API_KEY", "GROQ_MODEL",

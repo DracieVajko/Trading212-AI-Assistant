@@ -46,6 +46,8 @@ def _settings(**overrides) -> EngineSettings:
         opencode_zen_in_chain=False,
         groq_api_key="",
         omniroute_api_key="",
+        unsloth_api_key="",
+        unsloth_enabled=True,
         api_only_chain="gemini",
     )
     base.update(overrides)
@@ -167,6 +169,53 @@ def test_api_only_can_use_the_alt_gemini_key() -> None:
         )
     )
     assert chain.name == "Chain(Gemini->GeminiAlt)"
+
+
+def test_unsloth_provider_defaults_to_nemotron() -> None:
+    provider = ProviderFactory._unsloth(_settings())
+    assert provider.name == "Unsloth"
+    assert provider.model == "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF"
+    assert provider.base_url == "http://127.0.0.1:8888/v1"
+    assert provider.local is True
+
+
+def test_unsloth_model_is_configurable() -> None:
+    provider = ProviderFactory._unsloth(
+        _settings(unsloth_model="empero-ai/Qwythos-9B-Claude-Mythos-5-1M-GGUF")
+    )
+    assert provider.model == "empero-ai/Qwythos-9B-Claude-Mythos-5-1M-GGUF"
+
+
+def test_unsloth_joins_auto_chain_only_with_a_key() -> None:
+    with_key = ProviderFactory.create(_settings(gemini_api_key="g", unsloth_api_key="k"))
+    assert with_key.name == "Chain(Unsloth->Gemini)"
+
+    without_key = ProviderFactory.create(_settings(gemini_api_key="g"))
+    assert without_key.name == "Gemini"
+
+
+def test_unsloth_can_be_disabled() -> None:
+    chain = ProviderFactory.create(
+        _settings(gemini_api_key="g", unsloth_api_key="k", unsloth_enabled=False)
+    )
+    assert chain.name == "Gemini"
+
+
+def test_explicit_unsloth_provider() -> None:
+    chain = ProviderFactory.create(_settings(provider="unsloth", unsloth_api_key="k"))
+    assert chain.name == "Unsloth"
+
+
+def test_unsloth_is_never_in_api_only_mode() -> None:
+    chain = ProviderFactory.create(
+        _settings(
+            api_only=True,
+            api_only_chain="gemini,unsloth",
+            gemini_api_key="g",
+            unsloth_api_key="k",
+        )
+    )
+    assert chain.name == "Gemini"
 
 
 def test_gemini_error_never_leaks_the_key(monkeypatch) -> None:

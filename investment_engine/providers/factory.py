@@ -148,6 +148,13 @@ class ProviderFactory:
                 logger.debug("best-effort ignore")
         else:
             logger.info("ProviderFactory: Ollama disabled by policy (OLLAMA_ENABLED=0)")
+        if bool(getattr(settings, "unsloth_enabled", True)) and getattr(
+            settings, "unsloth_api_key", ""
+        ):
+            try:
+                chain.append(ProviderFactory._unsloth(settings))
+            except Exception:
+                logger.debug("best-effort ignore")
         if len(chain) == 1:
             return chain[0]
         if chain:
@@ -204,6 +211,8 @@ class ProviderFactory:
             return ProviderFactory._groq(settings)
         if preferred == "omniroute":
             return ProviderFactory._omniroute(settings)
+        if preferred == "unsloth":
+            return ProviderFactory._unsloth(settings)
         if preferred == "ollama":
             return ProviderFactory._ollama(settings)
         if preferred == "lmstudio":
@@ -264,6 +273,15 @@ class ProviderFactory:
         else:
             logger.info("ProviderFactory: Ollama disabled by policy (OLLAMA_ENABLED=0)")
 
+        # 3. Unsloth Desktop (local OpenAI-compatible server; only with a key).
+        if bool(getattr(settings, "unsloth_enabled", True)) and getattr(
+            settings, "unsloth_api_key", ""
+        ):
+            try:
+                chain.append(ProviderFactory._unsloth(settings))
+            except Exception:
+                logger.debug("best-effort ignore")
+
         # 4. Gemini – free tier fallback (first cloud link)
         if getattr(settings, "gemini_api_key", ""):
             try:
@@ -316,7 +334,11 @@ class ProviderFactory:
         # Filter only key-based providers when key missing; keep local providers (LMStudio/llama.cpp/Ollama) even if not currently reachable
         filtered: list[BaseLLMProvider] = []
         for p in chain:
-            if isinstance(p, (LMStudioProvider, LlamaCppProvider, OllamaProvider)) or ProviderFactory._is_available(p):
+            if (
+                getattr(p, "local", False)
+                or isinstance(p, (LMStudioProvider, LlamaCppProvider, OllamaProvider))
+                or ProviderFactory._is_available(p)
+            ):
                 filtered.append(p)
             else:
                 logger.debug("ProviderFactory: skipping unavailable %s (no API key)", p.name)
@@ -428,6 +450,23 @@ class ProviderFactory:
             ),
             max_output_tokens=getattr(settings, "omniroute_max_output_tokens", 8192),
         )
+
+    @staticmethod
+    def _unsloth(settings: EngineSettings) -> BaseLLMProvider:
+        provider = OpenAICompatProvider(
+            "Unsloth",
+            api_key=getattr(settings, "unsloth_api_key", ""),
+            model=getattr(
+                settings,
+                "unsloth_model",
+                "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
+            ),
+            base_url=getattr(settings, "unsloth_base_url", "http://127.0.0.1:8888/v1"),
+            max_output_tokens=getattr(settings, "unsloth_max_output_tokens", 8192),
+            timeout=(10, 600),
+        )
+        provider.local = True
+        return provider
 
     @staticmethod
     def _ollama(settings: EngineSettings) -> BaseLLMProvider:
