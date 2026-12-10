@@ -80,8 +80,16 @@ def evaluate(
         notional = 0.0
     if not unlimited and notional > float(getattr(exec_cfg, "max_order_eur", 0) or 0):
         reasons.append(f"order notional {notional:.2f} exceeds cap")
-    if side == "SELL" and notional > float(getattr(exec_cfg, "max_sell_eur", 100.0) or 100.0):
-        reasons.append(f"sell notional {notional:.2f} exceeds sell cap {float(getattr(exec_cfg, 'max_sell_eur', 100.0) or 100.0):.2f}")
+    sell_cap = float(getattr(exec_cfg, "max_sell_eur", 100.0) or 0.0)
+    # 0 disables the extra sell cap: the position itself is the limit.
+    if side == "SELL" and sell_cap > 0 and notional > sell_cap:
+        reasons.append(f"sell notional {notional:.2f} exceeds sell cap {sell_cap:.2f}")
+
+    # Dust guard: a tiny order costs more in spread than it earns. Financial
+    # minimum, so a percentage trim cannot degenerate into a 5 EUR ticket.
+    min_order = float(getattr(exec_cfg, "min_order_eur", 0.0) or 0.0)
+    if not unlimited and min_order > 0 and 0 < notional < min_order - 0.005:
+        reasons.append(f"order notional {notional:.2f} below minimum {min_order:.2f}")
 
     if not unlimited and daily_orders >= int(getattr(exec_cfg, "max_daily_orders", 0) or 0):
         reasons.append("daily order limit reached")

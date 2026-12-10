@@ -96,10 +96,13 @@
   configured account value instead of real free cash and produced whole-share
   quantities the account could not afford, and fractional quantities above
   four decimals were refused (`invalid quantity precision 4`). Sizing now uses
-  the smaller real free cash across both accounts, sizes fractionally with
-  four decimals, and writes `trader/portfolio.json` so the vendor risk check
-  validates against reality. Verified on the live account: order placed and
-  cancelled before the open.
+  the real free cash (live for the shared ticket, scaled down per branch at
+  execution), sizes fractionally with four decimals, and uses the whole
+  balance by default (`cash_buffer_pct=0`, `max_position_pct=100`).
+- `max_sell_eur=0` now means "no extra cap" and `min_order_eur` (default 5)
+  rejects dust orders, so a percentage trim cannot become a 5 EUR ticket.
+- Config parsing no longer turns an explicit `0` into the default
+  (`max_sell_eur`, `cash_buffer_pct`, `max_position_pct`).
 - LM Studio can no longer load the same model twice in a row: a load issued
   moments ago is treated as pending (`load_pending`) for 180 s even when
   `/api/v1/models` still reports no instance, and a "model is currently

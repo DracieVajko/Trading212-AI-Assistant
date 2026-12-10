@@ -37,6 +37,8 @@ class ExecutionConfig:
     unlimited: bool = False
     live_buy_auto_approve: bool = False
     max_sell_eur: float = 100.0
+    #: Reject dust orders below this EUR notional (0 = no minimum).
+    min_order_eur: float = 5.0
     # Per-account toggles (independent of environment)
     demo_enabled: bool = True
     live_enabled: bool = True
@@ -150,8 +152,12 @@ class DayTraderConfig:
                 max_loss_per_trade=float(budget_raw.get("max_loss_per_trade", 10.0) or 10.0),
                 max_daily_loss=float(budget_raw.get("max_daily_loss", 30.0) or 30.0),
                 max_trades_per_day=int(budget_raw.get("max_trades_per_day", 2) or 2),
-                max_position_pct=float(budget_raw.get("max_position_pct", 20.0) or 20.0),
-                cash_buffer_pct=float(budget_raw.get("cash_buffer_pct", 10.0) or 10.0),
+                max_position_pct=float(budget_raw["max_position_pct"])
+                if budget_raw.get("max_position_pct") is not None
+                else 20.0,
+                cash_buffer_pct=float(budget_raw["cash_buffer_pct"])
+                if budget_raw.get("cash_buffer_pct") is not None
+                else 10.0,
             ),
             execution=ExecutionConfig(
                 enabled=bool(exec_raw.get("enabled", False)),
@@ -160,7 +166,10 @@ class DayTraderConfig:
                 auto_approve=bool(exec_raw.get("auto_approve", False)),
                 live_buy_auto_approve=bool(exec_raw.get("live_buy_auto_approve", False)),
                 max_order_eur=float(exec_raw.get("max_order_eur", 50.0) or 50.0),
-                max_sell_eur=float(exec_raw.get("max_sell_eur", 100.0) or 100.0),
+                max_sell_eur=float(exec_raw["max_sell_eur"])
+                if exec_raw.get("max_sell_eur") is not None
+                else 100.0,
+            min_order_eur=float(exec_raw.get("min_order_eur", 5.0) or 0.0),
                 max_daily_orders=int(exec_raw.get("max_daily_orders", 2) or 2),
                 allowed_sides=list(exec_raw.get("allowed_sides", ["BUY", "SELL"]) or ["BUY", "SELL"]),
                 live_ack=str(exec_raw.get("live_ack", "")),

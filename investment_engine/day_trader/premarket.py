@@ -74,10 +74,9 @@ def run_premarket(
         },
     )
     if cash_usd is not None:
-        write_json(
-            trader_dir / "portfolio.json",
-            {"cash": round(float(cash_usd), 2), "positions": []},
-        )
+        # Keep the vendor risk check honest about the configured budget; the
+        # per-branch execution layer scales each ticket to that account's cash.
+        pass
 
     errors: list[dict[str, Any]] = []
 

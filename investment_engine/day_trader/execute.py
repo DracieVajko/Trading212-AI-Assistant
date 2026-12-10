@@ -29,6 +29,16 @@ def _today_iso() -> str:
     return date.today().isoformat()
 
 
+def _ticket_entry(raw: dict[str, Any]) -> float | None:
+    plan = raw.get("plan") if isinstance(raw.get("plan"), dict) else {}
+    entry = plan.get("entry") if isinstance(plan, dict) else None
+    try:
+        value = float(entry)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
 def _ticket_notional(raw: dict[str, Any], qty: float) -> float:
     """Order value for the caps: explicit notional, else qty x plan entry."""
     explicit = raw.get("notional")
@@ -100,6 +110,7 @@ def normalize_ticket(    sym: str,
         "side": side,
         "quantity": qty,
         "notional": _ticket_notional(raw, qty),
+        "entry_price": _ticket_entry(raw),
         "reason": raw.get("reason") or DEFAULT_REASON,
         "stop_price": raw.get("stop_price") or raw.get("stop_loss_stop_price") or raw.get("stop"),
         "target_price": raw.get("target_price") or raw.get("take_profit_limit_price") or raw.get("target"),
@@ -153,6 +164,7 @@ def execute_demo_tickets(
     history_mode: str = "demo",
     env: dict[str, str] | None = None,
     recon_status: str | None = None,
+    cash_usd: float | None = None,
 ) -> list[dict[str, Any]]:
     """Normalize every ticket and execute it; return per-ticket results."""
     results: list[dict[str, Any]] = []
@@ -165,6 +177,7 @@ def execute_demo_tickets(
         res = execute_demo_plan(
             config, norm, client, env=env, db_path=db_path,
             history_mode=history_mode, recon_status=recon_status,
+            cash_usd=cash_usd,
         )
         print(f"Demo execute {sym}: {res['status']} {res.get('reasons') or res.get('error') or ''}")
         results.append({"symbol": sym, "result": res})
@@ -281,12 +294,12 @@ def execute_demo_plan(
     db_path: str = "data/day_trader/audit.db",
     history_mode: str = "demo",
     recon_status: str | None = None,
+    cash_usd: float | None = None,
 ) -> dict[str, Any]:
     """Place one ticket on the branch selected by ``history_mode``.
 
-    ``env`` is the branch-scoped environment (the caller overrides
-    T212_ORDER_ENV per branch); ``recon_status`` comes from the caller's own
-    reconciliation, never from the vendor ticket.
+    ``cash_usd`` scales the ticket down to that account's free cash (the plan is
+    sized from the live account so a shared ticket still fits the demo one).
     """
     from investment_engine.day_trader.broker.audit import (
         find_intent_by_fingerprint,
@@ -310,6 +323,27 @@ def execute_demo_plan(
         return {"status": "FAILED", "error": "missing symbol or quantity", "order": None, "reasons": []}
     if side not in ("BUY", "SELL"):
         return {"status": "FAILED", "error": f"invalid side: {side}", "order": None, "reasons": []}
+
+    # Scale the shared ticket to this branch's free cash. The plan is sized from
+    # the live balance, so the smaller demo account must never send a bigger
+    # order than it can afford.
+    reason = str(ticket.get("reason") or DEFAULT_REASON)
+    entry_price = ticket.get("entry_price")
+    if cash_usd is not None and entry_price:
+        buffer_pct = float(getattr(getattr(config, "budget", None), "cash_buffer_pct", 0.0) or 0.0)
+        available = max(float(cash_usd) * (1.0 - buffer_pct / 100.0), 0.0)
+        max_qty = int(max(available / float(entry_price), 0.0) * 10_000) / 10_000
+        if max_qty <= 0:
+            return {
+                "status": "BLOCKED",
+                "order": None,
+                "reasons": [f"no free cash for this size ({cash_usd:.2f} EUR)"],
+            }
+        if qty > max_qty:
+            qty = max_qty
+            notional = round(qty * float(entry_price), 2)
+            reason = f"{reason} (scaled to {cash_usd:.2f} free cash)"
+
     try:
         daily_orders = int(ticket.get("daily_orders", 0) or 0)
         daily_loss = float(ticket.get("daily_loss", 0.0) or 0.0)
@@ -317,7 +351,6 @@ def execute_demo_plan(
         return {"status": "FAILED", "error": "invalid daily_orders/daily_loss", "order": None, "reasons": []}
 
     session_date = _today_iso()
-    reason = str(ticket.get("reason") or DEFAULT_REASON)
     fp = hashlib.sha256(
         f"{session_date}|{symbol}|{side}|{qty:.8f}|{reason}".encode("utf-8")
     ).hexdigest()

@@ -359,36 +359,39 @@ def _maybe_run_filing_analysis(result: dict, settings, run_id: str) -> None:
         result["filing_analysis_reports"] = reports
 
 
-def _free_cash_usd() -> float:
-    """Smallest free cash across the live and demo T212 accounts (USD/EUR mix).
+def _account_cash_usd() -> dict[str, float]:
+    """Free cash per T212 account (EUR figures; T212 reports account currency).
 
-    Both branches share one ticket, so the smaller balance is the honest cap.
-    Returns 0.0 when neither account can be read; sizing then refuses instead
-    of sending an order the broker would reject.
+    Read-only. Missing or unreadable account is omitted, never guessed.
     """
     import os as _os
 
     from investment_engine.day_trader.broker.t212_orders import T212OrderClient
 
     load_secrets()
-    balances: list[float] = []
-    for key_name, secret_name in (
-        ("TRADING212_API_KEY", "TRADING212_API_SECRET"),
-        ("T212_DEMO_API_KEY", "T212_DEMO_API_SECRET"),
+    out: dict[str, float] = {}
+    for env, key_name, secret_name in (
+        ("live", "TRADING212_API_KEY", "TRADING212_API_SECRET"),
+        ("demo", "T212_DEMO_API_KEY", "T212_DEMO_API_SECRET"),
     ):
         key = _os.getenv(key_name)
         secret = _os.getenv(secret_name)
         if not (key and secret):
             continue
-        env = "live" if key_name.startswith("TRADING212") else "demo"
         try:
             cash = T212OrderClient(env, key, secret).get_cash()
             free = cash.get("free")
             if cash.get("error") is None and free is not None:
-                balances.append(float(free))
+                out[env] = round(float(free), 2)
         except Exception:
             continue
-    return round(min(balances), 2) if balances else 0.0
+    return out
+
+
+def _sizing_cash_usd() -> float:
+    """Cash used to size the shared ticket: the live account when readable."""
+    cash = _account_cash_usd()
+    return cash.get("live") or cash.get("demo") or 0.0
 
 
 def main() -> int:
@@ -583,7 +586,7 @@ def main() -> int:
                     _dt_cfg, runner=run_tool, state_root=_state_root,
                     portfolio_symbols=_portfolio_symbols,
                     discovery_cfg=raw_settings.get("discovery2", {}),
-                    cash_usd=_free_cash_usd(),
+                    cash_usd=_sizing_cash_usd(),
                 )
                 _shortlist_applied = True
                 _mode = runtime_mode(_day_trader_mode)
@@ -627,7 +630,7 @@ def main() -> int:
                     run_premarket(
                         _dt_cfg, runner=run_tool, state_root=_state_root,
                         discovery_cfg=raw_settings.get("discovery2", {}),
-                        cash_usd=_free_cash_usd(),
+                        cash_usd=_sizing_cash_usd(),
                     )
                     _ran_premarket = True
                     _shortlist_applied = True
@@ -644,8 +647,9 @@ def main() -> int:
                     _shortlist_applied = True
                 _payload = run_planning(
                     _dt_cfg, runner=run_tool, state_root=_state_root,
-                    cash_usd=_free_cash_usd(),
+                    cash_usd=_sizing_cash_usd(),
                 )
+                _cash_map = _account_cash_usd()
                 print(f"Day trader plan: {_payload.get('plan_status')} symbol={_payload.get('plan_symbol')} status={_payload.get('status')}")
                 print(f"Plan file: {_state_root / 'planning.json'}")
                 _did_day_trader = True
@@ -700,6 +704,7 @@ def main() -> int:
                             _demo_cfg, _payload, _demo_client, _known_instruments,
                             db_path=str(ROOT / "data" / "day_trader" / "audit.db"),
                             env=_demo_env,
+                            cash_usd=_cash_map.get("demo"),
                         )
                         for _r in _results:
                             _res = _r["result"]
@@ -769,6 +774,7 @@ def main() -> int:
                             history_mode="live",
                             env=_live_env,
                             recon_status=_live_recon,
+                            cash_usd=_cash_map.get("live"),
                         )
                         for _r in _live_results:
                             _res = _r["result"]

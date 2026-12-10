@@ -1158,12 +1158,23 @@ Live execution requires ALL of:
 - `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`
 - `T212_LIVE_BUY_AUTO_APPROVE=1` (auto-approve)
 - canonical reconciliation **PASS** from a fresh broker snapshot
-- positive free cash on the account (tickets are sized from the smaller of the
-  live/demo free cash, fractionally, four decimals)
+- positive free cash on the account (tickets sized from the live balance,
+  fractionally, four decimals; the demo branch scales the same ticket down to
+  its own balance)
 
 `run_automated.bat` sets all three switches by default, so the scheduled runs
 trade live as well as demo. Set any of them to `0` before launching to disable
 live trading for that run.
+
+Sizing defaults (`day_trader.budget` / `day_trader.execution`):
+
+| Key | Value | Meaning |
+|---|---|---|
+| `cash_buffer_pct` | `0` | use the whole free balance |
+| `max_position_pct` | `100` | no per-position cap below cash |
+| `max_loss_per_trade` | `5` | USD risked at the stop |
+| `max_sell_eur` | `0` | `0` = no extra sell cap (the position is the limit) |
+| `min_order_eur` | `5` | reject dust orders below this notional |
 
 ### Examples
 

@@ -26,9 +26,9 @@ def _plan(**overrides) -> dict:
 def _config(**overrides) -> dict:
     config = {
         "budget": 5047.0,
-        "cash_buffer_pct": 10.0,
-        "max_position_pct": 20.0,
-        "max_order_usd": 48.88,
+        "cash_buffer_pct": 0.0,
+        "max_position_pct": 100.0,
+        "max_order_usd": 100.0,
         "min_order_usd": 5,
         "max_loss_per_trade_usd": 5.0,
         "min_reward_risk": 1.0,
@@ -37,20 +37,25 @@ def _config(**overrides) -> dict:
     return config
 
 
-def test_sizes_fractional_to_real_cash() -> None:
-    order = sizing.size_fractional(_plan(), _config(), 48.88)
+def test_sizes_fractional_to_all_free_cash() -> None:
+    order = sizing.size_fractional(_plan(), _config(), 100.0)
     qty = float(order["qty"])
-    assert 0.2 < qty < 0.3
-    assert qty * 182.27 <= 48.88
+    assert qty == pytest.approx(0.5486)
+    assert qty * 182.27 <= 100.0
     assert order["order_class"] == "bracket"
     assert order["stop_loss_stop_price"] == "180.56"
     assert order["take_profit_limit_price"] == "183.98"
 
 
+def test_four_decimal_precision() -> None:
+    order = sizing.size_fractional(_plan(), _config(), 100.0)
+    decimals = order["qty"].split(".")[-1] if "." in order["qty"] else ""
+    assert len(decimals) <= 4
+
+
 def test_respects_max_loss_when_cash_is_large() -> None:
     order = sizing.size_fractional(_plan(), _config(max_order_usd=100000), 5000.0)
     qty = float(order["qty"])
-    # max loss 5 / risk 1.71 = 2.92 shares is the binding limit here
     assert qty * 1.71 <= 5.0 + 1e-9
 
 
@@ -83,7 +88,7 @@ def test_refuses_low_reward_risk() -> None:
 
 def test_write_orders_shape(tmp_path: Path) -> None:
     path = tmp_path / "trader" / "orders.json"
-    payload = sizing.write_orders(_plan(), _config(), 48.88, path=path)
+    payload = sizing.write_orders(_plan(), _config(), 100.0, path=path)
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved == payload
     assert saved["status"] == "proposed"
@@ -94,3 +99,75 @@ def test_write_orders_shape(tmp_path: Path) -> None:
     assert order["type"] == "market"
     assert order["time_in_force"] == "day"
     assert order["plan"]["max_loss"] <= 5.0
+
+
+def test_ticket_keeps_entry_price_and_notional() -> None:
+    from investment_engine.day_trader import execute as ex
+
+    ticket = {
+        "ticker": "CHTR_US_EQ",
+        "side": "BUY",
+        "quantity": 0.5,
+        "entry_price": 182.0,
+        "plan": {"entry": 182.0, "stop": 180.0, "target": 184.0},
+    }
+    norm = ex.normalize_ticket("CHTR", ticket, {"CHTR": "CHTR_US_EQ"})
+    assert norm["entry_price"] == 182.0
+    # No explicit notional: qty x plan entry, so the caps see a real value.
+    assert norm["notional"] == pytest.approx(91.0)
+
+
+def test_min_order_guard_blocks_dust() -> None:
+    from investment_engine.day_trader.broker.guard import evaluate
+
+    class Exec:
+        enabled = True
+        environment = "demo"
+        auto_approve = True
+        max_order_eur = 10000.0
+        max_sell_eur = 0.0
+        min_order_eur = 5.0
+        max_daily_orders = 1000
+        allowed_sides = ["BUY", "SELL"]
+        unlimited = False
+
+    class Budget:
+        max_daily_loss = 1000.0
+
+    class Cfg:
+        execution = Exec()
+        budget = Budget()
+
+    env = {"T212_DEMO_ORDER_ENABLED": "1", "T212_ORDER_ENV": "demo"}
+    dust = evaluate({"symbol": "CHTR", "side": "SELL", "notional": 4.0}, Cfg(), env, "PASS", "EUR")
+    assert not dust.allowed
+    assert any("below minimum" in reason for reason in dust.reasons)
+
+    ok = evaluate({"symbol": "CHTR", "side": "SELL", "notional": 40.0}, Cfg(), env, "PASS", "EUR")
+    assert ok.allowed
+
+
+def test_sell_cap_zero_means_no_cap() -> None:
+    from investment_engine.day_trader.broker.guard import evaluate
+
+    class Exec:
+        enabled = True
+        environment = "demo"
+        auto_approve = True
+        max_order_eur = 10000.0
+        max_sell_eur = 0.0
+        min_order_eur = 5.0
+        max_daily_orders = 1000
+        allowed_sides = ["BUY", "SELL"]
+        unlimited = False
+
+    class Budget:
+        max_daily_loss = 1000.0
+
+    class Cfg:
+        execution = Exec()
+        budget = Budget()
+
+    env = {"T212_DEMO_ORDER_ENABLED": "1", "T212_ORDER_ENV": "demo"}
+    decision = evaluate({"symbol": "CHTR", "side": "SELL", "notional": 500.0}, Cfg(), env, "PASS", "EUR")
+    assert decision.allowed
