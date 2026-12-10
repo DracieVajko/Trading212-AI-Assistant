@@ -429,8 +429,13 @@ portfolio_ai_assistant/
 │   └── ...
 ├── experimental/               # Research configs + thin compatibility shims
 │   └── README.md               # Status and rules
+├── desktop/portfolio-console/  # Rust desktop app + headless CLI (egui)
+│   ├── crates/console-core/     # UI-free logic (config, schedule, runs, autostart)
+│   ├── crates/console-cli/      # Headless CLI
+│   └── crates/console-app/      # egui front end
 ├── examples/                   # Anonymized example outputs
-│   └── github/                 # Example reports, README
+│   ├── github/                 # Example reports, README
+│   └── test_fixture_config.json # Sample config used by offline checks
 ├── tests/                      # Unit tests
 │   ├── model_benchmark.py      # Local model benchmark (results: Desktop, gitignored)
 │   ├── test_branches.py        # Live/demo branch isolation
@@ -451,8 +456,9 @@ portfolio_ai_assistant/
 - `investment_engine/` is the production domain engine: settings, portfolio
   canonicalization (`broker_first`), research, providers, accounting, and
   reporting.
-- `trading212/` is the production broker adapter. The root
-  `trading212_*.py` files are compatibility shims; do not add new code there.
+- `trading212/` is the production broker adapter. The former root
+  `trading212_*.py` compatibility shims were removed; launchers use
+  `py -3.12 -m trading212.integration`.
 - `experimental/` keeps research configs and thin compatibility shims. The
   canonical backtest engine lives in `investment_engine/backtesting/` with tests
   in `tests/backtest/`; production packages must never import `experimental/`.

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import pathlib
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -23,22 +25,29 @@ def test_package_is_canonical_home():
     assert pp.get_live_fx_rates.__module__ == "trading212.portfolio"
 
 
-def test_root_shims_reexport_identical_objects():
-    import trading212_auth as ra
-    import trading212.auth as pa
-    import trading212_integration as ri
-    import trading212.integration as pi
-    import trading212_portfolio as rp
-    import trading212.portfolio as pp
+def test_package_lazy_exports_still_work():
+    import trading212
 
-    assert ra.Trade212Client is pa.Trade212Client
-    assert ra.dump_raw_t212_diagnostics is pa.dump_raw_t212_diagnostics
-    assert ri.Trading212Integration is pi.Trading212Integration
-    assert ri.create_integration is pi.create_integration
-    assert rp.PortfolioMonitor is pp.PortfolioMonitor
-    assert rp.parse_position is pp.parse_position
-    assert rp.get_live_fx_rates is pp.get_live_fx_rates
-    assert rp.INSTRUMENT_CURRENCY_OVERRIDES is pp.INSTRUMENT_CURRENCY_OVERRIDES
+    assert trading212.create_integration.__module__ == "trading212.integration"
+    assert trading212.parse_position.__module__ == "trading212.portfolio"
+    with pytest.raises(AttributeError):
+        trading212.does_not_exist  # noqa: B018
+
+
+def test_root_shims_removed():
+    for name in (
+        "trading212_auth.py",
+        "trading212_integration.py",
+        "trading212_portfolio.py",
+    ):
+        assert not (ROOT / name).exists(), name
+
+
+def test_t212_launchers_use_package():
+    for rel in ("run_t212_analysis.bat", "run_t212_export.bat"):
+        text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+        assert "trading212_integration.py" not in text, rel
+        assert "-m trading212.integration" in text, rel
 
 
 def test_engine_never_imports_root_modules():

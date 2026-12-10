@@ -6,6 +6,12 @@
 - Portfolio Console uses the OpenGL (glow) renderer: measured working set on
   Windows dropped from 274–298 MB (wgpu) to 74–93 MB, threads 28 → 10–13 and
   startup CPU 1.2–1.7 s → 0.6 s; idle CPU is 0 %. Release binary: 11.5 MB.
+- T212 consolidation finished: the root `trading212_*.py` compatibility shims
+  were removed, the launchers call `py -3.12 -m trading212.integration`, and
+  `trading212/__init__.py` exports its public names lazily (one submodule load
+  instead of the whole package).
+- `NIGHT_NOTES.md` moved to `desktop/portfolio-console/NOTES-2026-12-09.md`
+  and `test_fixture_config.json` to `examples/`.
 
 ### Added
 - Portfolio Console: a Rust desktop app (egui, no webview) for config editing,
