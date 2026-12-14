@@ -18,6 +18,7 @@ Every run records new signals and outcomes; the dataset grows with use.
 
 ```cmd
 py -3.12 scripts/import_training_pack.py --pack training_pack_2026-12-02.zip
+py -3.12 scripts/import_training_pack.py --pack pack_a.zip pack_b.zip   # merge several sources
 py -3.12 scripts/signal_scorecard.py
 ```
 

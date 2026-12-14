@@ -117,3 +117,21 @@ def test_scorecard_includes_pack(tmp_path: Path) -> None:
     card = signal_scorecard.compute_scorecard(signals, horizons=(1,), training_db=target)
     assert card["total_signals"] >= 2
     assert card["horizons"]["1"]["count"] == 4
+
+
+def test_import_cli_merges_multiple_packs(tmp_path: Path, monkeypatch) -> None:
+    from scripts import import_training_pack as import_cli
+
+    calls = []
+
+    def fake_import(pack, target_db=None, dry_run=False, license_path=None):
+        calls.append((pack, str(target_db)))
+        return {"pack_version": "v1", "signal_outcomes": 1, "trade_scores": 0,
+                "decision_outcomes": 0, "strategy_runs": 0, "inserted": 1,
+                "dry_run": dry_run}
+
+    monkeypatch.setattr(import_cli, "import_pack", fake_import)
+    db = tmp_path / "training_pack.db"
+    assert import_cli.main(["--pack", "a.zip", "b.zip", "--db", str(db)]) == 0
+    assert [c[0] for c in calls] == ["a.zip", "b.zip"]
+    assert all(c[1] == str(db) for c in calls)
