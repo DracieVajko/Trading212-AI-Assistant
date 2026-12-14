@@ -438,17 +438,22 @@ DECISIONS:
         for _row in portfolio_rows:
             _sig = str(_row.get("signal", "")).upper()
             if _sig in ("BUY", "SELL"):
+                # Unified rows carry a label ("medium"/"n/a"), not a number.
+                try:
+                    _conf = float(_row.get("confidence", 0) or 0)
+                except (TypeError, ValueError):
+                    _conf = 0.0
                 _record_decision(
                     _row.get("display_symbol") or _row.get("ticker") or "?",
                     _sig,
                     str(_row.get("notes") or _row.get("_trigger") or "")[:500],
-                    confidence=float(_row.get("confidence", 0) or 0),
+                    confidence=_conf,
                     source="portfolio_ai",
                     run_id=run_id,
                     mode=str((run.portfolio_context or {}).get("mode") or "live"),
                 )
     except Exception as _hist_exc:
-        logger.debug("History recording skipped: %s", type(_hist_exc).__name__)
+        logger.debug("History recording skipped: %s: %s", type(_hist_exc).__name__, _hist_exc)
 
     # Earnings radar keyed by DISPLAY symbol with inline certainty tags.
     # Config-asset earnings remapped to display; T212 enrichment earnings

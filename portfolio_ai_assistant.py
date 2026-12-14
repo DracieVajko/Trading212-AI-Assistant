@@ -1376,6 +1376,14 @@ def main() -> int:
             if _is_public:
                 logger.info("API-only mode: skipping LM Studio unload (locals never used)")
                 _s = None
+            _provider = str(getattr(_s, "provider", "") or "").lower()
+            _lmstudio_used = bool(getattr(_s, "lmstudio_enabled", True)) and _provider in ("", "auto", "lmstudio")
+            if _s is not None and not _lmstudio_used:
+                # Another local provider (e.g. Unsloth) served the run: LM Studio
+                # was never touched, so there is nothing to unload.
+                logger.info("Skipping LM Studio unload (provider=%s, lmstudio_enabled=False)",
+                            _provider or "auto")
+                _s = None
             _base = (getattr(_s, "lm_studio_base_url", "") or "").rstrip("/")
             _models = [m for m in (getattr(_s, "decision_model", ""),
                                    getattr(_s, "writer_model", ""),

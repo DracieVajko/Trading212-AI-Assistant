@@ -463,7 +463,10 @@ class ProviderFactory:
             ),
             base_url=getattr(settings, "unsloth_base_url", "http://127.0.0.1:8888/v1"),
             max_output_tokens=getattr(settings, "unsloth_max_output_tokens", 8192),
-            timeout=(10, 600),
+            # Local models can be slow on large prompts; use the project-wide
+            # request timeout instead of a short fixed read timeout (seen:
+            # ReadTimeout at 600 s during a scheduled run).
+            timeout=(10, int(getattr(settings, "request_timeout_seconds", 1800) or 1800)),
         )
         provider.local = True
         return provider
