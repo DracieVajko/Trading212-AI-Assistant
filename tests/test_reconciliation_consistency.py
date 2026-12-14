@@ -46,11 +46,13 @@ def _make_position(
     quantity: float = 10.0,
     included_in_position_total: bool = True,
     account_id: str = "default",
+    average_price: float | None = None,
 ) -> BrokerPosition:
     """Create a minimal BrokerPosition for testing."""
     return BrokerPosition(
         instrument=_make_instrument(isin=isin, broker_id=broker_id),
         quantity=quantity,
+        average_price_raw=average_price,
         broker_market_value_eur=value_eur,
         included_in_position_total=included_in_position_total,
         source=account_id,
@@ -230,6 +232,38 @@ class TestDedupeCorrectness:
         # Same ISIN = same holding, deduped
         assert len(unique) == 1
         assert len(duplicates) == 1
+
+    def test_same_isin_distinct_lots_are_kept(self):
+        """Same ISIN with different lot identity (quantity/average price) are
+        separate holdings - e.g. the same stock held inside two pies."""
+        pos_a = _make_position(isin="US0378331005", broker_id="AAPL_US_EQ", value_eur=77.83,
+                               quantity=0.24643674, average_price=345.84940541)
+        pos_b = _make_position(isin="US0378331005", broker_id="APCd_EQ", value_eur=48.66,
+                               quantity=0.15394967, average_price=310.16630305)
+        unique, duplicates = deduplicate_positions([pos_a, pos_b])
+        assert len(unique) == 2
+        assert duplicates == []
+
+    def test_same_isin_same_lot_still_deduped(self):
+        """Identical lot identity (same quantity and average price) dedupes."""
+        pos_a = _make_position(isin="US0378331005", broker_id="AAPL_US_EQ",
+                               quantity=0.5, average_price=320.0)
+        pos_b = _make_position(isin="US0378331005", broker_id="AAPL_US_EQ",
+                               quantity=0.5, average_price=320.0)
+        unique, duplicates = deduplicate_positions([pos_a, pos_b])
+        assert len(unique) == 1
+        assert len(duplicates) == 1
+
+    def test_two_same_isin_lots_reconcile_pass(self):
+        """Two real lots of one ISIN must not break reconciliation."""
+        pos_a = _make_position(isin="US0378331005", broker_id="AAPL_US_EQ", value_eur=77.83,
+                               quantity=0.24, average_price=345.8)
+        pos_b = _make_position(isin="US0378331005", broker_id="APCd_EQ", value_eur=48.66,
+                               quantity=0.15, average_price=310.1)
+        snap = _make_snapshot(total_equity=129.91, free_cash=0.0, blocked_cash=3.42,
+                              positions=[pos_a, pos_b])
+        result = reconcile_snapshot(snap)
+        assert result.reconciliation_status == "PASS"
 
     def test_no_isin_deduped_by_broker_id(self):
         """Positions without ISIN are deduped by broker instrument ID."""

@@ -482,6 +482,7 @@ class PortfolioMonitor:
                         isin=p.get("isin"),
                         currency=str(p.get("quote_currency", "") or "")),
                     quantity=float(p.get("quantity", 0) or 0),
+                    average_price_raw=p.get("raw_average_price"),
                     broker_market_value_eur=(round(float(p["value_eur"]), 2)
                                              if p.get("value_eur") is not None else None),
                     valuation_source=str(p.get("valuation_source", "")),
