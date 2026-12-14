@@ -2,6 +2,10 @@
 title Portfolio Analysis - Full Report
 cd /d "%~dp0"
 
+REM Dependency preflight: broken environment fails here, not 20 minutes in.
+call "%~dp0scripts\preflight.bat"
+if errorlevel 1 exit /b 2
+
 REM Public-API runs can exceed the 900s default deadline (network-heavy
 REM stages + provider fallbacks). Keep the report complete instead of PARTIAL.
 REM External values win: set these before launching if a longer run is needed.

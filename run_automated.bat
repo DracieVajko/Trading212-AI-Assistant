@@ -6,6 +6,11 @@ for /f %%D in ('powershell -NoProfile -Command "(Get-Date).DayOfWeek"') do set D
 if /I "%DOW%"=="Saturday" exit /b 0
 if /I "%DOW%"=="Sunday" exit /b 0
 
+REM Dependency preflight: broken environment fails here, not 20 minutes into
+REM the run. Exit code 2 = environment check failed.
+call "%~dp0scripts\preflight.bat"
+if errorlevel 1 exit /b 2
+
 REM Task Scheduler variant: no pause, and Python owns logs\latest_run.log.
 REM Usage: run_automated.bat [auto|public|locals]  (default: auto)
 REM   auto   = full chain, locals first (LM Studio -> Pi -> public APIs)
