@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from investment_engine import storage
 from investment_engine.research import signal_scorecard
 
@@ -57,6 +59,34 @@ def test_missing_outcomes(tmp_path) -> None:
     card = signal_scorecard.compute_scorecard(db_path=db, horizons=(1, 5))
     assert card["horizons"]["1"]["count"] == 0
     assert card["horizons"]["1"]["hit_rate"] is None
+    assert card["horizons"]["1"]["t_stat"] is None
+
+
+def test_t_stat_and_score_spread(tmp_path) -> None:
+    rows = [(i + 1, "momentum", "engine", float(i), f"T{i}") for i in range(8)]
+    db = _db(tmp_path, rows)
+    # Excess return grows with the score: 0.01 .. 0.08.
+    add_outcomes(db, [(i + 1, 1, 0.01 * (i + 1), 0.0, 0.01 * (i + 1)) for i in range(8)])
+    card = signal_scorecard.compute_scorecard(db_path=db, horizons=(1,))
+    stats = card["horizons"]["1"]
+    # mean 0.045, sample std 0.01*sqrt(6), n=8 -> t = 5.196...
+    assert stats["t_stat"] == pytest.approx(0.045 / (0.01 * 6 ** 0.5 / 8 ** 0.5), rel=1e-9)
+    spread = card["score_spread"]
+    assert spread["low_bucket"] == "Q1"
+    assert spread["high_bucket"] == "Q4"
+    # Q1 = mean(0.01, 0.02), Q4 = mean(0.07, 0.08)
+    assert spread["mean_excess_spread"] == pytest.approx(0.06)
+    markdown = signal_scorecard.render_markdown(card)
+    assert "t-stat" in markdown
+    assert "Score spread" in markdown
+
+
+def test_t_stat_none_when_undefined(tmp_path) -> None:
+    db = _db(tmp_path, [(1, "momentum", "engine", 0.5, "AAPL"), (2, "momentum", "engine", 0.4, "MSFT")])
+    add_outcomes(db, [(1, 1, 0.01, 0.0, 0.01), (2, 1, 0.01, 0.0, 0.01)])
+    card = signal_scorecard.compute_scorecard(db_path=db, horizons=(1,))
+    # Zero variance: a t-stat would be a division by zero, so it is None.
+    assert card["horizons"]["1"]["t_stat"] is None
 
 
 def test_empty(tmp_path) -> None:

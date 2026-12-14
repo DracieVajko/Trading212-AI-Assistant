@@ -54,16 +54,26 @@ def _stats(frame: pd.DataFrame) -> dict[str, Any]:
     count = int(len(usable))
     if count == 0:
         return {"count": 0, "hit_rate": None, "mean_excess": None,
-                "median_excess": None, "ic": None}
+                "median_excess": None, "ic": None, "t_stat": None}
     scores = pd.to_numeric(usable["score"], errors="coerce")
     actual = pd.to_numeric(usable["actual_return"], errors="coerce")
     ic = float(scores.corr(actual, method="spearman")) if scores.notna().sum() > 1 and actual.notna().sum() > 1 else None
+    excess = pd.to_numeric(usable["excess_return"], errors="coerce").dropna()
+    mean_excess = float(excess.mean())
+    # t-stat of the mean excess return: mean / (std / sqrt(n)); None when
+    # undefined (single observation or zero variance) instead of a fake 0.
+    t_stat = None
+    if len(excess) > 1:
+        std = float(excess.std(ddof=1))
+        if std > 0:
+            t_stat = float(mean_excess / (std / len(excess) ** 0.5))
     return {
         "count": count,
         "hit_rate": float((usable["excess_return"] > 0).mean()),
-        "mean_excess": float(usable["excess_return"].mean()),
+        "mean_excess": mean_excess,
         "median_excess": float(usable["excess_return"].median()),
         "ic": ic,
+        "t_stat": t_stat,
     }
 
 
@@ -80,6 +90,7 @@ def compute_scorecard(
         "by_signal_type": {},
         "by_source": {},
         "by_score_bucket": {},
+        "score_spread": {},
     }
     for horizon in horizons:
         subset = frame[frame["horizon_days"] == horizon] if not frame.empty else frame
@@ -98,6 +109,18 @@ def compute_scorecard(
             buckets = pd.qcut(scores.rank(method="first"), 4, labels=False, duplicates="drop")
             for bucket, group in usable.assign(_bucket=buckets).groupby("_bucket"):
                 result["by_score_bucket"][f"Q{int(bucket) + 1}"] = _stats(group)
+            labels = list(result["by_score_bucket"])
+            if len(labels) >= 2:
+                low = result["by_score_bucket"][labels[0]]["mean_excess"]
+                high = result["by_score_bucket"][labels[-1]]["mean_excess"]
+                if low is not None and high is not None:
+                    # Factor spread: what the top score bucket earns over the
+                    # bottom one. Positive = the score ranks outcomes usefully.
+                    result["score_spread"] = {
+                        "low_bucket": labels[0],
+                        "high_bucket": labels[-1],
+                        "mean_excess_spread": float(high - low),
+                    }
     return result
 
 
@@ -114,18 +137,27 @@ def render_markdown(card: dict[str, Any]) -> str:
             f"| Mean excess | {_fmt(stats['mean_excess'])} |",
             f"| Median excess | {_fmt(stats['median_excess'])} |",
             f"| IC | {_fmt(stats['ic'])} |",
+            f"| t-stat | {_fmt(stats.get('t_stat'))} |",
             "",
         ])
     for title, key in (("Signal type", "by_signal_type"), ("Source", "by_source"), ("Score bucket", "by_score_bucket")):
         lines.append(f"## By {title}")
         lines.append("")
-        lines.append("| Group | Count | Hit rate | Mean excess |")
-        lines.append("|---|---|---|---|")
+        lines.append("| Group | Count | Hit rate | Mean excess | t-stat |")
+        lines.append("|---|---|---|---|---|")
         for name, stats in (card.get(key) or {}).items():
             lines.append(
-                f"| {name} | {stats['count']} | {_fmt(stats['hit_rate'])} | {_fmt(stats['mean_excess'])} |"
+                f"| {name} | {stats['count']} | {_fmt(stats['hit_rate'])} | {_fmt(stats['mean_excess'])} | {_fmt(stats.get('t_stat'))} |"
             )
         lines.append("")
+    spread = card.get("score_spread") or {}
+    if spread:
+        lines.extend([
+            "## Score spread",
+            "",
+            f"{spread['high_bucket']} minus {spread['low_bucket']} mean excess: {_fmt(spread.get('mean_excess_spread'))}",
+            "",
+        ])
     lines.append("_Advisory research only — not executed._")
     return "\n".join(lines)
 

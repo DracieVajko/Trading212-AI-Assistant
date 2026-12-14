@@ -16,3 +16,4 @@ general rules distilled from them live in
 
 - `2026-11-16-morning-briefing.md` — global morning briefing (UK edition)
 - `2026-11-16-martin-pabari-catalyst-brief.md` — event-driven catalyst scan
+- `2026-11-12-quantscience-operator-workshop.md` — algorithmic trading operator workshop (QuantScience)
