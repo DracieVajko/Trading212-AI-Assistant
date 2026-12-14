@@ -232,23 +232,25 @@ edits only the gitignored config file; it never reads secrets or contacts a
 broker. `list` shows the manual list, the automatic universe and, when present,
 the last shortlist at `data/day_trader/trader/discovery_shortlist.json`.
 
-### Secret storage (new)
+### Secret storage
 
-Credentials are **never** stored in the project tree. They live in an external
-file:
+Credentials are **never** committed. `api.env` is gitignored and lives:
 
-```
-~/.portfolio-secrets/api.env   (Windows: %USERPROFILE%\.portfolio-secrets\api.env)
-```
+- by default in the **project folder** (`api.env`),
+- on dev machines outside the workspace (`~/.portfolio-secrets/api.env`) when
+  `PORTFOLIO_SECRETS_FILE` points there – so agents never see the file.
 
-Override the location with `PORTFOLIO_SECRETS_FILE`.
+Create or update it from a hidden prompt (values are never echoed):
 
 ```cmd
-# One-time migration:
-mkdir %USERPROFILE%\.portfolio-secrets
-copy api.env %USERPROFILE%\.portfolio-secrets\api.env
-del api.env
+py -3.12 scripts/secrets_cli.py init
+py -3.12 scripts/secrets_cli.py status
+py -3.12 scripts/secrets_cli.py check
 ```
+
+The CLI picks the destination automatically (`--scope auto`): the user
+location when the directory is an agent workspace (so the agent never sees the
+file), otherwise the project `api.env`. Force it with `--scope project|user`.
 
 `investment_engine.secrets.load_secrets()` reads this file into `os.environ` at
 startup. The agent (OpenCode) is blocked by `opencode.json` permission rules

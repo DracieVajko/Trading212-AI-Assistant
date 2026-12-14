@@ -1,7 +1,8 @@
 """Graphical configuration editor for Portfolio AI Assistant.
 
 Edits two files:
-  * ~/.portfolio-secrets/api.env  (secrets + provider keys)  -- external, gitignored
+  * api.env (secrets + provider keys; project-local by default, or
+    ~/.portfolio-secrets/api.env via PORTFOLIO_SECRETS_FILE) -- gitignored
   * portfolio_config.json         (execution toggles, caps, behaviour)
 
 Run:  py -3.12 scripts/config_gui.py
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,12 @@ import tkinter as tk
 from tkinter import ttk
 
 ROOT = Path(__file__).resolve().parent.parent
-SECRETS_PATH = Path(os.getenv("PORTFOLIO_SECRETS_FILE", str(Path.home() / ".portfolio-secrets" / "api.env"))).expanduser()
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from investment_engine.secrets import secrets_path  # noqa: E402
+
+SECRETS_PATH = secrets_path()
 CONFIG_PATH = ROOT / "portfolio_config.json"
 
 

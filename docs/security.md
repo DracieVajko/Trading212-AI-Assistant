@@ -3,16 +3,17 @@
 This document describes the **actual** implementation, not an idealised one.
 Read it before trusting any "read-only" or "live-capable" claim.
 
-## Secret storage (outside the workspace)
+## Secret storage
 
-Credentials are **never** stored in the project tree. They live in an external
-file:
+Credentials are **never** committed. `api.env` is gitignored and lives:
 
-```
-~/.portfolio-secrets/api.env   (Windows: C:\\Users\\<you>\\.portfolio-secrets\\api.env)
-```
+- by default in the **project folder** (`api.env`),
+- on dev machines outside the workspace at `~/.portfolio-secrets/api.env`
+  (Windows: `C:\Users\<you>\.portfolio-secrets\api.env`) via
+  `PORTFOLIO_SECRETS_FILE`, so agents never see the file.
 
-Override the location with `PORTFOLIO_SECRETS_FILE`.
+Create or update it from a hidden prompt (values are never echoed):
+`py -3.12 scripts/secrets_cli.py init`.
 
 - `investment_engine.secrets.load_secrets()` reads this file into `os.environ`
   at startup. The Python process needs the values; the agent (OpenCode) does

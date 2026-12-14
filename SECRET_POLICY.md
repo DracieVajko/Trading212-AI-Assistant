@@ -16,9 +16,17 @@ material. This applies to the assistant, all subagents and any tool use.
 
 ## How secrets are used
 
-Secrets live in `~/.portfolio-secrets/api.env` (outside the workspace) and are
-loaded by the Python process via `investment_engine.secrets.load_secrets()`.
-The agent does not need them and must not access them.
+Secrets live in `api.env` – by default the project-local file (gitignored; the
+agent is blocked from reading it by `opencode.json` permission rules). Dev
+machines keep the file outside the workspace at `~/.portfolio-secrets/api.env`
+via `PORTFOLIO_SECRETS_FILE`, so agents never see it at all.
+
+They are loaded by the Python process via
+`investment_engine.secrets.load_secrets()`. The agent does not need them and
+must not access them.
+
+Create or update the file from a hidden prompt (values are never echoed):
+`py -3.12 scripts/secrets_cli.py init`.
 
 Override location: `PORTFOLIO_SECRETS_FILE`.
 
