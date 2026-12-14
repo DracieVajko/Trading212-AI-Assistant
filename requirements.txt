@@ -37,7 +37,7 @@ tzdata>=2022.0,<2027  # Windows-safe zoneinfo database (Europe/Bratislava); no-o
 # technicals fallback. The Chromium binary itself is fetched once per machine:
 #   py -3.12 -m playwright install chromium
 # All Playwright paths degrade gracefully when the browser is missing.
-playwright>=1.40.0
+playwright>=1.66.0
 
 # --- Load-guard (provider busy detection): localhost metrics ---
 psutil>=7.2.2,<8  # optional; guard degrades to HTTP-only signals without it
