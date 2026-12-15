@@ -1,15 +1,16 @@
-"""Cash-aware fractional sizing for T212 day-trader tickets.
+"""Cash-aware sizing for T212 day-trader tickets.
 
 The vendored ``trader-budget/size.py`` sizes whole shares because its default
-broker is Alpaca. T212 accepts fractional quantities (``quantity: 0.1``), so a
-small real account can still take a correctly sized slice instead of sending an
-order the broker rejects for insufficient funds.
+broker is Alpaca. T212 accepts fractional quantities for market orders, so a
+small real account can take a correctly sized slice; pending orders (the
+stop-loss / take-profit legs of a bracket) still take whole shares only.
 
 The formulas are the vendor's, unchanged:
   qty = min(max_loss / risk_per_share,
             budget * max_position_pct / 100 / entry,
             available_cash / entry)
-Only rounding differs: six decimals instead of whole shares.
+When at least one whole share fits, the ticket is a whole-share bracket
+(protected). Otherwise it is a plain fractional market order without legs.
 
 Never places an order. Returns the order dict written to ``trader/orders.json``
 or a refusal with a reason.
@@ -41,7 +42,7 @@ def size_fractional(
     config: dict[str, Any],
     cash_usd: float,
 ) -> dict[str, Any]:
-    """Size one fractional T212 bracket order from the plan and real cash."""
+    """Size one T212 bracket order from the plan and real cash (whole shares)."""
     entry = _f(plan.get("entry"))
     stop = _f(plan.get("stop"))
     target = _f(plan.get("target"))
@@ -89,10 +90,15 @@ def size_fractional(
     limits.append(("cash", available / entry))
 
     bound_name, bound_qty = min(limits, key=lambda item: item[1])
+    # T212 pending orders (the stop-loss / take-profit legs) take whole shares
+    # only. When at least one whole share fits, the ticket is a whole-share
+    # bracket; otherwise it is a plain fractional market order without legs.
     scale = 10 ** QTY_DECIMALS
-    qty = int(max(bound_qty, 0.0) * scale) / scale
-    if qty < MIN_QTY:
+    qty_frac = int(max(bound_qty, 0.0) * scale) / scale
+    if qty_frac < MIN_QTY:
         raise SizingRefusal(f"{bound_name} allows no size at {entry:.2f} per share")
+    bracket = qty_frac >= 1
+    qty = float(int(qty_frac)) if bracket else qty_frac
 
     cost = round(qty * entry, 2)
     min_order = _f(config.get("min_order_usd"))
@@ -105,18 +111,16 @@ def size_fractional(
     if not symbol:
         raise SizingRefusal("plan has no symbol")
 
-    return {
+    order: dict[str, Any] = {
         "symbol": symbol,
         "side": "buy",
         "qty": f"{qty:.4f}".rstrip("0").rstrip("."),
         "type": "market",
         "time_in_force": "day",
-        "order_class": "bracket",
-        "take_profit_limit_price": f"{target:.2f}",
-        "stop_loss_stop_price": f"{stop:.2f}",
         "why": (
             f"opening-range breakout on {symbol}: {qty:g} shares, bound by "
             f"{bound_name} ({cost:.2f} of {cash:.2f} free cash)"
+            + ("" if bracket else " (fractional: pending orders need whole shares, no bracket)")
         ),
         "plan": {
             "entry": entry,
@@ -126,8 +130,14 @@ def size_fractional(
             "reward_risk": round(reward / risk, 2),
             "max_loss": round(qty * risk, 2),
             "cash_usd": round(cash, 2),
+            "bracket": bracket,
         },
     }
+    if bracket:
+        order["order_class"] = "bracket"
+        order["take_profit_limit_price"] = f"{target:.2f}"
+        order["stop_loss_stop_price"] = f"{stop:.2f}"
+    return order
 
 
 def write_orders(
@@ -144,8 +154,8 @@ def write_orders(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "proposed",
         "note": (
-            "Fractional T212 sizing from real free cash. Nothing is placed until "
-            "the risk check passes and the execution layer runs."
+            "Whole-share T212 bracket sizing from real free cash. Nothing is "
+            "placed until the risk check passes and the execution layer runs."
         ),
         "source": (
             f"trader/plan.json ({order['symbol']} "

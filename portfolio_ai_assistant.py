@@ -668,6 +668,14 @@ def main() -> int:
                         _demo_cfg.execution.allowed_sides = _demo_cfg.execution.resolved_demo_sides()
                         _demo_cfg.execution.max_order_eur = _demo_cfg.execution.resolved_demo_max_order()
                         _demo_cfg.execution.max_sell_eur = _demo_cfg.execution.resolved_demo_max_sell()
+                        # Demo is the aggressive branch on purpose: it trades
+                        # paper money and every completed trade becomes
+                        # training data. Only this demo copy is tuned; the
+                        # live branch keeps the user's budget settings.
+                        _demo_cfg.budget.max_trades_per_day = max(int(_demo_cfg.budget.max_trades_per_day), 8)
+                        _demo_cfg.budget.max_loss_per_trade = max(float(_demo_cfg.budget.max_loss_per_trade), 25.0)
+                        _demo_cfg.budget.max_daily_loss = max(float(_demo_cfg.budget.max_daily_loss), 100.0)
+                        _demo_cfg.budget.cash_buffer_pct = 0.0
                         if args.allow_demo_buy or args.allow_demo_sell:
                             _sides = []
                             if args.allow_demo_buy:
@@ -697,11 +705,33 @@ def main() -> int:
                         if not _known_instruments:
                             for _full in (locals().get("_portfolio_symbols") or []):
                                 _known_instruments[str(_full).split("_")[0].upper()] = str(_full)
+                        # Profit trim: sell part of winning demo positions so the
+                        # cash is free for the next buy. Capped per order by
+                        # profit_trim_max_order_eur; the guard and ledger still apply.
+                        _demo_payload = dict(_payload or {})
+                        _demo_payload["tickets"] = dict(_demo_payload.get("tickets") or {})
+                        if _demo_cfg.execution.profit_trim_enabled:
+                            from investment_engine.branches import demo_position_rows
+                            from investment_engine.day_trader.trim import build_trim_tickets
+                            _demo_rows = demo_position_rows(_demo_client)
+                            for _row in _demo_rows:
+                                _known_instruments[str(_row["symbol"]).upper()] = str(_row["broker_symbol"])
+                            _trim = build_trim_tickets(
+                                _demo_rows,
+                                profit_pct=_demo_cfg.execution.profit_trim_min_profit_pct,
+                                trim_pct=_demo_cfg.execution.profit_trim_pct,
+                                max_order_eur=_demo_cfg.execution.profit_trim_max_order_eur,
+                                min_order_eur=_demo_cfg.execution.profit_trim_min_order_eur,
+                            )
+                            for _tsym, _tticket in _trim.items():
+                                _demo_payload["tickets"][_tsym] = _tticket
+                            if _trim:
+                                print(f"Profit-trim tickets: {', '.join(sorted(_trim))}")
                         _demo_env = dict(os.environ)
                         _demo_env["T212_ORDER_ENV"] = "demo"
                         _demo_env["T212_DEMO_ORDER_ENABLED"] = "1"
                         _results = execute_demo_tickets(
-                            _demo_cfg, _payload, _demo_client, _known_instruments,
+                            _demo_cfg, _demo_payload, _demo_client, _known_instruments,
                             db_path=str(ROOT / "data" / "day_trader" / "audit.db"),
                             env=_demo_env,
                             cash_usd=_cash_map.get("demo"),
@@ -768,6 +798,31 @@ def main() -> int:
                         _live_recon = live_preflight_recon(_live_client)
                         print(f"Live preflight reconciliation: {_live_recon}")
                         _live_payload = dict(_payload or {})
+                        _live_payload["tickets"] = dict(_live_payload.get("tickets") or {})
+                        if _live_cfg.execution.profit_trim_enabled:
+                            # Profit trim on the live account: sell part of a winner
+                            # (capped per order) so the cash can fund another buy.
+                            # Guard, caps and the order ledger still decide.
+                            from investment_engine.day_trader.trim import build_trim_tickets
+                            _live_rows: list = []
+                            try:
+                                from investment_engine.fetching import fetch_t212_data
+                                _live_rows = (fetch_t212_data({}) or {}).get("all_positions") or []
+                            except Exception as _trim_exc:
+                                print(f"Live profit-trim data unavailable: {_trim_exc}")
+                            # Canonical rows carry the full T212 ticker in
+                            # "symbol", which normalize_ticket maps directly.
+                            _live_trim = build_trim_tickets(
+                                _live_rows,
+                                profit_pct=_live_cfg.execution.profit_trim_min_profit_pct,
+                                trim_pct=_live_cfg.execution.profit_trim_pct,
+                                max_order_eur=_live_cfg.execution.profit_trim_max_order_eur,
+                                min_order_eur=_live_cfg.execution.profit_trim_min_order_eur,
+                            )
+                            for _tsym, _tticket in _live_trim.items():
+                                _live_payload["tickets"][_tsym] = _tticket
+                            if _live_trim:
+                                print(f"Live profit-trim tickets: {', '.join(sorted(_live_trim))}")
                         _live_results = execute_demo_tickets(
                             _live_cfg, _live_payload, _live_client, _live_instruments,
                             db_path=str(ROOT / "data" / "day_trader" / "audit_live.db"),

@@ -39,6 +39,12 @@ class ExecutionConfig:
     max_sell_eur: float = 100.0
     #: Reject dust orders below this EUR notional (0 = no minimum).
     min_order_eur: float = 5.0
+    #: Profit trim: sell part of a winning position to free cash for buys.
+    profit_trim_enabled: bool = True
+    profit_trim_pct: float = 30.0
+    profit_trim_min_profit_pct: float = 10.0
+    profit_trim_max_order_eur: float = 150.0
+    profit_trim_min_order_eur: float = 10.0
     # Per-account toggles (independent of environment)
     demo_enabled: bool = True
     live_enabled: bool = True
@@ -170,6 +176,11 @@ class DayTraderConfig:
                 if exec_raw.get("max_sell_eur") is not None
                 else 100.0,
             min_order_eur=float(exec_raw.get("min_order_eur", 5.0) or 0.0),
+                profit_trim_enabled=bool(exec_raw.get("profit_trim_enabled", True)),
+                profit_trim_pct=float(exec_raw.get("profit_trim_pct", 30.0) or 30.0),
+                profit_trim_min_profit_pct=float(exec_raw.get("profit_trim_min_profit_pct", 10.0) or 10.0),
+                profit_trim_max_order_eur=float(exec_raw.get("profit_trim_max_order_eur", 150.0) or 150.0),
+                profit_trim_min_order_eur=float(exec_raw.get("profit_trim_min_order_eur", 10.0) or 0.0),
                 max_daily_orders=int(exec_raw.get("max_daily_orders", 2) or 2),
                 allowed_sides=list(exec_raw.get("allowed_sides", ["BUY", "SELL"]) or ["BUY", "SELL"]),
                 live_ack=str(exec_raw.get("live_ack", "")),

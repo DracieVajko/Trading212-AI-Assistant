@@ -37,20 +37,31 @@ def _config(**overrides) -> dict:
     return config
 
 
-def test_sizes_fractional_to_all_free_cash() -> None:
-    order = sizing.size_fractional(_plan(), _config(), 100.0)
+def test_sizes_whole_shares_for_brackets() -> None:
+    plan = _plan(symbol="PCG", entry=14.43, stop=13.90, target=14.96)
+    order = sizing.size_fractional(plan, _config(), 100.0)
     qty = float(order["qty"])
-    assert qty == pytest.approx(0.5486)
-    assert qty * 182.27 <= 100.0
+    assert qty == 6  # cash bound: 100 / 14.43 = 6.93 -> 6 whole shares
+    assert qty * 14.43 <= 100.0
     assert order["order_class"] == "bracket"
-    assert order["stop_loss_stop_price"] == "180.56"
-    assert order["take_profit_limit_price"] == "183.98"
+    assert order["stop_loss_stop_price"] == "13.90"
+    assert order["take_profit_limit_price"] == "14.96"
 
 
-def test_four_decimal_precision() -> None:
+def test_quantity_is_a_whole_number_string() -> None:
+    plan = _plan(symbol="PCG", entry=14.43, stop=13.90, target=14.96)
+    order = sizing.size_fractional(plan, _config(), 100.0)
+    assert "." not in order["qty"]
+
+
+def test_fractional_market_order_when_under_one_share() -> None:
+    # CHTR at 182.27: 100 cash buys 0.5486 shares. Pending orders need whole
+    # shares, so the ticket falls back to a plain fractional market order.
     order = sizing.size_fractional(_plan(), _config(), 100.0)
-    decimals = order["qty"].split(".")[-1] if "." in order["qty"] else ""
-    assert len(decimals) <= 4
+    assert float(order["qty"]) == pytest.approx(0.5486)
+    assert "order_class" not in order
+    assert "stop_loss_stop_price" not in order
+    assert order["plan"]["bracket"] is False
 
 
 def test_respects_max_loss_when_cash_is_large() -> None:
@@ -70,8 +81,9 @@ def test_refuses_when_buffer_eats_cash() -> None:
 
 
 def test_refuses_below_minimum_order() -> None:
+    plan = _plan(symbol="PCG", entry=14.43, stop=13.90, target=14.96)
     with pytest.raises(sizing.SizingRefusal, match="minimum"):
-        sizing.size_fractional(_plan(), _config(min_order_usd=1000), 48.88)
+        sizing.size_fractional(plan, _config(min_order_usd=1000), 20.0)
 
 
 def test_refuses_bad_plan_geometry() -> None:
@@ -88,7 +100,7 @@ def test_refuses_low_reward_risk() -> None:
 
 def test_write_orders_shape(tmp_path: Path) -> None:
     path = tmp_path / "trader" / "orders.json"
-    payload = sizing.write_orders(_plan(), _config(), 100.0, path=path)
+    payload = sizing.write_orders(_plan(), _config(max_order_usd=1000), 500.0, path=path)
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved == payload
     assert saved["status"] == "proposed"

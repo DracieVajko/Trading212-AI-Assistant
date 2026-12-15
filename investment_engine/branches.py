@@ -51,21 +51,14 @@ def _position_rows(payload: Any) -> list[dict[str, Any]]:
     return [row for row in (items or []) if isinstance(row, dict)]
 
 
-def demo_snapshot() -> dict[str, Any]:
-    """Build the canonical snapshot shape from the demo account.
+def demo_position_rows(client: Any) -> list[dict[str, Any]]:
+    """EUR-valued position rows from a T212 account client.
 
-    The engine expects ``status``, ``account_summary``, ``cash`` and
-    ``all_positions`` (see ``portfolio/t212_view.py``). Values are in EUR, taken
-    from the broker's own ``walletImpact`` block so no FX guesswork is added.
+    Shared by the demo snapshot and the profit-trim planner: values come from
+    the broker's own ``walletImpact`` block so no FX guesswork is added.
     """
-    client = _demo_client()
-    positions = _position_rows(client.get_positions())
-    summary = client.get_account_summary() or {}
-    if isinstance(summary, dict) and summary.get("status") in ("error", "network_error"):
-        raise RuntimeError(f"demo account summary failed: {summary.get('error')}")
-
     rows: list[dict[str, Any]] = []
-    for pos in positions:
+    for pos in _position_rows(client.get_positions()):
         instrument = pos.get("instrument") or {}
         ticker = str(instrument.get("ticker") or "")
         quantity = float(pos.get("quantity") or 0)
@@ -90,6 +83,21 @@ def demo_snapshot() -> dict[str, Any]:
             "quote_currency": currency,
             "price_unit": currency,
         })
+    return rows
+
+
+def demo_snapshot() -> dict[str, Any]:
+    """Build the canonical snapshot shape from the demo account.
+
+    The engine expects ``status``, ``account_summary``, ``cash`` and
+    ``all_positions`` (see ``portfolio/t212_view.py``). Values are in EUR, taken
+    from the broker's own ``walletImpact`` block so no FX guesswork is added.
+    """
+    client = _demo_client()
+    rows = demo_position_rows(client)
+    summary = client.get_account_summary() or {}
+    if isinstance(summary, dict) and summary.get("status") in ("error", "network_error"):
+        raise RuntimeError(f"demo account summary failed: {summary.get('error')}")
 
     cash_block = summary.get("cash") or {}
     invest_block = summary.get("investments") or {}

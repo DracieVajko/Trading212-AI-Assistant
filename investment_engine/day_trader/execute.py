@@ -332,7 +332,12 @@ def execute_demo_plan(
     if cash_usd is not None and entry_price:
         buffer_pct = float(getattr(getattr(config, "budget", None), "cash_buffer_pct", 0.0) or 0.0)
         available = max(float(cash_usd) * (1.0 - buffer_pct / 100.0), 0.0)
-        max_qty = int(max(available / float(entry_price), 0.0) * 10_000) / 10_000
+        max_qty = max(available / float(entry_price), 0.0)
+        if ticket.get("bracket"):
+            # Bracket orders take whole shares; scaling must not reintroduce
+            # a fraction the broker would reject.
+            max_qty = float(int(max_qty))
+        max_qty = int(max_qty * 10_000) / 10_000
         if max_qty <= 0:
             return {
                 "status": "BLOCKED",

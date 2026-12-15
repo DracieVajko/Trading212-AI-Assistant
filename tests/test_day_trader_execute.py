@@ -98,6 +98,31 @@ def test_execute_demo_plan_allows_unverified_recon_opt_in(tmp_path, monkeypatch)
     assert res["status"] == "PLACED"
 
 
+def test_execute_demo_plan_scales_bracket_to_whole_shares(tmp_path, monkeypatch):
+    from investment_engine.day_trader.execute import execute_demo_plan
+    _allow_unverified_recon(monkeypatch)
+    cfg = _demo_config()
+    cfg.execution.unlimited = True
+    placed: dict = {}
+
+    class FakeClient:
+        environment = "demo"
+        def place_market_order(self, ticker, qty, **k):
+            placed["qty"] = qty
+            return {"id": 125}
+
+    env = {"T212_DEMO_ORDER_ENABLED": "1", "T212_ORDER_ENV": "demo"}
+    res = execute_demo_plan(
+        cfg,
+        {"ticker": "AAPL_US_EQ", "side": "BUY", "quantity": 3,
+         "entry_price": 100.0, "bracket": True},
+        FakeClient(), env=env, db_path=str(tmp_path / "audit.db"), cash_usd=250.0,
+    )
+    assert res["status"] == "PLACED"
+    # 250 EUR * 0.9 buffer = 225 -> 2.25 shares -> 2 whole shares for a bracket.
+    assert placed["qty"] == 2
+
+
 def test_execute_demo_plan_rejects_non_demo_client(tmp_path, monkeypatch):
     from investment_engine.day_trader.execute import execute_demo_plan
     _allow_unverified_recon(monkeypatch)
