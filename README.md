@@ -2,8 +2,9 @@
 
 A local-first portfolio monitoring, AI-assisted investment research and guarded
 execution tool for personal accounts. Deterministic Python does every
-calculation; a local LLM (LM Studio / Ollama, with optional cloud fallback)
-writes the interpretation. Broker data comes from the Trading 212 API.
+calculation; a local LLM (Unsloth Desktop / LM Studio / Ollama, with optional
+cloud fallback) writes the interpretation. Broker data comes from the Trading
+212 API.
 
 The day-trader layer can place **demo and live orders (BUY and SELL)** through
 deterministic gates, per-order/per-sell caps and an order ledger. Live execution
@@ -55,7 +56,11 @@ setting any flag to `0` disables it instantly.
 - **Permanent history** - `history/` stores every trade and AI decision (demo/live separated); cleanup never deletes it
 - **Signal Generation** - BUY/SELL/HOLD with probabilities
 - **Per-Asset News** - 48h filtered news with sentiment analysis
-- **Local AI** - Works with Ollama or LM Studio (Fin-R1, Gemma, GPT-OSS)
+- **Local AI** - Works with Unsloth Desktop, LM Studio or Ollama (Nemotron,
+  Qwythos, Gemma, ...)
+- **Provider management CLI** - switch the primary provider, stage models,
+  local endpoints, fallback priority and see api-key presence from the console
+  (`configure.py providers|provider|model|local-model|priority|toggle`)
 - **Ticker self-healing** - Unresolvable holdings get Yahoo search-API suggestions
   (`failed_tickers.md` + console block with copy-paste `symbol_aliases` fix)
 - **Deterministic Reports** - Markdown + JSON output
@@ -90,11 +95,14 @@ py -3.12 -m pip install -r requirements.txt
 py -3.12 -m playwright install chromium
 ```
 
-### 2. Configure
+### 2. Configure secrets
 ```bash
-cp api.env.example api.env
-# Edit api.env with your T212 API credentials
+py -3.12 scripts/secrets_cli.py init
+# Hidden prompts for your T212 credentials and provider keys.
+# Destination is chosen automatically: outside the project when an agent
+# works in this directory, the project api.env otherwise.
 ```
+`api.env.example` documents every supported key.
 
 ### 3. Configure Portfolio
 
@@ -119,7 +127,7 @@ by default (explicit user approval 2026-11-30). External overrides win
 (set any to `0` before launching to disable live auto-orders). `run_live.bat`
 is kept as a thin wrapper for backward compatibility.
 
-**Full report (requires LM Studio unless all providers fall back to deterministic output):**
+**Full report (requires a local LLM provider - Unsloth Desktop, LM Studio or Ollama - unless all providers fall back to deterministic output):**
 ```bash
 py -3.12 portfolio_ai_assistant.py
 ```
@@ -205,7 +213,7 @@ run_t212_analysis.bat  # T212 analysis only
 - `assets` - Your portfolio assets with symbols, groups, aliases
 - `settings` - Thresholds, AI backends, news settings
 - `symbol_aliases` - T212 internal ticker → Yahoo Finance mappings
-- `ai_backends` - LM Studio / Ollama model configuration
+- `ai_backends` - Unsloth / LM Studio / Ollama model configuration
 
 ### Discovery 2 shortlist (manual tickers)
 
@@ -269,7 +277,7 @@ Key reference (all optional unless noted; placeholders in `api.env.example`):
 | Execution safety | `T212_LIVE_ORDER_ENABLED`, `T212_LIVE_ACK` (never set in shipped configs) |
 | Local AI | `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL`, `LM_STUDIO_CONTEXT_TOKENS`, `LM_STUDIO_MAX_OUTPUT_TOKENS`, `LM_STUDIO_REASONING_EFFORT`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `UNSLOTH_BASE_URL`, `UNSLOTH_MODEL`, `UNSLOTH_API_KEY`, `UNSLOTH_ENABLED`, `MAX_CONCURRENT_MODELS` |
 | Cloud fallback | `GEMINI_API_KEY`, `GEMINI_API_KEY_ALT`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENCODE_ZEN_API_KEY`, `GROQ_API_KEY`, `GROQ_MODEL`, `OMNIROUTE_API_KEY`, `OMNIROUTE_BASE_URL`, `OMNIROUTE_MODEL` |
-| Mode | `PROVIDER`, `EXECUTION_MODE`, `API_ONLY_CHAIN`, `LMSTUDIO_ENABLED`, `API_ONLY`, `LOAD_GUARD` |
+| Mode | `PROVIDER`, `EXECUTION_MODE`, `API_ONLY_CHAIN`, `PROVIDER_PRIORITY`, `LMSTUDIO_ENABLED`, `API_ONLY`, `LOAD_GUARD` |
 | Run limits | `RUN_DEADLINE_SECONDS`, `RUN_WATCHDOG_SECONDS`, `CHAIN_BUDGET_SECONDS`, `PROVIDER_ATTEMPT_MAX_S` |
 | Notifications | `NOTIFY_EMAIL*`, `NOTIFY_NTFY_TOPIC`, `NOTIFY_ON_FAIL`, `NOTIFY_ON_COMPLETE` |
 
@@ -515,6 +523,10 @@ py -3.12 scripts/verify_environment.py   :: preflight incl. matplotlib + pip-che
 
 ## LM Studio setup and local model configuration
 
+LM Studio, Unsloth Desktop (next section) and Ollama are interchangeable
+local backends; pick the primary with `provider` and the order with
+`provider_priority`.
+
 1. Install [LM Studio](https://lmstudio.ai), load one small model, and start
    the local server (`Developer` tab → `http://127.0.0.1:1234/v1`). No API key
    is needed locally.
@@ -544,14 +556,24 @@ Unsloth Desktop serves an OpenAI-compatible API (llama-server underneath) on
 UNSLOTH_BASE_URL=http://127.0.0.1:8888/v1
 UNSLOTH_API_KEY=sk-unsloth-...
 UNSLOTH_MODEL=unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
-# alternative already downloaded here:
-# UNSLOTH_MODEL=empero-ai/Qwythos-9B-Claude-Mythos-5-1M-GGUF
+# alternative served by the same API:
+# UNSLOTH_MODEL=huihui-ai/Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-GGUF
 ```
 
 The exact model ids come from `GET /v1/models`. The default is the Nemotron
 3.5 Bolt E4B GGUF (the model benchmarked best on this machine); the 9B Qwythos
 is a heavier alternative. Unsloth joins the local chain only when a key is
 configured, and it is never part of API-only mode.
+
+Switch provider/model from the console (writes `portfolio_config.json`, never
+shows a key value):
+
+```cmd
+py -3.12 scripts/configure.py providers
+py -3.12 scripts/configure.py provider unsloth
+py -3.12 scripts/configure.py local-model unsloth unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+py -3.12 scripts/configure.py priority unsloth,ollama,lmstudio
+```
 
 ### Per-stage routing (`portfolio_config.json` → `ai_backends`)
 
@@ -575,9 +597,11 @@ compliance and beat a 9B dense model (~5 tok/s, broken JSON) — decisively.
 
 Chain: LM Studio → Ollama (Pi) → Unsloth (local) → Gemini → OpenRouter `:free` → Groq →
 OmniRoute → deterministic fallback. OpenCode Zen is opt-in
-(`OPENCODE_ZEN_IN_CHAIN=1`). The real winner per stage is recorded in
-`run_manifest.json` (`providers_per_stage`). Configure in the `ai_backends`
-section of `portfolio_config.json`.
+(`OPENCODE_ZEN_IN_CHAIN=1`). The order is configurable with
+`provider_priority` (env `PROVIDER_PRIORITY`, or
+`configure.py priority unsloth,ollama,lmstudio`). The real winner per stage is
+recorded in `run_manifest.json` (`providers_per_stage`). Configure in the
+`ai_backends` section of `portfolio_config.json`.
 
 ## Financial calculations
 
@@ -673,10 +697,11 @@ reports/debug/<run_id>/                          # raw dump, recon diagnostics, 
 reports/archive/<run_id>/                        # full copy of current/ for this run
 ```
 
-Provider policy: local-first chain, **LM Studio is the default primary**
-(LM Studio → Ollama on Pi → Unsloth → Gemini → OpenRouter `:free` → Groq → OmniRoute
-→ deterministic fallback). Disable locals with
-`--execution-mode public` / `API_ONLY=1`, or LM Studio alone with
+Provider policy: local-first chain (LM Studio → Ollama → Unsloth → Gemini →
+OpenRouter `:free` → Groq → OmniRoute → deterministic fallback). The primary is
+set with `provider`; reorder the whole chain with `provider_priority`.
+Unsloth Desktop is the usual local pick when LM Studio is not running. Disable
+locals with `--execution-mode public` / `API_ONLY=1`, or LM Studio alone with
 `LMSTUDIO_ENABLED=0`. Every run records the actual winning provider/model
 per stage in `run_manifest.json` (`providers_per_stage`); `provider` is the
 winners summary, `stance` the human portfolio stance.
@@ -690,6 +715,10 @@ Pre-flight checks (offline, no secrets printed):
 py -3.12 scripts/verify_environment.py          :: interpreter, deps, gitignore, syntax
 py -3.12 scripts/verify_environment.py --smoke  :: plus one fast offline test module
 py -3.12 -m pytest tests/ -q                    :: full offline unit suite (includes tests/backtest)
+
+`run_automated.bat` and `run_full_report.bat` call `scripts/preflight.bat`
+first, which runs the same environment check and aborts the run (exit `2`)
+when it fails - a broken environment fails immediately, not 20 minutes in.
 
 Quality gates (dev dependencies from `requirements-dev.txt`; config in
 `pyproject.toml`):
@@ -905,6 +934,14 @@ py -3.12 scripts/configure.py show
 py -3.12 scripts/configure.py set broker alpaca
 py -3.12 scripts/configure.py set environment paper
 py -3.12 scripts/configure.py check
+
+REM providers, models, fallbacks and priority
+py -3.12 scripts/configure.py providers
+py -3.12 scripts/configure.py provider unsloth
+py -3.12 scripts/configure.py model decision unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+py -3.12 scripts/configure.py local-model unsloth huihui-ai/Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-GGUF
+py -3.12 scripts/configure.py priority unsloth,ollama,lmstudio
+py -3.12 scripts/configure.py toggle lmstudio off
 ```
 
 `check` prints only `set` / `missing` for each credential name; it never prints
@@ -996,6 +1033,7 @@ py -3.12 scripts/watchdog.py list
 py -3.12 scripts/watchdog.py start
 py -3.12 scripts/watchdog.py stop
 py -3.12 scripts/watchdog.py status
+py -3.12 scripts/watchdog.py run-now
 ```
 
 - Schedule lives in `watchdog.json` (gitignored): `timezone`, `runs`, `days`,
