@@ -282,6 +282,10 @@ class EngineSettings:
     #: Ordered cloud links for API-only mode. Default keeps the historical
     #: Gemini-only chain; set e.g. "gemini,openrouter,groq,omniroute".
     api_only_chain: str = _env("API_ONLY_CHAIN", "gemini")
+    #: Ordered provider ids for the auto/locals chain (comma list). Empty keeps
+    #: the built-in order. Ids: lmstudio,ollama,unsloth,gemini,gemini_alt,
+    #: openrouter,groq,omniroute,opencode_zen.
+    provider_priority: str = _env("PROVIDER_PRIORITY", "")
     
     # llama.cpp (OpenAI-compatible API on Raspberry Pi 5, port 11435)
     # Tries tailscale IP first, then docker internal. NOTE: the Pi server runs

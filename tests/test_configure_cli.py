@@ -157,6 +157,63 @@ def test_check_reports_presence_only(tmp_path: Path, monkeypatch, capsys) -> Non
     assert "super-secret-value" not in out
 
 
+def test_provider_management_commands(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+
+    assert configure.main(["provider", "unsloth"]) == 0
+    assert configure.main(["model", "decision", "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF"]) == 0
+    assert configure.main(["local-model", "unsloth", "huihui-ai/Qwythos-GGUF"]) == 0
+    assert configure.main(["priority", "unsloth,ollama"]) == 0
+    assert configure.main(["toggle", "lmstudio", "off"]) == 0
+
+    settings = json.loads(config.read_text(encoding="utf-8"))["settings"]
+    assert settings["provider"] == "unsloth"
+    assert settings["decision_model"] == "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF"
+    assert settings["unsloth_model"] == "huihui-ai/Qwythos-GGUF"
+    assert settings["provider_priority"] == "unsloth,ollama"
+    assert settings["lmstudio_enabled"] is False
+
+    assert configure.main(["priority"]) == 0
+    assert "unsloth,ollama" in capsys.readouterr().out
+
+
+def test_provider_management_rejects_unknown(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    assert configure.main(["provider", "mybank"]) == 1
+    assert configure.main(["model", "vibes", "x"]) == 1
+    assert configure.main(["local-model", "gemini", "x"]) == 1
+    assert configure.main(["priority", "unsloth,mybank"]) == 1
+    assert configure.main(["toggle", "gemini", "off"]) == 1
+    assert configure.main(["toggle", "ollama", "maybe"]) == 1
+    assert "must be one of" in capsys.readouterr().err
+
+
+def test_providers_lists_endpoints_and_key_presence(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = _config(tmp_path, {
+        "provider": "unsloth",
+        "unsloth_base_url": "http://127.0.0.1:8888/v1",
+        "unsloth_model": "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
+        "provider_priority": "unsloth,ollama",
+    })
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    empty = tmp_path / "api.env"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("PORTFOLIO_SECRETS_FILE", str(empty))
+    for key in configure.PROVIDER_KEY_NAMES.values():
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("UNSLOTH_API_KEY", "dummy-value")
+
+    assert configure.main(["providers"]) == 0
+    out = capsys.readouterr().out
+    assert "primary provider: unsloth" in out
+    assert "provider priority: unsloth,ollama" in out
+    assert "UNSLOTH_API_KEY: set" in out
+    assert "GEMINI_API_KEY: missing" in out
+    assert "dummy-value" not in out
+
+
 def test_broker_cli_uses_config_default(tmp_path: Path, monkeypatch) -> None:
     from scripts import broker as cli
 

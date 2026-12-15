@@ -14,6 +14,14 @@ Usage:
   py -3.12 scripts/configure.py config set day_trader.execution.max_order_eur 250
   py -3.12 scripts/configure.py config unset day_trader.execution.live_max_order_eur
   py -3.12 scripts/configure.py runs --limit 5
+
+Provider/model management:
+  py -3.12 scripts/configure.py providers
+  py -3.12 scripts/configure.py provider unsloth
+  py -3.12 scripts/configure.py model decision unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+  py -3.12 scripts/configure.py local-model unsloth huihui-ai/Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-GGUF
+  py -3.12 scripts/configure.py priority unsloth,ollama,lmstudio
+  py -3.12 scripts/configure.py toggle lmstudio off
 """
 
 from __future__ import annotations
@@ -58,6 +66,35 @@ SECRET_NAMES = (
 )
 
 _MISSING = object()
+
+# --- provider/model management -------------------------------------------------
+PROVIDER_NAMES = (
+    "auto", "lmstudio", "ollama", "unsloth", "gemini", "gemini_alt",
+    "openrouter", "groq", "omniroute", "opencode_zen",
+)
+STAGE_MODEL_FIELDS = {
+    "decision": "decision_model",
+    "writer": "writer_model",
+    "finance": "finance_model",
+    "thinking": "thinking_model",
+    "fallback": "local_fallback_model",
+}
+#: id -> (enabled field, base-url field, model field, default base URL)
+LOCAL_PROVIDERS = {
+    "lmstudio": ("lmstudio_enabled", "lm_studio_base_url", "lm_studio_model", "http://127.0.0.1:1234/v1"),
+    "ollama": ("ollama_enabled", "ollama_base_url", "ollama_model", "http://127.0.0.1:11434"),
+    "unsloth": ("unsloth_enabled", "unsloth_base_url", "unsloth_model", "http://127.0.0.1:8888/v1"),
+}
+#: id -> environment name of its API key (presence is reported, never the value).
+PROVIDER_KEY_NAMES = {
+    "unsloth": "UNSLOTH_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "gemini_alt": "GEMINI_API_KEY_ALT",
+    "openrouter": "OPENROUTER_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "omniroute": "OMNIROUTE_API_KEY",
+    "opencode_zen": "OPENCODE_ZEN_API_KEY",
+}
 
 
 def _load(path: Path) -> dict:
@@ -309,6 +346,106 @@ def set_value(key: str, value: str) -> int:
     return 0
 
 
+def show_providers() -> int:
+    """Provider/model overview. API keys are reported as set/missing only."""
+    from investment_engine.secrets import load_secrets, secrets_path
+
+    load_secrets()
+    config = _load(CONFIG_PATH)
+    settings = _settings(config)
+    path = secrets_path()
+    print(f"config: {CONFIG_PATH}")
+    print(f"secrets: {path} ({'found' if path.is_file() else 'missing'})")
+    print(f"primary provider: {settings.get('provider', 'auto')}")
+    print(f"execution mode: {settings.get('execution_mode', 'auto')}")
+    print(f"provider priority: {settings.get('provider_priority') or '(built-in order)'}")
+    print("models per stage:")
+    for stage, field in STAGE_MODEL_FIELDS.items():
+        print(f"  {stage:10s} {settings.get(field) or '(default)'}")
+    print("local providers:")
+    for pid, (enabled_field, base_field, model_field, default_base) in LOCAL_PROVIDERS.items():
+        enabled = settings.get(enabled_field, True)
+        print(
+            f"  {pid:10s} {'on ' if enabled else 'off'}  "
+            f"{settings.get(base_field) or default_base}  model={settings.get(model_field) or '(default)'}"
+        )
+    print("api keys (presence only):")
+    for pid, key_name in PROVIDER_KEY_NAMES.items():
+        print(f"  {pid:12s} {key_name}: {'set' if os.getenv(key_name) else 'missing'}")
+    return 0
+
+
+def set_provider(name: str) -> int:
+    name = name.strip().lower()
+    if name not in PROVIDER_NAMES:
+        print(f"configure: provider must be one of {', '.join(PROVIDER_NAMES)}", file=sys.stderr)
+        return 1
+    config = _load(CONFIG_PATH)
+    _settings(config)["provider"] = name
+    _save(CONFIG_PATH, config)
+    print(f"provider: {name}")
+    return 0
+
+
+def set_stage_model(stage: str, model_id: str) -> int:
+    field = STAGE_MODEL_FIELDS.get(stage.strip().lower())
+    if field is None:
+        print(f"configure: model stage must be one of {', '.join(STAGE_MODEL_FIELDS)}", file=sys.stderr)
+        return 1
+    config = _load(CONFIG_PATH)
+    _settings(config)[field] = model_id.strip()
+    _save(CONFIG_PATH, config)
+    print(f"{field}: {model_id.strip()}")
+    return 0
+
+
+def set_local_model(provider: str, model_id: str) -> int:
+    entry = LOCAL_PROVIDERS.get(provider.strip().lower())
+    if entry is None:
+        print(f"configure: local-model supports {', '.join(LOCAL_PROVIDERS)}", file=sys.stderr)
+        return 1
+    config = _load(CONFIG_PATH)
+    _settings(config)[entry[2]] = model_id.strip()
+    _save(CONFIG_PATH, config)
+    print(f"{entry[2]}: {model_id.strip()}")
+    return 0
+
+
+def priority_command(value: str | None) -> int:
+    config = _load(CONFIG_PATH)
+    settings = _settings(config)
+    if value is None:
+        print(settings.get("provider_priority") or "(built-in order)")
+        return 0
+    ids = [part.strip().lower() for part in value.split(",") if part.strip()]
+    known = set(PROVIDER_NAMES) - {"auto"}
+    unknown = [pid for pid in ids if pid not in known]
+    if unknown:
+        print(f"configure: unknown provider id(s): {', '.join(unknown)}; "
+              f"known: {', '.join(sorted(known))}", file=sys.stderr)
+        return 1
+    settings["provider_priority"] = ",".join(ids)
+    _save(CONFIG_PATH, config)
+    print(f"provider_priority: {','.join(ids)}")
+    return 0
+
+
+def toggle_local(provider: str, state: str) -> int:
+    entry = LOCAL_PROVIDERS.get(provider.strip().lower())
+    if entry is None:
+        print(f"configure: toggle supports {', '.join(LOCAL_PROVIDERS)}", file=sys.stderr)
+        return 1
+    enabled = _toggle(state)
+    if enabled is None:
+        print(f"configure: {provider} expects on/off", file=sys.stderr)
+        return 1
+    config = _load(CONFIG_PATH)
+    _settings(config)[entry[0]] = enabled
+    _save(CONFIG_PATH, config)
+    print(f"{entry[0]}: {'on' if enabled else 'off'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -326,6 +463,20 @@ def main(argv: list[str] | None = None) -> int:
             item.add_argument("value")
     runs = sub.add_parser("runs")
     runs.add_argument("--limit", type=int, default=10)
+    sub.add_parser("providers")
+    provider = sub.add_parser("provider")
+    provider.add_argument("name")
+    model = sub.add_parser("model")
+    model.add_argument("stage")
+    model.add_argument("model_id")
+    local = sub.add_parser("local-model")
+    local.add_argument("provider_name")
+    local.add_argument("model_id")
+    priority = sub.add_parser("priority")
+    priority.add_argument("value", nargs="?", default=None)
+    toggle = sub.add_parser("toggle")
+    toggle.add_argument("provider_name")
+    toggle.add_argument("state")
     args = parser.parse_args(argv)
 
     try:
@@ -339,6 +490,18 @@ def main(argv: list[str] | None = None) -> int:
             return config_command(args.action, args.path, getattr(args, "value", None))
         if args.command == "runs":
             return list_runs(args.limit)
+        if args.command == "providers":
+            return show_providers()
+        if args.command == "provider":
+            return set_provider(args.name)
+        if args.command == "model":
+            return set_stage_model(args.stage, args.model_id)
+        if args.command == "local-model":
+            return set_local_model(args.provider_name, args.model_id)
+        if args.command == "priority":
+            return priority_command(args.value)
+        if args.command == "toggle":
+            return toggle_local(args.provider_name, args.state)
     except (ValueError, OSError) as exc:
         print(f"configure: {exc}", file=sys.stderr)
         return 1

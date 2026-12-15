@@ -243,3 +243,39 @@ def test_gemini_error_never_leaks_the_key(monkeypatch) -> None:
     message = str(excinfo.value)
     assert "SECRETKEY123" not in message
     assert "<redacted>" in message or "ConnectionError" in message
+
+
+def test_provider_priority_reorders_the_chain() -> None:
+    settings = _settings(
+        gemini_api_key="g",
+        unsloth_api_key="k",
+        provider_priority="gemini,unsloth",
+    )
+    chain = ProviderFactory.create(settings)
+    assert chain.name == "Chain(Gemini->Unsloth)"
+
+
+def test_provider_priority_empty_keeps_builtin_order() -> None:
+    chain = ProviderFactory.create(_settings(gemini_api_key="g", unsloth_api_key="k"))
+    assert chain.name == "Chain(Unsloth->Gemini)"
+
+
+def test_order_by_priority_pure() -> None:
+    from investment_engine.providers.factory import order_by_priority, provider_id
+
+    class _P:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+    providers = [_P("LM Studio"), _P("Ollama"), _P("Unsloth"), _P("Gemini")]
+    assert [p.name for p in order_by_priority(providers, "unsloth,lmstudio")] == [
+        "Unsloth", "LM Studio", "Ollama", "Gemini",
+    ]
+    # Unknown ids are ignored; unlisted providers keep their relative order.
+    assert [p.name for p in order_by_priority(providers, "nope,gemini")] == [
+        "Gemini", "LM Studio", "Ollama", "Unsloth",
+    ]
+    assert [p.name for p in order_by_priority(providers, "")] == [p.name for p in providers]
+    assert provider_id("GeminiAlt") == "gemini_alt"
+    assert provider_id("LM Studio") == "lmstudio"
+    assert provider_id("OpenCodeZen") == "opencode_zen"

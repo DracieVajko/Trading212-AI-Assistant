@@ -22,6 +22,48 @@ from investment_engine.providers.permissions import API_ONLY_DISABLED
 
 logger = logging.getLogger(__name__)
 
+#: Canonical provider ids accepted by PROVIDER_PRIORITY (order = built-in order).
+PROVIDER_IDS = (
+    "lmstudio", "ollama", "unsloth", "gemini", "gemini_alt",
+    "openrouter", "groq", "omniroute", "opencode_zen",
+)
+
+_PROVIDER_ID_BY_NAME = {
+    "lmstudio": "lmstudio",
+    "ollama": "ollama",
+    "unsloth": "unsloth",
+    "gemini": "gemini",
+    "geminialt": "gemini_alt",
+    "openrouter": "openrouter",
+    "groq": "groq",
+    "omniroute": "omniroute",
+    "opencodezen": "opencode_zen",
+    "llamacpp": "llamacpp",
+}
+
+
+def provider_id(display_name: str) -> str:
+    """Normalize a provider display name ("LM Studio") to its config id."""
+    key = "".join(ch for ch in str(display_name).lower() if ch.isalnum())
+    return _PROVIDER_ID_BY_NAME.get(key, key)
+
+
+def order_by_priority(providers: list, priority: str = "") -> list:
+    """Reorder providers by PROVIDER_PRIORITY; unknown ids are ignored.
+
+    Providers not mentioned keep their relative order after the listed ones.
+    Empty priority returns the input order unchanged.
+    """
+    wanted = [part.strip().lower() for part in str(priority or "").split(",") if part.strip()]
+    if not wanted:
+        return list(providers)
+    by_id: dict[str, object] = {}
+    for provider in providers:
+        by_id.setdefault(provider_id(provider.name), provider)
+    ordered = [by_id.pop(pid) for pid in wanted if pid in by_id]
+    ordered.extend(by_id.values())
+    return ordered
+
 
 def _ollama_think(settings) -> bool | None:
     """Parse OLLAMA_THINK: None = don't send, else explicit boolean."""
@@ -155,6 +197,7 @@ class ProviderFactory:
                 chain.append(ProviderFactory._unsloth(settings))
             except Exception:
                 logger.debug("best-effort ignore")
+        chain = order_by_priority(chain, getattr(settings, "provider_priority", ""))
         if len(chain) == 1:
             return chain[0]
         if chain:
@@ -330,6 +373,9 @@ class ProviderFactory:
 
         # Note: OpenCode Zen is opt-in (OPENCODE_ZEN_IN_CHAIN=1).
         # Available explicitly with PROVIDER=opencode_zen regardless.
+
+        # User priority order (PROVIDER_PRIORITY) wins over the built-in order.
+        chain = order_by_priority(chain, getattr(settings, "provider_priority", ""))
 
         # Filter only key-based providers when key missing; keep local providers (LMStudio/llama.cpp/Ollama) even if not currently reachable
         filtered: list[BaseLLMProvider] = []
