@@ -56,7 +56,17 @@ impl EngineConfig {
     }
 
     pub fn load_or_default<P: AsRef<std::path::Path>>(path: P) -> AnyhowResult<Self> {
-        Ok(Self::load(path).unwrap_or_default())
+        match Self::load(path) {
+            Ok(cfg) => Ok(cfg),
+            Err(e) => {
+                let msg = e.to_string();
+                // A missing file is normal: use defaults silently.
+                if !msg.contains("No such file") && !msg.contains("not found") {
+                    tracing::warn!(error = %msg, "config failed to load; check its syntax");
+                }
+                Ok(Self::default())
+            }
+        }
     }
 
     pub fn validate(&self) -> AnyhowResult<()> {
@@ -443,6 +453,9 @@ pub struct PortfolioState {
     pub currency_exposure: HashMap<String, Decimal>,
     pub last_updated: DateTime<Utc>,
     pub base_currency: String,
+    /// Realized P&L from positions that were fully closed and removed.
+    #[serde(default)]
+    pub realized_pnl_carry: Decimal,
 }
 
 impl PortfolioState {
@@ -461,6 +474,7 @@ impl PortfolioState {
             currency_exposure: HashMap::new(),
             last_updated: Utc::now(),
             base_currency: bc,
+            realized_pnl_carry: Decimal::ZERO,
         }
     }
 
@@ -468,7 +482,7 @@ impl PortfolioState {
         self.invested = self.positions.values().map(|p| p.market_value).sum();
         self.total_value = self.cash + self.invested;
         self.unrealized_pnl = self.positions.values().map(|p| p.unrealized_pnl).sum();
-        self.realized_pnl = self.positions.values().map(|p| p.realized_pnl).sum();
+        self.realized_pnl = self.positions.values().map(|p| p.realized_pnl).sum::<Decimal>() + self.realized_pnl_carry;
         self.sector_allocation.clear();
         for p in self.positions.values() {
             if let Some(s) = &p.sector {
@@ -3149,7 +3163,13 @@ impl Storage {
             return Ok(HashMap::new());
         }
         let text = tokio::fs::read_to_string(&path).await?;
-        Ok(serde_json::from_str(&text).unwrap_or_default())
+        match serde_json::from_str(&text) {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                tracing::warn!(path = %path.display(), error = %e, "positions file is corrupt; starting empty (a backup is kept on next save)");
+                Ok(HashMap::new())
+            }
+        }
     }
 
     pub async fn save_positions(
@@ -3696,8 +3716,11 @@ impl AlertStore {
     pub async fn set(&self, rule: AlertRule) {
         let mut rules = self.rules.write().await;
         rules.insert(rule.symbol.clone(), rule);
-        if let Ok(text) = serde_json::to_string_pretty(&*rules) {
-            let _ = std::fs::write(&self.path, text);
+        match serde_json::to_string_pretty(&*rules) {
+            Ok(text) => if let Err(e) = std::fs::write(&self.path, text) {
+                tracing::warn!(path = %self.path.display(), error = %e, "alert rule was not persisted");
+            },
+            Err(e) => tracing::warn!(error = %e, "alert rules could not be serialized"),
         }
     }
 
@@ -3956,159 +3979,6 @@ pub struct NewsItem {
     pub published_at: DateTime<Utc>,
 }
 
-// ==================== ERRORS ====================
-
-#[derive(thiserror::Error, Debug)]
-pub enum ConfigError {
-    #[error("Load: {0}")]
-    Load(#[from] config::ConfigError),
-    #[error("Validation: {0}")]
-    Validation(String),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum PortfolioError {
-    #[error("Not found: {0}")]
-    NotFound(String),
-    #[error("Invalid quantity: {0}")]
-    InvalidQuantity(String),
-    #[error("Insufficient funds: {0}")]
-    InsufficientFunds(String),
-    #[error("Storage: {0}")]
-    Storage(#[from] StorageError),
-    #[error("Market: {0}")]
-    Market(#[from] MarketError),
-    #[error("Serde: {0}")]
-    Serde(#[from] serde_json::Error),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum MarketError {
-    #[error("Provider: {0}")]
-    Provider(String),
-    #[error("Rate limited: {0}s")]
-    RateLimited(u64),
-    #[error("Not found: {0}")]
-    NotFound(String),
-    #[error("Network: {0}")]
-    Network(#[from] reqwest::Error),
-    #[error("Cache: {0}")]
-    Cache(String),
-    #[error("Serde: {0}")]
-    Serde(#[from] serde_json::Error),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum SignalError {
-    #[error("Insufficient data: {0}")]
-    Insufficient(String),
-    #[error("Calculation: {0}")]
-    Calc(String),
-    #[error("Market: {0}")]
-    Market(#[from] MarketError),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum ReportError {
-    #[error("Render: {0}")]
-    Render(String),
-    #[error("IO: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Serde: {0}")]
-    Serde(#[from] serde_json::Error),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum StorageError {
-    #[error("Database: {0}")]
-    Db(String),
-    #[error("Not found: {0}")]
-    NotFound(String),
-    #[error("IO: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Serde: {0}")]
-    Serde(#[from] serde_json::Error),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum TraderError {
-    #[error("Invalid: {0}")]
-    Invalid(String),
-    #[error("Risk: {0}")]
-    Risk(String),
-    #[error("Funds: {0}")]
-    Funds(String),
-    #[error("Market: {0}")]
-    Market(String),
-    #[error("Portfolio: {0}")]
-    Portfolio(#[from] PortfolioError),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum RiskError {
-    #[error("Calculation: {0}")]
-    Calc(String),
-    #[error("Insufficient data: {0}")]
-    Insufficient(String),
-    #[error("Portfolio: {0}")]
-    Portfolio(#[from] PortfolioError),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum BrokerError {
-    #[error("Auth: {0}")]
-    Auth(String),
-    #[error("Rejected: {0}")]
-    Rejected(String),
-    #[error("Funds: {0}")]
-    Funds(String),
-    #[error("Closed: {0}")]
-    Closed(String),
-    #[error("Rate: {0}s")]
-    Rate(u64),
-    #[error("Network: {0}")]
-    Network(#[from] reqwest::Error),
-    #[error("Not connected: {0}")]
-    NotConnected(String),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum EarningsError {
-    #[error("Fetch: {0}")]
-    Fetch(String),
-    #[error("Not found: {0}")]
-    NotFound(String),
-}
-
-#[derive(thiserror::Error, Debug)]
-pub enum EngineError {
-    #[error("Config: {0}")]
-    Config(#[from] ConfigError),
-    #[error("Portfolio: {0}")]
-    Portfolio(#[from] PortfolioError),
-    #[error("Market: {0}")]
-    Market(#[from] MarketError),
-    #[error("Signal: {0}")]
-    Signal(#[from] SignalError),
-    #[error("Report: {0}")]
-    Report(#[from] ReportError),
-    #[error("Storage: {0}")]
-    Storage(#[from] StorageError),
-    #[error("Trader: {0}")]
-    Trader(#[from] TraderError),
-    #[error("Risk: {0}")]
-    Risk(#[from] RiskError),
-    #[error("Broker: {0}")]
-    Broker(#[from] BrokerError),
-    #[error("Earnings: {0}")]
-    Earnings(#[from] EarningsError),
-    #[error("IO: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Serde: {0}")]
-    Serde(#[from] serde_json::Error),
-}
-
-pub type Result<T> = std::result::Result<T, EngineError>;
 
 // ==================== TESTS ====================
 
