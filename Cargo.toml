@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/invest-core",
+    "crates/invest-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["DracieVajko"]
+
+[workspace.dependencies]
+# Core
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+chrono = { version = "0.4", features = ["clock", "std", "serde"] }
+anyhow = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
+tracing = { version = "0.1", features = ["std"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "chrono"] }
+clap = { version = "4", features = ["derive", "env"] }
+config = { version = "0.14", features = ["yaml", "toml"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# HTTP/Networking
+reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream", "multipart", "gzip"] }
+
+# Data processing
+
+# Database
+dirs = "5"
+num-traits = "0.2"
+
+# MCP
+async-trait = "0.1"
+strum = { version = "0.26", features = ["derive"] }
+
+# Cindy plugin bridge
+
+# File watching
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 0
+debug = true
