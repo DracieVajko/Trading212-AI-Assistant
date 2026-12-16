@@ -34,7 +34,7 @@ commit SHAs instead of floating tags.
 | semgrep | 1.189.0 | `p/security-audit` + `p/secrets`, 117 rules, 462 tracked files | 0 findings |
 | cargo-audit | (RustSec DB, 2026) | `desktop/portfolio-console/Cargo.lock` | 0 vulnerabilities; 5 unmaintained crates; 1 yanked crate |
 | OSV API | osv.dev | 21 direct Python deps at installed versions | 0 vulnerable packages |
-| pip-audit | latest | `requirements.txt`, `requirements-dev.txt` | started; full transitive resolution did not finish in time on this network (see G) |
+| pip-audit | latest | installed site-packages (all transitive deps), OSV service | 0 known vulnerabilities (exit 0) |
 | pytest | baseline | full offline suite | 1563 passed, 2 skipped |
 
 Manual review covered: subprocess/shell use, SQL construction, zip extraction,
@@ -111,12 +111,11 @@ web scanning was out of scope. No Docker/Kubernetes/Terraform files exist.
 - `gitleaks dir` / `gitleaks git` → only placeholder hits plus F-01 (documented).
 - `cargo audit --file desktop/portfolio-console/Cargo.lock --json` → vulnerabilities: 0.
 - OSV API queries for 21 direct Python packages → no vulnerable versions.
-- `pip-audit -r requirements.txt` / `-r requirements-dev.txt` → attempted; resolution too slow on this network, results pending (not claimed as passed).
+- `pip-audit --path <user site-packages> --vulnerability-service osv` → **No known vulnerabilities found (exit 0)**. The `-r requirements.txt` resolution mode hung on this network and was abandoned; auditing the installed environment covers the same packages transitively.
 
 ## H. Recommendations
 
 1. Rotate the Gemini key and purge the two old artifacts (F-01).
-2. Re-run `pip-audit -r requirements.txt` on a faster network to close the transitive audit.
-3. Optional: validate zip member names on import (F-04).
-4. Keep LLM output non-executable and continue validating it against schemas.
-5. Track replacements for the unmaintained Rust GUI dependencies when upstream offers them.
+2. Optional: validate zip member names on import (F-04).
+3. Keep LLM output non-executable and continue validating it against schemas.
+4. Track replacements for the unmaintained Rust GUI dependencies when upstream offers them.
