@@ -6,6 +6,7 @@ whether a variable is set (True/False) and points at the secrets file.
 Usage:
   py -3.12 scripts/configure.py show
   py -3.12 scripts/configure.py check
+  py -3.12 scripts/configure.py menu
   py -3.12 scripts/configure.py set broker alpaca
   py -3.12 scripts/configure.py set environment paper|live
   py -3.12 scripts/configure.py set demo on|off
@@ -29,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +42,8 @@ if str(ROOT) not in sys.path:
 CONFIG_PATH = ROOT / "portfolio_config.json"
 WATCHDOG_PATH = ROOT / "watchdog.json"
 REPORTS_DIR = ROOT / "reports"
+TRAINING_DIR = ROOT / "training_pack"
+PACK_REPO = ROOT.parent / "portfolio-training-pack"
 
 BROKER_NAMES = ("manual", "alpaca", "ibkr", "saxo", "t212")
 ENVIRONMENTS = ("paper", "live")
@@ -446,11 +450,198 @@ def toggle_local(provider: str, state: str) -> int:
     return 0
 
 
+def _menu_ask(prompt: str) -> str | None:
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+
+
+def _training_packs(base: Path | None = None) -> list[tuple[str, Path]]:
+    """Local packs as (version, path), newest version first."""
+    folder = Path(base or TRAINING_DIR)
+    entries: list[tuple[str, Path]] = []
+    if not folder.is_dir():
+        return entries
+    for child in folder.iterdir():
+        if child.is_dir() and child.name.startswith("v"):
+            entries.append((child.name[1:], child))
+        elif child.is_file() and child.name.startswith("training_pack_") and child.suffix == ".zip":
+            entries.append((child.stem[len("training_pack_"):], child))
+    entries.sort(key=lambda entry: entry[0], reverse=True)
+    return entries
+
+
+def _published_pack(repo: Path | None = None) -> str:
+    """Version in the private pack repo's latest.json ('' when unavailable)."""
+    latest = Path(repo or PACK_REPO) / "latest.json"
+    try:
+        return str(json.loads(latest.read_text(encoding="utf-8")).get("version") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def export_training_pack(version: str | None = None) -> int:
+    """Export a sanitized pack from local data into training_pack/."""
+    from investment_engine.product import training_pack as pack
+
+    version = (version or datetime.now().strftime("%Y-%m-%d")).strip()
+    out_dir = TRAINING_DIR / f"v{version}"
+    result = pack.export_pack(out_dir, pack_version=version)
+    counts = result["manifest"]["counts"]
+    print(f"exported {version}: {result['zip']}")
+    print("  " + ", ".join(f"{name}={count}" for name, count in counts.items()))
+    return 0
+
+
+def import_training_pack(path: Path, license_path: str | None = None) -> int:
+    """Merge one pack into data/training_pack.db (idempotent)."""
+    from investment_engine.product import training_pack as pack
+
+    summary = pack.import_pack(path, license_path=license_path)
+    print(f"imported {summary['pack_version']}: inserted={summary['inserted']} "
+          f"signals={summary['signal_outcomes']} scores={summary['trade_scores']} "
+          f"decisions={summary['decision_outcomes']} strategies={summary['strategy_runs']}")
+    return 0
+
+
+def publish_training_pack(version: str, *, yes: bool = False) -> int:
+    """Dry-run (or with yes: commit + push) one pack to the private pack repo."""
+    archive = TRAINING_DIR / f"training_pack_{version}.zip"
+    if not archive.is_file():
+        print(f"pack not found: {archive}", file=sys.stderr)
+        return 1
+    if not (PACK_REPO / ".git").exists():
+        print(f"pack repo not found: {PACK_REPO}", file=sys.stderr)
+        return 1
+    command = [sys.executable, str(ROOT / "scripts" / "publish_training_pack.py"),
+               "--pack", str(archive), "--repo", str(PACK_REPO), "--version", version]
+    if yes:
+        command.append("--yes")
+    return subprocess.run(command, cwd=str(ROOT)).returncode
+
+
+def training_menu() -> int:
+    """Interactive training-data menu: export, merge-import, publish."""
+    if not sys.stdin.isatty():
+        print("configure: menu needs an interactive terminal", file=sys.stderr)
+        return 2
+    while True:
+        packs = _training_packs()
+        print()
+        print(f"training packs ({TRAINING_DIR}):")
+        for version, path in packs[:10]:
+            print(f"  {version:<12} {path.name}")
+        if not packs:
+            print("  (none)")
+        print(f"published latest: {_published_pack() or '(none)'} ({PACK_REPO})")
+        print("  1) export a new pack from local data")
+        print("  2) import one pack into data/training_pack.db (merge)")
+        print("  3) import every local pack (merge all)")
+        print("  4) publish the newest pack (dry-run)")
+        print("  5) publish the newest pack (confirm + push)")
+        print("  0) back")
+        choice = _menu_ask("Choice [0-5]: ")
+        if choice is None or choice == "0":
+            return 0
+        try:
+            if choice == "1":
+                default = datetime.now().strftime("%Y-%m-%d")
+                version = _menu_ask(f"version [{default}]: ") or None
+                export_training_pack(version)
+            elif choice in ("2", "3"):
+                if not packs:
+                    print("no local packs")
+                    continue
+                if choice == "2":
+                    raw = _menu_ask(f"pack number [1-{len(packs)}]: ")
+                    try:
+                        targets = [packs[int(raw) - 1]]
+                    except (TypeError, ValueError, IndexError):
+                        print("invalid pack number")
+                        continue
+                else:
+                    targets = packs
+                for _, path in targets:
+                    import_training_pack(path)
+            elif choice in ("4", "5"):
+                if not packs:
+                    print("no local packs")
+                    continue
+                version = packs[0][0]
+                if choice == "5":
+                    answer = _menu_ask(f"commit and push {version}? [y/N]: ") or ""
+                    if answer.lower() not in ("y", "yes"):
+                        continue
+                    publish_training_pack(version, yes=True)
+                else:
+                    publish_training_pack(version)
+        except (ValueError, OSError) as exc:
+            print(f"configure: {exc}", file=sys.stderr)
+
+
+def menu() -> int:
+    """Interactive menu for every non-secret setting."""
+    if not sys.stdin.isatty():
+        print("configure: menu needs an interactive terminal", file=sys.stderr)
+        return 2
+    while True:
+        print()
+        show()
+        print("  1) broker / environment      2) demo on/off")
+        print("  3) live on/off               4) providers")
+        print("  5) provider priority         6) toggle local provider")
+        print("  7) stage model               8) settings path (get/set/unset)")
+        print("  9) recent runs              10) training data")
+        print(" 11) scheduler (watchdog)      0) exit")
+        choice = _menu_ask("Choice: ")
+        if choice is None or choice == "0":
+            return 0
+        if choice == "1":
+            key = _menu_ask("broker or environment: ")
+            value = _menu_ask("value: ")
+            if key and value:
+                set_value(key, value)
+        elif choice in ("2", "3"):
+            state = _menu_ask("on/off: ") or ""
+            set_value("demo" if choice == "2" else "live", state)
+        elif choice == "4":
+            show_providers()
+        elif choice == "5":
+            value = _menu_ask("priority (empty shows): ")
+            priority_command(value or None)
+        elif choice == "6":
+            name = _menu_ask("local provider: ")
+            state = _menu_ask("on/off: ")
+            if name and state:
+                toggle_local(name, state)
+        elif choice == "7":
+            stage = _menu_ask("stage: ")
+            model_id = _menu_ask("model id: ")
+            if stage and model_id:
+                set_stage_model(stage, model_id)
+        elif choice == "8":
+            action = _menu_ask("get/set/unset: ")
+            path = _menu_ask("path (e.g. settings.day_trader.execution.max_order_eur): ")
+            if action and path:
+                value = _menu_ask("value: ") if action == "set" else None
+                config_command(action, path, value)
+        elif choice == "9":
+            list_runs()
+        elif choice == "10":
+            training_menu()
+        elif choice == "11":
+            from scripts import watchdog
+            watchdog.menu(watchdog.load_config(), watchdog.CONFIG_PATH)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("show")
     sub.add_parser("check")
+    sub.add_parser("menu")
     setter = sub.add_parser("set")
     setter.add_argument("key")
     setter.add_argument("value")
@@ -484,6 +675,8 @@ def main(argv: list[str] | None = None) -> int:
             return show()
         if args.command == "check":
             return check()
+        if args.command == "menu":
+            return menu()
         if args.command == "set":
             return set_value(args.key, args.value)
         if args.command == "config":

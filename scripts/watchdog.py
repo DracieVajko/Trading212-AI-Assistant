@@ -11,6 +11,7 @@ Usage:
   py -3.12 scripts/watchdog.py stop
   py -3.12 scripts/watchdog.py status
   py -3.12 scripts/watchdog.py run-now
+  py -3.12 scripts/watchdog.py menu
 """
 
 from __future__ import annotations
@@ -283,6 +284,109 @@ def daemon(config: dict, *, max_wait_seconds: int = 10) -> int:
         _release_lock()
 
 
+def _menu_ask(prompt: str) -> str | None:
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+
+
+def _read_pid() -> tuple[int, bool]:
+    """(pid, running) from the pid file; (0, False) when absent or stale."""
+    if not PID_PATH.is_file():
+        return 0, False
+    try:
+        pid = int(PID_PATH.read_text(encoding="utf-8").strip() or 0)
+    except (ValueError, OSError):
+        return 0, False
+    return pid, pid > 0 and _pid_alive(pid)
+
+
+def _spawn_daemon() -> None:
+    """Start the scheduler in the background (the menu must not block)."""
+    kwargs: dict = {"cwd": str(ROOT)}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "start"], **kwargs)
+    print("watchdog: start requested (background)")
+
+
+def menu(config: dict, path: Path = CONFIG_PATH) -> int:
+    """Interactive scheduler menu; every change is saved immediately."""
+    if not sys.stdin.isatty():
+        print("watchdog: menu needs an interactive terminal", file=sys.stderr)
+        return 2
+    tz = ZoneInfo(str(config.get("timezone") or DEFAULT_CONFIG["timezone"]))
+    while True:
+        pid, running = _read_pid()
+        target = next_run(datetime.now(tz), config)
+        print()
+        print(f"scheduler: {path}")
+        print(f"  timezone {config.get('timezone')}   days {','.join(config.get('days') or [])}")
+        print(f"  command  {config.get('command')}")
+        print(f"  runs     {', '.join(config.get('runs') or []) or '(none)'}")
+        print(f"  daemon   {'running pid=' + str(pid) if running else 'stopped'}")
+        print(f"  next     {target.isoformat() if target else 'n/a'}")
+        print("  1) add run time      2) remove run time")
+        print("  3) set days          4) set command")
+        print("  5) start daemon      6) stop daemon")
+        print("  7) run now           8) show config")
+        print("  0) exit")
+        choice = _menu_ask("Choice [0-8]: ")
+        if choice is None or choice in ("0", "q", "quit", "exit"):
+            return 0
+        if choice == "1":
+            value = _menu_ask("time HH:MM: ")
+            if not value:
+                continue
+            try:
+                _parse_time(value)
+            except ValueError as exc:
+                print(exc)
+                continue
+            config["runs"] = sorted({*(config.get("runs") or []), value})
+            save_config(config, path)
+            print("runs:", ", ".join(config["runs"]))
+        elif choice == "2":
+            value = _menu_ask("time HH:MM: ")
+            if not value:
+                continue
+            config["runs"] = [t for t in config.get("runs") or [] if t != value]
+            save_config(config, path)
+            print("runs:", ", ".join(config["runs"]) or "(none)")
+        elif choice == "3":
+            value = _menu_ask("days (mon,tue,...): ") or ""
+            days = [d.strip().lower()[:3] for d in value.split(",") if d.strip()]
+            days = [d for d in days if d in _DAY_KEYS]
+            if not days:
+                print("no valid days (use mon,tue,wed,thu,fri,sat,sun)")
+                continue
+            config["days"] = days
+            save_config(config, path)
+            print("days:", ", ".join(days))
+        elif choice == "4":
+            value = _menu_ask("command: ")
+            if value:
+                config["command"] = value
+                save_config(config, path)
+                print("command:", value)
+        elif choice == "5":
+            _spawn_daemon()
+        elif choice == "6":
+            RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+            STOP_PATH.write_text("stop", encoding="utf-8")
+            print("watchdog: stop requested")
+        elif choice == "7":
+            if (_menu_ask("Run the full scheduled command now? [y/N]: ") or "").lower() in ("y", "yes"):
+                print("running now (this can take a while)...")
+                print("exit:", run_once(config))
+        elif choice == "8":
+            print(json.dumps(config, indent=2, ensure_ascii=False))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(CONFIG_PATH))
@@ -296,6 +400,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stop")
     sub.add_parser("status")
     sub.add_parser("run-now")
+    sub.add_parser("menu")
     args = parser.parse_args(argv)
 
     path = Path(args.config)
@@ -320,6 +425,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         print(json.dumps(config, indent=2, ensure_ascii=False))
         return 0
+    if args.command == "menu":
+        return menu(config, path)
     if args.command == "run-now":
         return run_once(config)
     if args.command == "stop":

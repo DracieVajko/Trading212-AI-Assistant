@@ -411,6 +411,30 @@ def main() -> int:
                              "locals (local endpoints only + deterministic fallback). Overrides config.")
     parser.add_argument("--api-only", action="store_true",
                         help="Shorthand for --execution-mode public.")
+    parser.add_argument("--provider-config", action="store_true",
+                        help="Show provider settings (enabled, endpoint, model) and exit.")
+    parser.add_argument("--provider-menu", action="store_true",
+                        help="Open the interactive provider menu (enable/disable, endpoints, "
+                             "models, probe) and exit.")
+    parser.add_argument("--provider", default=None,
+                        help="Preferred provider for runs: auto (chain) or one id "
+                             "(unsloth, lmstudio, ollama, gemini, openrouter, groq, omniroute, "
+                             "opencode_zen, llamacpp). Saved to the config file.")
+    parser.add_argument("--enable-provider", action="append", metavar="ID",
+                        help="Enable a provider in the config file (repeatable, comma list ok).")
+    parser.add_argument("--disable-provider", action="append", metavar="ID",
+                        help="Disable a provider in the config file (repeatable, comma list ok).")
+    parser.add_argument("--provider-endpoint", action="append", metavar="ID=URL",
+                        help="Set a provider endpoint base URL in the config file.")
+    parser.add_argument("--provider-model", action="append", metavar="ID=MODEL",
+                        help="Set a provider's exact model id in the config file.")
+    parser.add_argument("--set", action="append", metavar="KEY=VALUE",
+                        help="Set any non-secret settings key in the config file "
+                             "(e.g. --set request_timeout_seconds=300).")
+    parser.add_argument("--probe", action="store_true",
+                        help="Probe provider endpoints (GET /models) after applying changes.")
+    parser.add_argument("--no-probe", action="store_true",
+                        help="Skip the automatic probe after a model/endpoint change.")
     parser.add_argument("--preflight", action="store_true",
                         help="Run a quick cloud-provider connectivity check before the full pipeline.")
     parser.add_argument("--t212-csv", default="",
@@ -469,6 +493,19 @@ def main() -> int:
         load_secrets()
     except Exception:
         pass
+    # Provider/model/endpoint CLI (persisted into the config file): apply and
+    # exit without running a report. See investment_engine/providers/config_cli.py.
+    try:
+        from investment_engine.providers.config_cli import handle_provider_cli
+        _provider_exit = handle_provider_cli(args, config_path, config)
+    except Exception as _prov_exc:
+        print(f"ERROR: provider config: {_prov_exc}", file=sys.stderr)
+        return 2
+    if _provider_exit is not None:
+        return _provider_exit
+    if getattr(args, "provider_menu", False):
+        from investment_engine.providers.config_cli import provider_menu
+        return provider_menu(config_path, config)
     from investment_engine.history import runtime_mode
     import os as _os_mode
     if args.day_trader_mirror_demo:

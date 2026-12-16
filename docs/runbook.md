@@ -46,6 +46,27 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
     py -3.12 scripts/ml_baseline.py --features features.csv --labels labels.csv --output reports/ml_baseline.md
     ```
     Backtest results are advisory research only — they never reach the broker.
+15. Provider / model / endpoint settings (persisted into `portfolio_config.json`, then exits):
+    ```cmd
+    py -3.12 portfolio_ai_assistant.py --provider-config            REM show enabled, endpoint, model
+    py -3.12 portfolio_ai_assistant.py --provider-menu              REM interactive menu
+    py -3.12 portfolio_ai_assistant.py --disable-provider ollama    REM toggle any provider
+    py -3.12 portfolio_ai_assistant.py --provider-model unsloth=my-model --probe
+    py -3.12 portfolio_ai_assistant.py --provider-endpoint groq=https://api.groq.com/openai/v1
+    py -3.12 portfolio_ai_assistant.py --set request_timeout_seconds=300
+    ```
+    A model/endpoint change probes the endpoint by default (`--no-probe` skips,
+    `--probe` forces it for every listed provider). API keys are never written
+    or shown here — they stay in `api.env`.
+16. API keys for Trading 212 / LLM providers / other platforms:
+    `py -3.12 scripts/secrets_cli.py menu` (hidden prompt, values never echoed;
+    `init`, `set KEY`, `status`, `check` and `path` work without the menu).
+17. Scheduled runs: `py -3.12 scripts/watchdog.py menu` (add/remove run times,
+    days, command, start/stop the daemon, run now).
+18. Everything non-secret in one menu: `py -3.12 scripts/configure.py menu`
+    (broker/environment, demo/live toggles, providers, any settings path,
+    runs, training data export/import/publish, scheduler). The same actions
+    work as subcommands (`set`, `config get|set|unset`, `providers`, …).
 
 Exit codes: `0` ok · `1` report/LLM-stage failure · `2` config/flag error.
 `scripts/verify_environment.py`: `0` ok · `1` missing core · `2` secrets exposed.

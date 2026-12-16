@@ -12,6 +12,7 @@ printed. The destination is chosen with ``--scope``:
 Usage:
   py -3.12 scripts/secrets_cli.py init [--scope auto|project|user]
   py -3.12 scripts/secrets_cli.py set KEY [--scope auto|project|user]
+  py -3.12 scripts/secrets_cli.py menu [--scope auto|project|user]
   py -3.12 scripts/secrets_cli.py status
   py -3.12 scripts/secrets_cli.py check
   py -3.12 scripts/secrets_cli.py path
@@ -22,6 +23,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -56,6 +58,18 @@ AGENT_MARKERS = (
 
 # Keys without which a run cannot reach the broker at all.
 REQUIRED_KEYS = ("TRADING212_API_KEY", "TRADING212_API_SECRET")
+
+#: Extra keys offered by the interactive menu: LLM providers and other
+#: platforms live in the same file. ``check`` keeps its CORE_KEYS semantics.
+EXTRA_MENU_KEYS: dict[str, str] = {
+    "GEMINI_API_KEY": "Gemini API key",
+    "GEMINI_API_KEY_ALT": "Gemini second key (separate quota)",
+    "OPENROUTER_API_KEY": "OpenRouter API key",
+    "OPENROUTER_API_KEY_ALT": "OpenRouter second key",
+    "GROQ_API_KEY": "Groq API key",
+    "OMNIROUTE_API_KEY": "OmniRoute API key",
+    "OPENCODE_ZEN_API_KEY": "OpenCode Zen API key",
+}
 
 
 def agent_in_directory(directory: Path) -> bool:
@@ -219,6 +233,94 @@ def cmd_path(_: argparse.Namespace) -> int:
     return 0
 
 
+def _broker_health() -> None:
+    """Read-only broker check through the existing helper (OK/FAILED only).
+
+    Keys are loaded by the helper itself; nothing sensitive is printed here.
+    """
+    helper = ROOT / "tools" / "t212_cli.py"
+    if not helper.is_file():
+        print("broker health: helper not found (tools/t212_cli.py)")
+        return
+    try:
+        completed = subprocess.run(
+            [sys.executable, str(helper), "--health"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=180,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"broker health: could not run ({type(exc).__name__})")
+        return
+    lines = (completed.stdout or "").strip().splitlines()
+    verdict = lines[-1] if lines else "no output"
+    print(f"broker health: {verdict} (exit {completed.returncode})")
+
+
+def cmd_menu(args: argparse.Namespace) -> int:
+    """Interactive secrets manager: set keys, status, check, broker health.
+
+    Values are only ever typed into a hidden getpass prompt - never echoed,
+    printed or logged. Exits cleanly when stdin ends.
+    """
+    if not sys.stdin.isatty():
+        print("menu needs an interactive terminal")
+        return 2
+    path, why = resolve_scope(args.scope)
+    keys = list({**CORE_KEYS, **EXTRA_MENU_KEYS}.items())
+    while True:
+        current = read_env(path)
+        print()
+        print(f"secrets file: {path} ({why})")
+        for index, (key, label) in enumerate(keys, 1):
+            state = "[set]" if key in current else "[missing]"
+            print(f"  {index:>2}) {key:<24} {state:<10} {label}")
+        print("  u) update a key by number   c) custom key")
+        print("  i) init/update all core     k) check required keys")
+        print("  p) show secrets path        h) broker health (read-only)")
+        print("  0) exit")
+        try:
+            choice = input("Choice: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if choice in ("0", "q", "quit", "exit"):
+            return 0
+        if choice == "u":
+            raw = input(f"key number [1-{len(keys)}]: ").strip()
+            try:
+                key, label = keys[int(raw) - 1]
+            except (ValueError, IndexError):
+                print("invalid key number")
+                continue
+            value = _prompt(key, label, existing=key in current)
+            if value is None:
+                print("no change")
+                continue
+            update_env(path, {key: value})
+            print(f"{key}: updated")
+        elif choice == "c":
+            try:
+                key = input("key name (e.g. ALPACA_API_KEY): ").strip().upper()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 0
+            if not key:
+                continue
+            value = _prompt(key, "custom key", existing=key in current)
+            if value is not None:
+                update_env(path, {key: value})
+                print(f"{key}: updated")
+        elif choice == "i":
+            cmd_init(args)
+        elif choice == "k":
+            cmd_check(args)
+        elif choice == "p":
+            cmd_path(args)
+        elif choice == "h":
+            _broker_health()
+        else:
+            print("unknown choice")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -238,6 +340,10 @@ def main(argv: list[str] | None = None) -> int:
 
     status = sub.add_parser("status", help="Show which keys are set (no values).")
     status.set_defaults(func=cmd_status)
+
+    menu = sub.add_parser("menu", help="Interactive menu: set keys, status, check, broker health.")
+    _scope(menu)
+    menu.set_defaults(func=cmd_menu)
 
     check = sub.add_parser("check", help="Verify the keys a run needs are present.")
     check.set_defaults(func=cmd_check)

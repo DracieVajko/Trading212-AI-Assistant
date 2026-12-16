@@ -266,3 +266,72 @@ def test_broker_cli_live_config_switches_host(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr(cli, "get_broker", fake_get_broker)
     assert cli.main(["status"]) == 0
     assert captured.get("paper") is False
+
+
+def test_menu_needs_interactive_terminal(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
+    assert configure.main(["menu"]) == 2
+
+
+def test_menu_toggles_demo_account(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    monkeypatch.setattr(configure, "WATCHDOG_PATH", tmp_path / "missing.json")
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    answers = iter(["2", "off", "0"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert configure.menu() == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["settings"]["day_trader"]["execution"]["demo_enabled"] is False
+
+
+def test_training_packs_lists_dirs_and_zips(tmp_path: Path) -> None:
+    (tmp_path / "v2026-12-02").mkdir()
+    (tmp_path / "training_pack_2026-12-06.zip").write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("ignore", encoding="utf-8")
+    assert [version for version, _ in configure._training_packs(tmp_path)] == [
+        "2026-12-06", "2026-12-02"]
+
+
+def test_published_pack_reads_latest_json(tmp_path: Path) -> None:
+    (tmp_path / "latest.json").write_text(json.dumps({"version": "2026-12-06"}), encoding="utf-8")
+    assert configure._published_pack(tmp_path) == "2026-12-06"
+    assert configure._published_pack(tmp_path / "missing") == ""
+
+
+def test_export_training_pack_uses_training_dir(tmp_path: Path, monkeypatch, capsys) -> None:
+    from investment_engine.product import training_pack as pack
+
+    monkeypatch.setattr(configure, "TRAINING_DIR", tmp_path)
+    seen: dict = {}
+
+    def fake_export(out_dir, *, pack_version=None, **kwargs):
+        seen["dir"] = Path(out_dir)
+        seen["version"] = pack_version
+        return {"manifest": {"counts": {"signal_outcomes.jsonl": 3}},
+                "zip": str(tmp_path / f"training_pack_{pack_version}.zip"),
+                "directory": str(out_dir)}
+
+    monkeypatch.setattr(pack, "export_pack", fake_export)
+    assert configure.export_training_pack("2026-12-16") == 0
+    assert seen == {"dir": tmp_path / "v2026-12-16", "version": "2026-12-16"}
+    assert "exported 2026-12-16" in capsys.readouterr().out
+
+
+def test_publish_training_pack_dry_run(tmp_path: Path, monkeypatch) -> None:
+    training = tmp_path / "training_pack"
+    training.mkdir()
+    (training / "training_pack_2026-12-16.zip").write_bytes(b"pack")
+    repo = tmp_path / "pack-repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.setattr(configure, "TRAINING_DIR", training)
+    monkeypatch.setattr(configure, "PACK_REPO", repo)
+    assert configure.publish_training_pack("2026-12-16") == 0
+    assert (repo / "packs" / "training_pack_2026-12-16.zip").is_file()
+    latest = json.loads((repo / "latest.json").read_text(encoding="utf-8"))
+    assert latest["version"] == "2026-12-16"
+    assert configure.publish_training_pack("2099-01-01") == 1

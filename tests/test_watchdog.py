@@ -170,3 +170,25 @@ def test_acquire_lock_refuses_second_instance(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr(watchdog, "PID_PATH", pid_file)
     monkeypatch.setattr(watchdog, "RUNTIME_DIR", tmp_path)
     assert watchdog._acquire_lock() is False
+
+
+def test_menu_add_and_remove_run(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    config_path = tmp_path / "watchdog.json"
+    config = _config()
+    monkeypatch.setattr(watchdog, "PID_PATH", tmp_path / "missing.pid")
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    answers = iter(["1", "07:15", "2", "08:00", "0"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert watchdog.menu(config, config_path) == 0
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert "07:15" in saved["runs"]
+    assert "08:00" not in saved["runs"]
+
+
+def test_menu_needs_interactive_terminal(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
+    assert watchdog.menu(_config(), tmp_path / "watchdog.json") == 2
