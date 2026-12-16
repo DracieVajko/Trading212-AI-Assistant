@@ -142,6 +142,9 @@ PIEs/from_*_to_*.csv
 scorecard.png
 OUTPUTExample/
 
+# Trader skill working data (runtime state, personal)
+trader/
+
 # User-specific rule overrides (example file is tracked)
 custom_rules.json
 
