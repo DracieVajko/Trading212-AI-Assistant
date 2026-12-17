@@ -1,0 +1,25 @@
+[package]
+name = "invest-cli"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+authors = { workspace = true }
+
+[[bin]]
+name = "invest"
+path = "src/main.rs"
+
+[dependencies]
+invest-core = { path = "../invest-core" }
+clap = { workspace = true, features = ["derive", "env"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync", "signal"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+serde_yaml = { workspace = true }
+rust_decimal = { version = "1.36", features = ["serde"] }
+dirs = "5"

@@ -1,0 +1,347 @@
+{
+  "version": 8,
+  "created": "2026-12-16T18:18:20+00:00",
+  "updated": "2026-12-16T19:01:13+00:00",
+  "queue_order": [
+    "review::.::holistic::abstraction_fitness::unused_error_taxonomy",
+    "review::.::holistic::ai_generated_debt::copied_stub_impls",
+    "review::.::holistic::api_surface_coherence::accepted_but_ignored_parameters",
+    "review::.::holistic::authorization_consistency::secrets_permissions_inconsistent",
+    "review::.::holistic::contract_coherence::broker_stubs_return_ok_default",
+    "review::.::holistic::contract_coherence::earnings_pipeline_is_a_stub",
+    "review::.::holistic::dependency_health::dependency_drift",
+    "review::.::holistic::design_coherence::cli_main_monolith",
+    "review::.::holistic::error_consistency::silent_fallback_on_parse_and_load",
+    "review::.::holistic::error_consistency::yahoo_swallows_errors_bypassing_fallback",
+    "review::.::holistic::high_level_elegance::engine_hub_without_boundary",
+    "review::.::holistic::incomplete_migration::stale_config_example_and_sqlite_fiction",
+    "review::.::holistic::logic_clarity::realized_pnl_lost_on_position_close",
+    "review::.::holistic::logic_clarity::record_trade_unreachable_and_misprices_new_positions",
+    "review::.::holistic::low_level_elegance::risk_assess_mixes_metrics_and_limits",
+    "review::.::holistic::mid_level_elegance::report_generation_persists_and_renderer_duplicated",
+    "review::.::holistic::naming_quality::is_fresh_field_method_collision",
+    "review::.::holistic::package_organization::core_is_one_module",
+    "review::.::holistic::test_strategy::cli_and_integration_paths_untested",
+    "subjective::abstraction_fitness",
+    "subjective::ai_generated_debt",
+    "subjective::api_surface_coherence",
+    "subjective::authorization_consistency",
+    "subjective::contract_coherence",
+    "subjective::dependency_health",
+    "subjective::design_coherence",
+    "subjective::error_consistency",
+    "subjective::high_level_elegance",
+    "subjective::incomplete_migration",
+    "subjective::logic_clarity",
+    "subjective::low_level_elegance",
+    "subjective::mid_level_elegance",
+    "subjective::naming_quality",
+    "subjective::package_organization",
+    "subjective::test_strategy"
+  ],
+  "deferred": [],
+  "skipped": {},
+  "active_cluster": null,
+  "overrides": {
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::7": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::7",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::8": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::8",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::9": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::9",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::10": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::10",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::13": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::13",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::14": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::14",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::15": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::15",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    },
+    "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::16": {
+      "issue_id": "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::16",
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "cluster": "auto/clippy_warning",
+      "updated_at": "2026-12-16T18:18:20+00:00"
+    }
+  },
+  "clusters": {
+    "auto/clippy_warning": {
+      "name": "auto/clippy_warning",
+      "description": "Fix 8 clippy warning issues",
+      "issue_ids": [
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::7",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::8",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::9",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::10",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::13",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::14",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::15",
+        "clippy_warning::crates/invest-core/src/lib.rs::clippy_warning::16"
+      ],
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "updated_at": "2026-12-16T18:18:20+00:00",
+      "auto": true,
+      "cluster_key": "detector::clippy_warning",
+      "action": "fix Clippy diagnostics or justify narrow suppressions close to the code",
+      "execution_status": "review",
+      "user_modified": false,
+      "action_type": "manual_fix",
+      "execution_policy": "planned_only"
+    },
+    "auto/initial-review": {
+      "name": "auto/initial-review",
+      "description": "Initial review of 20 unscored subjective dimensions",
+      "issue_ids": [],
+      "created_at": "2026-12-16T18:18:20+00:00",
+      "updated_at": "2026-12-16T18:18:20+00:00",
+      "auto": true,
+      "cluster_key": "subjective::unscored",
+      "action": "desloppify review --prepare --dimensions abstraction_fitness,ai_generated_debt,api_surface_coherence,authorization_consistency,contract_coherence,convention_outlier,cross_module_architecture,dependency_health,design_coherence,error_consistency,high_level_elegance,incomplete_migration,initialization_coupling,logic_clarity,low_level_elegance,mid_level_elegance,naming_quality,package_organization,test_strategy,type_safety",
+      "execution_status": "review",
+      "user_modified": false,
+      "action_type": "manual_fix",
+      "execution_policy": "planned_only"
+    }
+  },
+  "superseded": {},
+  "promoted_ids": [],
+  "plan_start_scores": {
+    "strict": 19.3,
+    "overall": 19.3,
+    "objective": 77.3,
+    "verified": 77.3
+  },
+  "refresh_state": {
+    "_subjective_migration_pruned": true,
+    "lifecycle_phase": "plan",
+    "subjective_review_completed_at_scan_count": 2
+  },
+  "execution_log": [
+    {
+      "timestamp": "2026-12-16T18:18:20+00:00",
+      "action": "sync_subjective",
+      "issue_ids": [],
+      "cluster_name": null,
+      "actor": "system",
+      "note": null,
+      "detail": {
+        "changes": true
+      }
+    },
+    {
+      "timestamp": "2026-12-16T18:18:20+00:00",
+      "action": "auto_cluster",
+      "issue_ids": [],
+      "cluster_name": null,
+      "actor": "system",
+      "note": null,
+      "detail": {
+        "changes": true
+      }
+    },
+    {
+      "timestamp": "2026-12-16T18:18:20+00:00",
+      "action": "sync_lifecycle_phase",
+      "issue_ids": [],
+      "cluster_name": null,
+      "actor": "system",
+      "note": null,
+      "detail": {
+        "phase": "review_initial"
+      }
+    },
+    {
+      "timestamp": "2026-12-16T18:18:20+00:00",
+      "action": "seed_start_scores",
+      "issue_ids": [],
+      "cluster_name": null,
+      "actor": "system",
+      "note": null,
+      "detail": {}
+    },
+    {
+      "timestamp": "2026-12-16T18:56:16+00:00",
+      "action": "sync_subjective",
+      "issue_ids": [],
+      "cluster_name": null,
+      "actor": "system",
+      "note": null,
+      "detail": {
+        "changes": true
+      }
+    },
+    {
+      "timestamp": "2026-12-16T18:56:16+00:00",
+      "action": "review_import_sync",
+      "issue_ids": [],
+      "cluster_name": null,
+      "actor": "system",
+      "note": null,
+      "detail": {
+        "trigger": "review_import",
+        "new_ids": [
+          "review::.::holistic::abstraction_fitness::unused_error_taxonomy",
+          "review::.::holistic::ai_generated_debt::copied_stub_impls",
+          "review::.::holistic::api_surface_coherence::accepted_but_ignored_parameters",
+          "review::.::holistic::authorization_consistency::secrets_permissions_inconsistent",
+          "review::.::holistic::contract_coherence::broker_stubs_return_ok_default",
+          "review::.::holistic::contract_coherence::earnings_pipeline_is_a_stub",
+          "review::.::holistic::dependency_health::dependency_drift",
+          "review::.::holistic::design_coherence::cli_main_monolith",
+          "review::.::holistic::error_consistency::silent_fallback_on_parse_and_load",
+          "review::.::holistic::error_consistency::yahoo_swallows_errors_bypassing_fallback",
+          "review::.::holistic::high_level_elegance::engine_hub_without_boundary",
+          "review::.::holistic::incomplete_migration::stale_config_example_and_sqlite_fiction",
+          "review::.::holistic::logic_clarity::realized_pnl_lost_on_position_close",
+          "review::.::holistic::logic_clarity::record_trade_unreachable_and_misprices_new_positions",
+          "review::.::holistic::low_level_elegance::risk_assess_mixes_metrics_and_limits",
+          "review::.::holistic::mid_level_elegance::report_generation_persists_and_renderer_duplicated",
+          "review::.::holistic::naming_quality::is_fresh_field_method_collision",
+          "review::.::holistic::package_organization::core_is_one_module",
+          "review::.::holistic::test_strategy::cli_and_integration_paths_untested"
+        ],
+        "added_to_queue": [
+          "review::.::holistic::abstraction_fitness::unused_error_taxonomy",
+          "review::.::holistic::ai_generated_debt::copied_stub_impls",
+          "review::.::holistic::api_surface_coherence::accepted_but_ignored_parameters",
+          "review::.::holistic::authorization_consistency::secrets_permissions_inconsistent",
+          "review::.::holistic::contract_coherence::broker_stubs_return_ok_default",
+          "review::.::holistic::contract_coherence::earnings_pipeline_is_a_stub",
+          "review::.::holistic::dependency_health::dependency_drift",
+          "review::.::holistic::design_coherence::cli_main_monolith",
+          "review::.::holistic::error_consistency::silent_fallback_on_parse_and_load",
+          "review::.::holistic::error_consistency::yahoo_swallows_errors_bypassing_fallback",
+          "review::.::holistic::high_level_elegance::engine_hub_without_boundary",
+          "review::.::holistic::incomplete_migration::stale_config_example_and_sqlite_fiction",
+          "review::.::holistic::logic_clarity::realized_pnl_lost_on_position_close",
+          "review::.::holistic::logic_clarity::record_trade_unreachable_and_misprices_new_positions",
+          "review::.::holistic::low_level_elegance::risk_assess_mixes_metrics_and_limits",
+          "review::.::holistic::mid_level_elegance::report_generation_persists_and_renderer_duplicated",
+          "review::.::holistic::naming_quality::is_fresh_field_method_collision",
+          "review::.::holistic::package_organization::core_is_one_module",
+          "review::.::holistic::test_strategy::cli_and_integration_paths_untested"
+        ],
+        "workflow_injected_ids": [],
+        "triage_injected": false,
+        "triage_injected_ids": [],
+        "triage_deferred": false,
+        "diff_new": 19,
+        "diff_reopened": 0,
+        "diff_auto_resolved": 20,
+        "stale_pruned_from_queue": [],
+        "covered_subjective_pruned_from_queue": [
+          "subjective::abstraction_fitness",
+          "subjective::ai_generated_debt",
+          "subjective::api_surface_coherence",
+          "subjective::authorization_consistency",
+          "subjective::contract_coherence",
+          "subjective::convention_outlier",
+          "subjective::cross_module_architecture",
+          "subjective::dependency_health",
+          "subjective::design_coherence",
+          "subjective::error_consistency",
+          "subjective::high_level_elegance",
+          "subjective::incomplete_migration",
+          "subjective::initialization_coupling",
+          "subjective::logic_clarity",
+          "subjective::low_level_elegance",
+          "subjective::mid_level_elegance",
+          "subjective::naming_quality",
+          "subjective::package_organization",
+          "subjective::test_strategy",
+          "subjective::type_safety"
+        ],
+        "covered_subjective": [
+          "subjective::abstraction_fitness",
+          "subjective::ai_generated_debt",
+          "subjective::api_surface_coherence",
+          "subjective::authorization_consistency",
+          "subjective::contract_coherence",
+          "subjective::convention_outlier",
+          "subjective::cross_module_architecture",
+          "subjective::dependency_health",
+          "subjective::design_coherence",
+          "subjective::error_consistency",
+          "subjective::high_level_elegance",
+          "subjective::incomplete_migration",
+          "subjective::initialization_coupling",
+          "subjective::logic_clarity",
+          "subjective::low_level_elegance",
+          "subjective::mid_level_elegance",
+          "subjective::naming_quality",
+          "subjective::package_organization",
+          "subjective::test_strategy",
+          "subjective::type_safety"
+        ],
+        "stale_sync_injected": [
+          "subjective::abstraction_fitness",
+          "subjective::ai_generated_debt",
+          "subjective::api_surface_coherence",
+          "subjective::authorization_consistency",
+          "subjective::contract_coherence",
+          "subjective::dependency_health",
+          "subjective::design_coherence",
+          "subjective::error_consistency",
+          "subjective::high_level_elegance",
+          "subjective::incomplete_migration",
+          "subjective::logic_clarity",
+          "subjective::low_level_elegance",
+          "subjective::mid_level_elegance",
+          "subjective::naming_quality",
+          "subjective::package_organization",
+          "subjective::test_strategy"
+        ],
+        "stale_sync_pruned": [],
+        "auto_cluster_changes": 0,
+        "import_scores_injected": [],
+        "import_scores_pruned": [],
+        "sync_status": "synced",
+        "sync_message": null
+      }
+    },
+    {
+      "timestamp": "2026-12-16T19:01:13+00:00",
+      "action": "done",
+      "issue_ids": [
+        "review::.::holistic::abstraction_fitness::unused_error_taxonomy"
+      ],
+      "cluster_name": null,
+      "actor": "user",
+      "note": "Deleted the unused thiserror taxonomy (154 lines); anyhow is now the single error channel.",
+      "detail": {}
+    }
+  ],
+  "epic_triage_meta": {},
+  "commit_log": [],
+  "uncommitted_issues": [],
+  "commit_tracking_branch": null,
+  "scan_count_at_plan_start": 1
+}
