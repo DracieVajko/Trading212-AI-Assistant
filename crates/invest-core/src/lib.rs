@@ -1026,7 +1026,12 @@ impl MarketDataProviderTrait for YahooProvider {
         let calendar_days = d + d / 4 + 10;
         let p1 = (Utc::now() - Duration::days(calendar_days as i64)).timestamp();
         let p2 = Utc::now().timestamp();
-        let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{}?period1={}&period2={}&interval=1d", s, p1, p2);
+        let url = format!(
+            "https://query1.finance.yahoo.com/v8/finance/chart/{}?period1={}&period2={}&interval=1d",
+            urlencoding::encode(s),
+            p1,
+            p2
+        );
         let r = self.client.get(&url).send().await?;
         let data: serde_json::Value = r.json().await?;
         let mut bars = Vec::new();
@@ -2287,6 +2292,16 @@ struct Trading212Broker {
 
 impl Trading212Broker {
     fn new(c: &Trading212Config) -> AnyhowResult<Self> {
+        let base = c.base_url.trim().trim_end_matches('/');
+        let loopback_http = base.starts_with("http://127.0.0.1")
+            || base.starts_with("http://localhost")
+            || base.starts_with("http://[::1]");
+        if !base.starts_with("https://") && !loopback_http {
+            anyhow::bail!(
+                "Trading212 base_url must use https:// (loopback http:// is only allowed for local tests): {}",
+                base
+            );
+        }
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(c.timeout_seconds))
             .build()?;
@@ -2757,6 +2772,21 @@ pub struct ReportGenerator {
     config: Arc<ReportingConfig>,
 }
 
+/// Inputs collected by one analysis cycle, passed to the report generator.
+#[derive(Clone, Copy)]
+pub struct ReportInputs<'a> {
+    /// Identifier of the analysis run; becomes the report id so the run
+    /// record, report files and stored run all share one id.
+    pub run_id: &'a str,
+    pub portfolio: &'a PortfolioState,
+    pub market: &'a MarketSnapshot,
+    pub signals: &'a [Signal],
+    pub risk: &'a RiskAssessment,
+    pub decisions: &'a [Decision],
+    pub earnings: &'a [EarningsEvent],
+    pub save: bool,
+}
+
 impl ReportGenerator {
     pub async fn new(c: Arc<EngineConfig>) -> AnyhowResult<Self> {
         let rc = Arc::new(c.reporting.clone());
@@ -2764,16 +2794,17 @@ impl ReportGenerator {
         Ok(Self { config: rc })
     }
 
-    pub async fn generate(
-        &self,
-        p: &PortfolioState,
-        m: &MarketSnapshot,
-        sigs: &[Signal],
-        r: &RiskAssessment,
-        d: &[Decision],
-        e: &[EarningsEvent],
-        save: bool,
-    ) -> AnyhowResult<Report> {
+    pub async fn generate(&self, inputs: &ReportInputs<'_>) -> AnyhowResult<Report> {
+        let ReportInputs {
+            run_id,
+            portfolio: p,
+            market: m,
+            signals: sigs,
+            risk: r,
+            decisions: d,
+            earnings: e,
+            save,
+        } = *inputs;
         let mut top: Vec<HoldingSummary> = p
             .positions
             .values()
@@ -2808,7 +2839,7 @@ impl ReportGenerator {
         };
 
         let rep = Report {
-            id: Uuid::new_v4().to_string(),
+            id: run_id.to_string(),
             generated_at: Utc::now(),
             portfolio_summary: PortfolioSummary {
                 total_value: p.total_value,
@@ -3225,18 +3256,17 @@ impl InvestEngine {
             .trader
             .generate_decisions(&signals, &risk_assessment)
             .await?;
-        let mut report = self
-            .reporter
-            .generate(
-                &portfolio_state,
-                &market_snapshot,
-                &signals,
-                &risk_assessment,
-                &decisions,
-                &earnings_events,
-                save_report,
-            )
-            .await?;
+        let inputs = ReportInputs {
+            run_id: &run_id,
+            portfolio: &portfolio_state,
+            market: &market_snapshot,
+            signals: &signals,
+            risk: &risk_assessment,
+            decisions: &decisions,
+            earnings: &earnings_events,
+            save: save_report,
+        };
+        let mut report = self.reporter.generate(&inputs).await?;
 
         report.metadata.generation_time_ms =
             (Utc::now() - started_at).num_milliseconds().max(0) as u64;
@@ -3979,6 +4009,63 @@ mod tests {
         assert_eq!(cfg.trading.paper_trading, true);
     }
 
+    #[tokio::test]
+    async fn report_id_matches_the_run_id_and_saves_nothing_when_asked() {
+        let dir = std::env::temp_dir().join(format!("invest-report-{}", Uuid::new_v4()));
+        let mut cfg = EngineConfig::default();
+        cfg.reporting.output_dir = dir.clone();
+        let generator = ReportGenerator::new(Arc::new(cfg)).await.unwrap();
+
+        let run_id = Uuid::new_v4().to_string();
+        let portfolio = PortfolioState::new("test-account".into(), "USD".into());
+        let market = MarketSnapshot::new();
+        let risk = RiskAssessment {
+            portfolio_risk_score: Decimal::ZERO,
+            max_position_risk: Decimal::ZERO,
+            sector_concentration: Decimal::ZERO,
+            correlation_risk: Decimal::ZERO,
+            var_95_1d: Decimal::ZERO,
+            var_99_1d: Decimal::ZERO,
+            expected_shortfall: Decimal::ZERO,
+            max_drawdown: Decimal::ZERO,
+            leverage: Decimal::ONE,
+            liquidity_score: Decimal::ZERO,
+            concentration_risk: Decimal::ZERO,
+            market_risk: Decimal::ZERO,
+            credit_risk: Decimal::ZERO,
+            daily_pnl: Decimal::ZERO,
+            risk_limits: RiskLimits {
+                max_position_pct: Decimal::from(10),
+                max_sector_pct: Decimal::from(25),
+                max_correlation: Decimal::from(70),
+                max_var_95_1d: Decimal::ZERO,
+                max_leverage: Decimal::ONE,
+                min_liquidity_score: Decimal::ZERO,
+            },
+            violations: Vec::new(),
+            assessed_at: Utc::now(),
+        };
+        let inputs = ReportInputs {
+            run_id: &run_id,
+            portfolio: &portfolio,
+            market: &market,
+            signals: &[],
+            risk: &risk,
+            decisions: &[],
+            earnings: &[],
+            save: false,
+        };
+        let report = generator.generate(&inputs).await.unwrap();
+
+        assert_eq!(report.id, run_id, "report id must equal the run id");
+        let written: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .collect();
+        assert!(written.is_empty(), "save=false must not write report files");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn config_rejects_empty_currency() {
         let mut cfg = EngineConfig::default();
@@ -4201,6 +4288,14 @@ mod tests {
         assert_eq!(pos[0].symbol, "AAPL");
         assert_eq!(pos[0].market_value, dec!(1100));
         assert_eq!(pos[0].unrealized_pnl, dec!(100));
+    }
+
+    #[test]
+    fn t212_rejects_cleartext_remote_base_url() {
+        let bad = t212_config("http://api.example.com/api/v0".into());
+        assert!(Trading212Broker::new(&bad).is_err());
+        let good = t212_config("https://api.example.com/api/v0".into());
+        assert!(Trading212Broker::new(&good).is_ok());
     }
 
     #[tokio::test]
