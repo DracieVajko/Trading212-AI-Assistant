@@ -1004,7 +1004,10 @@ impl MarketDataProviderTrait for YahooProvider {
     }
 
     async fn get_history(&self, s: &str, _i: &str, d: u32) -> AnyhowResult<Vec<PriceBar>> {
-        let p1 = (Utc::now() - Duration::days(d as i64)).timestamp();
+        // `d` counts trading days (252 = one year); Yahoo slices by calendar
+        // days, so widen the window by weekends/holidays plus a small buffer.
+        let calendar_days = d + d / 4 + 10;
+        let p1 = (Utc::now() - Duration::days(calendar_days as i64)).timestamp();
         let p2 = Utc::now().timestamp();
         let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{}?period1={}&period2={}&interval=1d", s, p1, p2);
         let r = self.client.get(&url).send().await?;
@@ -2429,6 +2432,15 @@ impl BrokerManager {
     }
 }
 
+/// Trading212 tickers look like `AAPL_US_EQ`; the engine works with the plain
+/// market symbol (`AAPL`) so quotes, history, signals and alerts line up.
+fn t212_symbol(ticker: &str) -> String {
+    match ticker.strip_suffix("_US_EQ") {
+        Some(rest) => rest.replace('_', "-"),
+        None => ticker.to_string(),
+    }
+}
+
 struct Trading212Broker {
     cfg: Trading212Config,
     client: reqwest::Client,
@@ -2446,13 +2458,19 @@ impl Trading212Broker {
             connected: false,
         })
     }
-    fn auth(&self) -> AnyhowResult<String> {
-        let k = self
+    // Trading212 API v0 authenticates with HTTP Basic (API key + secret).
+    fn with_auth(&self, req: reqwest::RequestBuilder) -> AnyhowResult<reqwest::RequestBuilder> {
+        let key = self
             .cfg
             .api_key
-            .as_ref()
+            .as_deref()
             .ok_or_else(|| anyhow::anyhow!("Trading212 API key not set"))?;
-        Ok(format!("Bearer {}", k))
+        let secret = self
+            .cfg
+            .api_secret
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("Trading212 API secret not set"))?;
+        Ok(req.basic_auth(key, Some(secret)))
     }
 
     fn ensure_success(r: &reqwest::Response, base_url: &str) -> AnyhowResult<()> {
@@ -2475,13 +2493,19 @@ impl Trading212Broker {
     async fn get_json(&self, path: &str) -> AnyhowResult<serde_json::Value> {
         let url = format!("{}{}", self.cfg.base_url.trim_end_matches('/'), path);
         let r = self
-            .client
-            .get(&url)
-            .header("Authorization", self.auth()?)
+            .with_auth(self.client.get(&url))?
             .send()
             .await?;
         Self::ensure_success(&r, &self.cfg.base_url)?;
         Ok(r.json().await?)
+    }
+
+    async fn account_currency(&self) -> AnyhowResult<String> {
+        let d = self.get_json("/equity/account/info").await?;
+        Ok(d.get("currencyCode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("USD")
+            .to_string())
     }
 }
 
@@ -2493,9 +2517,7 @@ impl Broker for Trading212Broker {
             self.cfg.base_url.trim_end_matches('/')
         );
         let r = self
-            .client
-            .get(&url)
-            .header("Authorization", self.auth()?)
+            .with_auth(self.client.get(&url))?
             .send()
             .await?;
         Self::ensure_success(&r, &self.cfg.base_url)?;
@@ -2517,14 +2539,16 @@ impl Broker for Trading212Broker {
                 .map(|v| Decimal::try_from(v).unwrap_or(Decimal::ZERO))
                 .unwrap_or(Decimal::ZERO)
         };
+        // /equity/account/cash carries no currency; the account info endpoint
+        // reports the account currency (e.g. EUR on demo accounts).
+        let currency = match d.get("currency").and_then(|v| v.as_str()) {
+            Some(c) => c.to_string(),
+            None => self.account_currency().await.unwrap_or_else(|_| "USD".into()),
+        };
         Ok(Account {
             id: "trading212".into(),
             name: "Trading212".into(),
-            currency: d
-                .get("currency")
-                .and_then(|v| v.as_str())
-                .unwrap_or("USD")
-                .into(),
+            currency,
             cash: dec("free"),
             equity: dec("total"),
             buying_power: dec("free"),
@@ -2537,6 +2561,7 @@ impl Broker for Trading212Broker {
     }
     async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
         let d = self.get_json("/equity/portfolio").await?;
+        let account_currency = self.account_currency().await.unwrap_or_else(|_| "USD".into());
         let mut v = Vec::new();
         if let Some(a) = d.as_array() {
             for i in a {
@@ -2546,23 +2571,46 @@ impl Broker for Trading212Broker {
                         .map(|x| Decimal::try_from(x).unwrap_or(Decimal::ZERO))
                         .unwrap_or(Decimal::ZERO)
                 };
+                let quantity = dec("quantity");
+                let avg_cost = dec("averagePrice");
+                let current_price = dec("currentPrice");
+                let cost = avg_cost * quantity;
+                // Current API reports ppl; older responses used currentValue /
+                // profitLoss / profitLossPct, so accept both shapes.
+                let unrealized_pnl = if i.get("ppl").is_some() {
+                    dec("ppl")
+                } else if i.get("profitLoss").is_some() {
+                    dec("profitLoss")
+                } else {
+                    (current_price - avg_cost) * quantity
+                };
+                let market_value = if i.get("currentValue").is_some() {
+                    dec("currentValue")
+                } else {
+                    current_price * quantity
+                };
+                let unrealized_pnl_pct = if i.get("profitLossPct").is_some() {
+                    dec("profitLossPct")
+                } else if cost != Decimal::ZERO {
+                    unrealized_pnl / cost * Decimal::from(100)
+                } else {
+                    Decimal::ZERO
+                };
+                let currency = i
+                    .get("currencyCode")
+                    .and_then(|x| x.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| account_currency.clone());
+                let ticker = i.get("ticker").and_then(|x| x.as_str()).unwrap_or("");
                 v.push(BrokerPos {
-                    symbol: i
-                        .get("ticker")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("")
-                        .into(),
-                    quantity: dec("quantity"),
-                    avg_cost: dec("averagePrice"),
-                    current_price: dec("currentPrice"),
-                    market_value: dec("currentValue"),
-                    unrealized_pnl: dec("profitLoss"),
-                    unrealized_pnl_pct: dec("profitLossPct"),
-                    currency: i
-                        .get("currencyCode")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("USD")
-                        .into(),
+                    symbol: t212_symbol(ticker),
+                    quantity,
+                    avg_cost,
+                    current_price,
+                    market_value,
+                    unrealized_pnl,
+                    unrealized_pnl_pct,
+                    currency,
                 });
             }
         }
@@ -2580,10 +2628,7 @@ impl Broker for Trading212Broker {
             "stopPrice": o.stop_price.map(|p| p.to_string()),
         });
         let r = self
-            .client
-            .post(&url)
-            .header("Authorization", self.auth()?)
-            .json(&j)
+            .with_auth(self.client.post(&url).json(&j))?
             .send()
             .await?;
         Self::ensure_success(&r, &self.cfg.base_url)?;
@@ -2622,9 +2667,7 @@ impl Broker for Trading212Broker {
             id
         );
         let r = self
-            .client
-            .delete(&url)
-            .header("Authorization", self.auth()?)
+            .with_auth(self.client.delete(&url))?
             .send()
             .await?;
         if !r.status().is_success() {
@@ -3529,6 +3572,44 @@ impl InvestEngine {
         Ok(PiePlan::from_scores(risk_profile, scores, max_stocks))
     }
 
+    /// Pull positions and cash from one broker into the portfolio state and
+    /// persist them, so analysis runs see the synced account. With `replace`
+    /// set, existing positions and cash are overwritten; otherwise the broker
+    /// snapshot is merged in (used when syncing several brokers at once).
+    pub async fn sync_broker_into_portfolio(
+        &self,
+        name: &str,
+        replace: bool,
+    ) -> AnyhowResult<(usize, Decimal)> {
+        let positions = self.broker_manager.sync_broker(name).await?;
+        let account = match self.broker_manager.get_broker(name) {
+            Some(broker) => broker.get_account().await.ok(),
+            None => None,
+        };
+
+        let mut st = self.portfolio.state.write().await;
+        if replace {
+            st.positions.clear();
+            st.cash = Decimal::ZERO;
+        }
+        for (sym, bp) in &positions {
+            let mut pos = Position::new(sym.clone(), bp.quantity, bp.avg_cost, bp.currency.clone());
+            pos.update_price(bp.current_price);
+            st.positions.insert(sym.clone(), pos);
+        }
+        if let Some(acc) = &account {
+            st.cash += acc.cash;
+        }
+        st.recalculate();
+        let account_id = st.account_id.clone();
+        let cash = st.cash;
+        self.storage
+            .save_positions(&account_id, &st.positions)
+            .await?;
+        self.storage.save_cash(&account_id, cash).await?;
+        Ok((positions.len(), cash))
+    }
+
     /// Recent news for symbols within the last `hours` hours.
     pub async fn get_news(&self, symbols: &[String], hours: u32) -> AnyhowResult<Vec<NewsItem>> {
         let client = reqwest::Client::builder()
@@ -4318,13 +4399,13 @@ mod tests {
 
     // ---- Broker integration tests against a mock HTTP server ----
 
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn t212_config(base_url: String) -> Trading212Config {
         Trading212Config {
             api_key: Some("test-key".into()),
-            api_secret: None,
+            api_secret: Some("test-secret".into()),
             base_url,
             demo: true,
             timeout_seconds: 5,
@@ -4350,6 +4431,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn t212_sends_basic_auth_with_key_and_secret() {
+        let server = MockServer::start().await;
+        // base64("test-key:test-secret")
+        Mock::given(method("GET"))
+            .and(path("/equity/account/cash"))
+            .and(header("authorization", "Basic dGVzdC1rZXk6dGVzdC1zZWNyZXQ="))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "currency": "EUR", "free": 1.0, "total": 1.0
+            })))
+            .mount(&server)
+            .await;
+
+        let broker = Trading212Broker::new(&t212_config(server.uri())).unwrap();
+        assert!(broker.get_account().await.is_ok(), "Basic auth header was not sent");
+    }
+
+    #[tokio::test]
     async fn t212_positions_parse_array() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -4364,7 +4462,7 @@ mod tests {
         let broker = Trading212Broker::new(&t212_config(server.uri())).unwrap();
         let pos = broker.get_positions().await.unwrap();
         assert_eq!(pos.len(), 1);
-        assert_eq!(pos[0].symbol, "AAPL_US_EQ");
+        assert_eq!(pos[0].symbol, "AAPL");
         assert_eq!(pos[0].market_value, dec!(1100));
         assert_eq!(pos[0].unrealized_pnl, dec!(100));
     }
