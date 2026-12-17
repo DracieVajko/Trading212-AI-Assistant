@@ -12,7 +12,7 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
    `snapshot_sha256` across PCs — must match).
 3. Smoke: `py -3.12 scripts/verify_environment.py --smoke`
 4. Full run: `py -3.12 portfolio_ai_assistant.py --config portfolio_config.json --investment-engine --generate-full-report`
-   (or double-click `run_full_report.bat`). Needs live T212 + market network;
+   (or double-click `run.bat full`). Needs live T212 + market network;
    without local LLMs all stages fall back to deterministic output (LM Studio
    is disabled by default: `LMSTUDIO_ENABLED=1` to enable).
 5. Read `reports/current/portfolio_intelligence_brief.md` first (≤60 lines),
@@ -23,7 +23,7 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
 8. Debug: `reports/debug/<run_id>/` (raw dump, recon diagnostics, run log).
 9. Manual T212 CLI: `py -3.12 tools/t212_cli.py --health --config api.env`
    (also `--analyze`, `--export <path>`). Read-only.
-10. Cleanup old artifacts: `cleanup.bat` (respects 30-day retention; never touches sources).
+10. Cleanup old artifacts: `manage.bat cleanup` (respects 30-day retention; never touches sources).
 11. Advisory backtest research: run one strategy, log the run, render a tear sheet:
     ```cmd
     py -3.12 scripts/backtest.py run --config experimental/backtest/config/tech_pie_pullback_v1.json --data tests/backtest/fixtures/sample_ohlcv.csv --fx experimental/backtest/config/fx_rates.json --output reports/backtest/smoke

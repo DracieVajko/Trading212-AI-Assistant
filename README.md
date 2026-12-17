@@ -8,7 +8,7 @@ cloud fallback) writes the interpretation. Broker data comes from the Trading
 
 The day-trader layer can place **demo and live orders (BUY and SELL)** through
 deterministic gates, per-order/per-sell caps and an order ledger. Live execution
-is opt-in via environment flags; `run_automated.bat` enables it explicitly, and
+is opt-in via environment flags; `run.bat automated` enables it explicitly, and
 setting any flag to `0` disables it instantly.
 
 > **Disclaimer:** educational and personal research tool — no investment
@@ -83,9 +83,13 @@ setting any flag to `0` disables it instantly.
 
 ## Quick Start
 
+Two entry points (cmd and sh wrappers around the same Python CLIs):
+- `run.bat` / `run.sh` – manual runs; `menu` lists the options (full report, automated pipeline, live, T212 analysis/export)
+- `manage.bat` / `manage.sh` – administration; `menu` covers install/uninstall, cleanup/purge, settings, secrets, scheduler, startup shortcut, training pack and status
+
 ### 1. Install Dependencies (Python 3.12 required — use `py -3.12`)
 ```cmd
-install.bat
+manage.bat install
 ```
 This installs `requirements.txt` (pinned stack) **plus** the Playwright Chromium
 browser (needed for the TradingView sweep, earnings layer 2 and the technicals
@@ -121,10 +125,10 @@ and `training_pack/` are gitignored local state.
 
 ### 4. Run (Python 3.12 required - use `py -3.12`)
 
-Live auto-trading: `run_automated.bat` sets `T212_LIVE_ORDER_ENABLED=1`,
+Live auto-trading: `run.bat automated` sets `T212_LIVE_ORDER_ENABLED=1`,
 `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`, `T212_LIVE_BUY_AUTO_APPROVE=1`
 by default (explicit user approval 2026-11-30). External overrides win
-(set any to `0` before launching to disable live auto-orders). `run_live.bat`
+(set any to `0` before launching to disable live auto-orders). `run.bat live`
 is kept as a thin wrapper for backward compatibility.
 
 **Full report (requires a local LLM provider - Unsloth Desktop, LM Studio or Ollama - unless all providers fall back to deterministic output):**
@@ -158,7 +162,7 @@ Isolated: portfolio snapshot, prompt, decisions, orders and report folder.
 
 Live execution is opt-in: it requires `T212_LIVE_ORDER_ENABLED=1`,
 `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING` and (for auto-approval)
-`T212_LIVE_BUY_AUTO_APPROVE=1`. `run_automated.bat` sets all three by default;
+`T212_LIVE_BUY_AUTO_APPROVE=1`. `run.bat automated` sets all three by default;
 set any of them to `0` before launching to disable live orders. Live SELLs are
 capped at 100 EUR per order by default.
 
@@ -202,9 +206,9 @@ py -3.12 scripts/verify_environment.py --smoke
 
 ### Batch Files (Windows)
 ```cmd
-run_automated.bat      # Daily automated run
-run_full_report.bat    # Full report with AI
-run_t212_analysis.bat  # T212 analysis only
+run.bat automated      # Daily automated run
+run.bat full    # Full report with AI
+run.bat t212-analysis  # T212 analysis only
 ```
 
 ## Configuration
@@ -503,7 +507,7 @@ py -3.12 scripts/verify_environment.py   :: preflight incl. matplotlib + pip-che
      and a kill switch.
   3. Live-capable low-level client (same module, `environment="live"`):
      writes blocked unless `T212_LIVE_ORDER_ENABLED=1` and
-     `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`. `run_automated.bat` sets these
+     `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`. `run.bat automated` sets these
      plus `T212_LIVE_BUY_AUTO_APPROVE=1` by default; set any to `0` to disable
      live orders instantly.
 - **Outbound market data is GET-only** (yfinance, RSS, TradingView pages) plus
@@ -516,7 +520,7 @@ py -3.12 scripts/verify_environment.py   :: preflight incl. matplotlib + pip-che
 - **Scraped news is sanitized** before use: prompt-injection shapes are
   quarantined (hash retained, text dropped), query strings stripped.
 - **Permanent memory:** `history/` keeps buys, sells and AI decisions with
-  reasons. `cleanup.bat` and `purge_outputs.bat` only touch `reports/` and
+  reasons. `manage.bat cleanup` and `manage.bat purge` only touch `reports/` and
   `logs/`, never `history/`.
 - **Mode separation:** logs go to `logs/live/` or `logs/demo/`; day-trader
   reports go to `reports/day_trader/live/` or `reports/day_trader/demo/`.
@@ -654,14 +658,14 @@ Deterministic, layered, and no single gate decides a trade:
    with a different size.
 4. **Live execution kill switch** — live orders require
    `T212_LIVE_ORDER_ENABLED=1`, an explicit acknowledgement (`T212_LIVE_ACK`)
-   and (for auto-approval) `T212_LIVE_BUY_AUTO_APPROVE=1`. `run_automated.bat`
+   and (for auto-approval) `T212_LIVE_BUY_AUTO_APPROVE=1`. `run.bat automated`
    sets all three; set any to `0` to disable live orders instantly.
 5. **Concentration checks** — per-asset weight cap and total exposure in the
    snapshot.
 
 ## Scheduled operation
 
-Windows Task Scheduler (or double-click `run_full_report.bat`, which pins Python 3.12):
+Windows Task Scheduler (or double-click `run.bat full`, which pins Python 3.12):
 
 ```cmd
 py -3.12 portfolio_ai_assistant.py --config portfolio_config.json --investment-engine --generate-full-report
@@ -672,9 +676,9 @@ With rotation and CSV toggle:
 py -3.12 portfolio_ai_assistant.py --config portfolio_config.json --investment-engine --generate-full-report --rotation-plan average-down --include-quantities
 ```
 
-The production scheduled runner is `run_automated.bat`: it enables live
+The production scheduled runner is `run.bat automated`: it enables live
 auto-trading (see the kill-switch flags above), runs both branches with the day
-trader and `--auto-update`, and scores past decisions. `publish_pack_weekly.bat`
+trader and `--auto-update`, and scores past decisions. `manage.bat training-publish`
 exports the weekly training pack and pushes it to the private pack repo.
 
 > Note: `--scheduled` is planned / not implemented. The batch files above pass only
@@ -716,7 +720,7 @@ py -3.12 scripts/verify_environment.py          :: interpreter, deps, gitignore,
 py -3.12 scripts/verify_environment.py --smoke  :: plus one fast offline test module
 py -3.12 -m pytest tests/ -q                    :: full offline unit suite (includes tests/backtest)
 
-`run_automated.bat` and `run_full_report.bat` call `scripts/preflight.bat`
+`run.bat automated` and `run.bat full` call `scripts/verify_environment.py`
 first, which runs the same environment check and aborts the run (exit `2`)
 when it fails - a broken environment fails immediately, not 20 minutes in.
 
@@ -1041,8 +1045,8 @@ py -3.12 scripts/watchdog.py run-now
   (default 3600) bounds one run; a timeout returns 124 and kills the shell's
   process tree. `command` runs through the platform shell, so it must be
   trusted local configuration.
-- `install_watchdog.bat` creates a Startup shortcut (`pyw -3.12 ... start`,
-  falling back to `pythonw`/`python`); `uninstall_watchdog.bat` stops it and
+- `manage.bat startup-install` creates a Startup shortcut (`pyw -3.12 ... start`,
+  falling back to `pythonw`/`python`); `manage.bat startup-uninstall` stops it and
   removes the shortcut.
 - `status` also reports whether the Startup shortcut exists, so a silent
   install failure is visible.
@@ -1194,7 +1198,7 @@ CLI flags / env vars).
 ### Live kill switch
 
 Live execution requires ALL of:
-- `T212_LIVE_ORDER_ENABLED=1` (run_automated.bat sets it by default)
+- `T212_LIVE_ORDER_ENABLED=1` (run.bat automated sets it by default)
 - `T212_LIVE_ACK=I_UNDERSTAND_LIVE_TRADING`
 - `T212_LIVE_BUY_AUTO_APPROVE=1` (auto-approve)
 - canonical reconciliation **PASS** from a fresh broker snapshot
@@ -1202,7 +1206,7 @@ Live execution requires ALL of:
   fractionally, four decimals; the demo branch scales the same ticket down to
   its own balance)
 
-`run_automated.bat` sets all three switches by default, so the scheduled runs
+`run.bat automated` sets all three switches by default, so the scheduled runs
 trade live as well as demo. Set any of them to `0` before launching to disable
 live trading for that run.
 

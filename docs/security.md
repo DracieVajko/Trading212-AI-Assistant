@@ -59,7 +59,7 @@ Create or update it from a hidden prompt (values are never echoed):
    - Per-order caps: `max_order_eur` (default 50), `max_sell_eur` (default 100).
    - `auto_approve` is forbidden in live mode unless `live_buy_auto_approve`.
    - Stop-loss / take-profit orders default to GTC (no 24h expiry).
-   - `run_automated.bat` enables live execution by default (all three flags).
+   - `run.bat automated` enables live execution by default (all three flags).
      Set any of them to `0`/empty to disable it instantly; no other shipped
      configuration enables live execution.
 
@@ -86,7 +86,7 @@ the current official API documentation before changing this.
 ## Kill switch
 
 A file at `data/day_trader/KILL_SWITCH` blocks all execution (checked by
-`guard.evaluate`). `cleanup.bat` / `purge_outputs.bat` never touch `history/`.
+`guard.evaluate`). `manage.bat cleanup` / `manage.bat purge` never touch `history/`.
 
 ## Secrets and data
 

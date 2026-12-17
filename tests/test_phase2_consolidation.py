@@ -44,10 +44,12 @@ def test_root_shims_removed():
 
 
 def test_t212_launchers_use_package():
+    # The root .bat launchers were consolidated into the run CLI.
     for rel in ("run_t212_analysis.bat", "run_t212_export.bat"):
-        text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
-        assert "trading212_integration.py" not in text, rel
-        assert "-m trading212.integration" in text, rel
+        assert not (ROOT / rel).exists(), rel
+    text = (ROOT / "scripts" / "run_cli.py").read_text(encoding="utf-8")
+    assert "trading212_integration.py" not in text
+    assert '"trading212.integration"' in text
 
 
 def test_engine_never_imports_root_modules():
