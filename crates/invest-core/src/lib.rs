@@ -861,17 +861,49 @@ impl MarketDataProvider {
             .map(|s| s.to_string())
             .collect();
         let iq = self.get_quotes(&idx).await.unwrap_or_default();
+        // Sector ETFs give breadth and sector performance real market-wide data
+        // instead of only counting the handful of held positions.
+        let sector_etfs: [(&str, &str); 11] = [
+            ("XLK", "Technology"),
+            ("XLF", "Financials"),
+            ("XLE", "Energy"),
+            ("XLV", "Healthcare"),
+            ("XLY", "Consumer Discretionary"),
+            ("XLP", "Consumer Staples"),
+            ("XLI", "Industrials"),
+            ("XLB", "Materials"),
+            ("XLRE", "Real Estate"),
+            ("XLU", "Utilities"),
+            ("XLC", "Communication Services"),
+        ];
+        let sector_syms: Vec<String> = sector_etfs.iter().map(|(s, _)| s.to_string()).collect();
+        let sq = self.get_quotes(&sector_syms).await.unwrap_or_default();
+
         let mut snap = MarketSnapshot::new();
         snap.quotes = q;
         snap.indices = iq;
         snap.timestamp = Utc::now();
         snap.is_fresh = true;
+
+        for (etf, name) in &sector_etfs {
+            if let Some(quote) = sq.get(*etf) {
+                snap.sector_performance
+                    .insert(name.to_string(), quote.change_pct);
+            }
+        }
+
+        // Breadth counts every tracked quote: holdings, indices and sectors.
         let mut a = 0u32;
         let mut d = 0u32;
-        for q in snap.quotes.values() {
-            if q.change > Decimal::ZERO {
+        let tracked = snap
+            .quotes
+            .values()
+            .chain(snap.indices.values().filter(|x| x.symbol != "^VIX"))
+            .chain(sq.values());
+        for quote in tracked {
+            if quote.change > Decimal::ZERO {
                 a += 1;
-            } else if q.change < Decimal::ZERO {
+            } else if quote.change < Decimal::ZERO {
                 d += 1;
             }
         }
@@ -2375,6 +2407,26 @@ impl BrokerManager {
         let pos = br.get_positions().await?;
         Ok(pos.into_iter().map(|p| (p.symbol.clone(), p)).collect())
     }
+
+    /// Names of every broker the config knows about, in a stable order.
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.brokers.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// Sync one named broker. An unknown name lists what is configured.
+    pub async fn sync_broker(&self, name: &str) -> AnyhowResult<HashMap<String, BrokerPos>> {
+        let br = self.get_broker(name).ok_or_else(|| {
+            anyhow::anyhow!(
+                "Broker '{}' is not configured (available: {})",
+                name,
+                self.names().join(", ")
+            )
+        })?;
+        let pos = br.get_positions().await?;
+        Ok(pos.into_iter().map(|p| (p.symbol.clone(), p)).collect())
+    }
 }
 
 struct Trading212Broker {
@@ -2620,7 +2672,10 @@ impl Broker for AlpacaBroker {
         Ok(Account::default())
     }
     async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
-        Ok(vec![])
+        if self.cfg.api_key.is_none() || self.cfg.api_secret.is_none() {
+            anyhow::bail!("Alpaca credentials not set");
+        }
+        anyhow::bail!("Alpaca position sync is not implemented yet")
     }
     async fn place_order(&self, _: &OrderReq) -> AnyhowResult<Order> {
         Ok(Order::default())
@@ -2673,7 +2728,7 @@ impl Broker for IbkrBroker {
         Ok(Account::default())
     }
     async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
-        Ok(vec![])
+        anyhow::bail!("IBKR position sync is not implemented yet")
     }
     async fn place_order(&self, _: &OrderReq) -> AnyhowResult<Order> {
         Ok(Order::default())
@@ -2936,6 +2991,7 @@ impl ReportGenerator {
         r: &RiskAssessment,
         d: &[Decision],
         e: &[EarningsEvent],
+        save: bool,
     ) -> AnyhowResult<Report> {
         let mut top: Vec<HoldingSummary> = p
             .positions
@@ -3051,7 +3107,11 @@ impl ReportGenerator {
             },
         };
 
-        for fmt in &self.config.formats {
+        for fmt in if save {
+            self.config.formats.clone()
+        } else {
+            Vec::new()
+        } {
             let ts = rep.generated_at.format("%Y%m%d_%H%M%S");
             let path = self
                 .config
@@ -3340,6 +3400,12 @@ impl InvestEngine {
     }
 
     pub async fn run_analysis(&self) -> AnyhowResult<AnalysisResult> {
+        self.run_analysis_with(true).await
+    }
+
+    /// Run the full analysis cycle. With `save_report` false nothing is written
+    /// to disk (no run record, no report files).
+    pub async fn run_analysis_with(&self, save_report: bool) -> AnyhowResult<AnalysisResult> {
         let run_id = Uuid::new_v4().to_string();
         let started_at = Utc::now();
 
@@ -3374,7 +3440,7 @@ impl InvestEngine {
             .trader
             .generate_decisions(&signals, &risk_assessment)
             .await?;
-        let report = self
+        let mut report = self
             .reporter
             .generate(
                 &portfolio_state,
@@ -3383,10 +3449,16 @@ impl InvestEngine {
                 &risk_assessment,
                 &decisions,
                 &earnings_events,
+                save_report,
             )
             .await?;
 
-        self.storage.store_run(&run_id, &report).await?;
+        report.metadata.generation_time_ms =
+            (Utc::now() - started_at).num_milliseconds().max(0) as u64;
+
+        if save_report {
+            self.storage.store_run(&run_id, &report).await?;
+        }
 
         Ok(AnalysisResult {
             run_id,
@@ -4132,6 +4204,34 @@ mod tests {
         assert!(hits
             .iter()
             .any(|h| h.symbol == "MSFT" && h.kind == AlertKind::StopLoss));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn alert_store_lists_and_removes_rules() {
+        let dir = std::env::temp_dir().join(format!("invest-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = AlertStore::new(dir.clone());
+
+        store
+            .set(AlertRule::with_defaults("AAPL", dec!(500), dec!(-100)))
+            .await;
+        store
+            .set(AlertRule::with_defaults("MSFT", dec!(500), dec!(-100)))
+            .await;
+
+        let mut listed: Vec<String> = store.list().await.into_iter().map(|r| r.symbol).collect();
+        listed.sort();
+        assert_eq!(listed, vec!["AAPL", "MSFT"]);
+
+        assert!(store.remove("AAPL").await);
+        assert!(!store.remove("AAPL").await);
+        assert_eq!(store.list().await.len(), 1);
+
+        // Removal is persisted, not just in memory.
+        let reopened = AlertStore::new(dir.clone());
+        assert_eq!(reopened.list().await.len(), 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
