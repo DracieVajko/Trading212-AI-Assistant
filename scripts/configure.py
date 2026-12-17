@@ -88,6 +88,8 @@ LOCAL_PROVIDERS = {
     "lmstudio": ("lmstudio_enabled", "lm_studio_base_url", "lm_studio_model", "http://127.0.0.1:1234/v1"),
     "ollama": ("ollama_enabled", "ollama_base_url", "ollama_model", "http://127.0.0.1:11434"),
     "unsloth": ("unsloth_enabled", "unsloth_base_url", "unsloth_model", "http://127.0.0.1:8888/v1"),
+    # Any other OpenAI-compatible server (Kolibri, KoboldCpp, vLLM, ...).
+    "custom_openai": ("custom_openai_enabled", "custom_openai_base_url", "custom_openai_model", "http://127.0.0.1:8080/v1"),
 }
 #: id -> environment name of its API key (presence is reported, never the value).
 PROVIDER_KEY_NAMES = {

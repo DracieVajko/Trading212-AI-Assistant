@@ -176,9 +176,10 @@ def test_provider_chain_timeout_falls_through():
             return "success"
 
     chain = ChainedFallbackProvider([BlockingProvider(), WorkingProvider()])
-    # Attempt budget (0.5s) is far below the blocking sleep; the chain budget
-    # (5s) leaves ample room for the next provider after abandonment.
-    with patch.dict(os.environ, {"CHAIN_BUDGET_SECONDS": "5", "PROVIDER_ATTEMPT_MAX_S": "0.5"}):
+    # Attempt budget (0.5s) is far below the blocking sleep; a generous chain
+    # budget keeps the test independent of machine load (5s was too tight in a
+    # loaded full-suite run) while still proving the blocking link is abandoned.
+    with patch.dict(os.environ, {"CHAIN_BUDGET_SECONDS": "30", "PROVIDER_ATTEMPT_MAX_S": "0.5"}):
         result = chain.generate("prompt", stage="decision")
     assert result == "success"
     ChainedFallbackProvider.reset_run_cooldowns()

@@ -197,6 +197,9 @@ class ProviderFactory:
                 chain.append(ProviderFactory._unsloth(settings))
             except Exception:
                 logger.debug("best-effort ignore")
+        _custom = ProviderFactory._custom_openai(settings)
+        if _custom is not None:
+            chain.append(_custom)
         chain = order_by_priority(chain, getattr(settings, "provider_priority", ""))
         if len(chain) == 1:
             return chain[0]
@@ -324,6 +327,11 @@ class ProviderFactory:
                 chain.append(ProviderFactory._unsloth(settings))
             except Exception:
                 logger.debug("best-effort ignore")
+
+        # 3b. Generic OpenAI-compatible local server (Kolibri, KoboldCpp, vLLM...)
+        _custom = ProviderFactory._custom_openai(settings)
+        if _custom is not None:
+            chain.append(_custom)
 
         # 4. Gemini – free tier fallback (first cloud link)
         if getattr(settings, "gemini_api_key", ""):
@@ -512,6 +520,32 @@ class ProviderFactory:
             # Local models can be slow on large prompts; use the project-wide
             # request timeout instead of a short fixed read timeout (seen:
             # ReadTimeout at 600 s during a scheduled run).
+            timeout=(10, int(getattr(settings, "request_timeout_seconds", 1800) or 1800)),
+        )
+        provider.local = True
+        return provider
+
+    @staticmethod
+    def _custom_openai(settings: EngineSettings) -> BaseLLMProvider | None:
+        """Generic OpenAI-compatible local server, when enabled. None otherwise.
+
+        One configurable endpoint covers Kolibri, KoboldCpp, vLLM,
+        text-generation-webui and any other server speaking /chat/completions,
+        instead of a new provider class per server.
+        """
+        if not bool(getattr(settings, "custom_openai_enabled", False)):
+            return None
+        base_url = str(getattr(settings, "custom_openai_base_url", "") or "")
+        if "://" not in base_url:
+            return None
+        provider = OpenAICompatProvider(
+            "CustomOpenAI",
+            # Local servers usually need no auth; the generic client requires
+            # a non-empty key, so a harmless placeholder is sent.
+            api_key=getattr(settings, "custom_openai_api_key", "") or "local",
+            model=getattr(settings, "custom_openai_model", "local-model"),
+            base_url=base_url,
+            max_output_tokens=getattr(settings, "lm_studio_max_output_tokens", 8192),
             timeout=(10, int(getattr(settings, "request_timeout_seconds", 1800) or 1800)),
         )
         provider.local = True

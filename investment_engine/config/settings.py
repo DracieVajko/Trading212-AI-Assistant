@@ -315,6 +315,14 @@ class EngineSettings:
     unsloth_api_key: str = _env("UNSLOTH_API_KEY", "")
     unsloth_max_output_tokens: int = _env_int("UNSLOTH_MAX_OUTPUT_TOKENS", 8192)
 
+    # Generic OpenAI-compatible local server (Kolibri, KoboldCpp, vLLM,
+    # text-generation-webui, ...): one configurable endpoint instead of a new
+    # provider class per server. Opt-in - disabled by default.
+    custom_openai_enabled: bool = _env_bool("CUSTOM_OPENAI_ENABLED", False)
+    custom_openai_base_url: str = _env("CUSTOM_OPENAI_BASE_URL", "http://127.0.0.1:8080/v1")
+    custom_openai_model: str = _env("CUSTOM_OPENAI_MODEL", "local-model")
+    custom_openai_api_key: str = _env("CUSTOM_OPENAI_API_KEY", "")
+
     # Provider load guard: skip local endpoints while their host is busy or the
     # configured model is not resident (cloud chain serves instead). Kill-switch
     # LOAD_GUARD=0 restores the unguarded behaviour. See
@@ -413,6 +421,8 @@ class EngineSettings:
             "gemini_base_url",
             "opencode_zen_base_url",
             "llamacpp_base_url",
+            "custom_openai_base_url",
+            "custom_openai_api_key",
         ):
             if secret_field in normalized:
                 continue

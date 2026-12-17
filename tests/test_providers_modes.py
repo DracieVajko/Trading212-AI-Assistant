@@ -224,3 +224,24 @@ def test_ollama_error_names_model_and_body(monkeypatch):
         "hi", stage="decision")
     assert out.startswith("[decision]")
     assert "model=gemma4:12b" in out and "not found" in out
+
+def test_custom_openai_local_link_in_chain():
+    from investment_engine.providers.factory import ProviderFactory
+
+    chain = ProviderFactory._build_chain(_settings(
+        custom_openai_enabled=True,
+        custom_openai_base_url="http://127.0.0.1:8080/v1",
+        custom_openai_model="kolibri-model",
+    ))
+    names = [p.name for p in chain]
+    assert "CustomOpenAI" in names
+    custom = next(p for p in chain if p.name == "CustomOpenAI")
+    assert custom.model == "kolibri-model"
+    assert custom.local is True
+
+
+def test_custom_openai_absent_by_default():
+    from investment_engine.providers.factory import ProviderFactory
+
+    chain = ProviderFactory._build_chain(_settings())
+    assert "CustomOpenAI" not in [p.name for p in chain]

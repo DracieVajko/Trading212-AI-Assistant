@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -233,30 +232,26 @@ def cmd_path(_: argparse.Namespace) -> int:
     return 0
 
 
-def _broker_health() -> None:
-    """Read-only broker check through the existing helper (OK/FAILED only).
-
-    Keys are loaded by the helper itself; nothing sensitive is printed here.
-    """
-    helper = ROOT / "tools" / "t212_cli.py"
-    if not helper.is_file():
-        print("broker health: helper not found (tools/t212_cli.py)")
-        return
-    try:
-        completed = subprocess.run(
-            [sys.executable, str(helper), "--health"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=180,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"broker health: could not run ({type(exc).__name__})")
-        return
-    lines = (completed.stdout or "").strip().splitlines()
-    verdict = lines[-1] if lines else "no output"
-    print(f"broker health: {verdict} (exit {completed.returncode})")
+def _delete_env(path: Path, key: str) -> bool:
+    """Remove KEY from the env file in place; comments and other lines stay."""
+    if not path.is_file():
+        return False
+    kept: list[str] = []
+    removed = False
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            if stripped.partition("=")[0].strip() == key:
+                removed = True
+                continue
+        kept.append(raw)
+    if removed:
+        path.write_text("\n".join(kept).rstrip("\n") + "\n", encoding="utf-8")
+    return removed
 
 
 def cmd_menu(args: argparse.Namespace) -> int:
-    """Interactive secrets manager: set keys, status, check, broker health.
+    """Interactive secrets manager: pick a key, then add / update / delete.
 
     Values are only ever typed into a hidden getpass prompt - never echoed,
     printed or logged. Exits cleanly when stdin ends.
@@ -273,10 +268,8 @@ def cmd_menu(args: argparse.Namespace) -> int:
         for index, (key, label) in enumerate(keys, 1):
             state = "[set]" if key in current else "[missing]"
             print(f"  {index:>2}) {key:<24} {state:<10} {label}")
-        print("  u) update a key by number   c) custom key")
-        print("  i) init/update all core     k) check required keys")
-        print("  p) show secrets path        h) broker health (read-only)")
-        print("  0) exit")
+        print("   c) custom key")
+        print("   0) exit")
         try:
             choice = input("Choice: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
@@ -284,41 +277,38 @@ def cmd_menu(args: argparse.Namespace) -> int:
             return 0
         if choice in ("0", "q", "quit", "exit"):
             return 0
-        if choice == "u":
-            raw = input(f"key number [1-{len(keys)}]: ").strip()
+        if choice == "c":
             try:
-                key, label = keys[int(raw) - 1]
+                key = input("key name (e.g. ALPACA_API_KEY): ").strip().upper()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 0
+            label = "custom key"
+        else:
+            try:
+                key, label = keys[int(choice) - 1]
             except (ValueError, IndexError):
-                print("invalid key number")
+                print("unknown choice")
                 continue
+        if not key:
+            continue
+        state = "set" if key in current else "missing"
+        print()
+        print(f"{key} [{state}] {label}")
+        try:
+            action = input("  a) add/update   d) delete   Enter) back: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if action == "a":
             value = _prompt(key, label, existing=key in current)
             if value is None:
                 print("no change")
                 continue
             update_env(path, {key: value})
             print(f"{key}: updated")
-        elif choice == "c":
-            try:
-                key = input("key name (e.g. ALPACA_API_KEY): ").strip().upper()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                return 0
-            if not key:
-                continue
-            value = _prompt(key, "custom key", existing=key in current)
-            if value is not None:
-                update_env(path, {key: value})
-                print(f"{key}: updated")
-        elif choice == "i":
-            cmd_init(args)
-        elif choice == "k":
-            cmd_check(args)
-        elif choice == "p":
-            cmd_path(args)
-        elif choice == "h":
-            _broker_health()
-        else:
-            print("unknown choice")
+        elif action == "d":
+            print(f"{key}: deleted" if _delete_env(path, key) else f"{key}: not set")
 
 
 def main(argv: list[str] | None = None) -> int:
