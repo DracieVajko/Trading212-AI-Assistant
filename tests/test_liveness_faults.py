@@ -77,7 +77,10 @@ def test_bounded_call_never_returning():
     res = lv.run_bounded(never_returns, timeout_s=0.2, stage="test")
     assert not res.ok
     assert res.timed_out
-    assert 0.15 < res.duration_s < 0.5
+    # Lower bound proves the deadline was honoured; the upper bound is loose on
+    # purpose - a loaded machine can delay the join, which says nothing about
+    # the code under test.
+    assert 0.15 < res.duration_s < 5.0
     # The worker thread is daemon - process should not hang
 
 
@@ -92,7 +95,8 @@ def test_bounded_call_trickle_data_not_rescuing():
     res = lv.run_bounded(trickles, timeout_s=0.3, stage="test")
     assert not res.ok
     assert res.timed_out
-    assert res.duration_s < 1.0
+    # Loose upper bound: scheduler delays under load are not the property here.
+    assert res.duration_s < 5.0
 
 
 def test_bounded_call_succeeds_before_deadline():

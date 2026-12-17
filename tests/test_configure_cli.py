@@ -335,3 +335,44 @@ def test_publish_training_pack_dry_run(tmp_path: Path, monkeypatch) -> None:
     latest = json.loads((repo / "latest.json").read_text(encoding="utf-8"))
     assert latest["version"] == "2026-12-16"
     assert configure.publish_training_pack("2099-01-01") == 1
+
+def test_set_broker_accepts_trading212_alias(tmp_path: Path, monkeypatch) -> None:
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    assert configure.main(["set", "broker", "trading212"]) == 0
+    assert json.loads(config.read_text(encoding="utf-8"))["settings"]["broker"] == "t212"
+
+
+def test_menu_empty_input_reports_no_change(tmp_path: Path, monkeypatch, capsys) -> None:
+    from types import SimpleNamespace
+
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    monkeypatch.setattr(configure, "WATCHDOG_PATH", tmp_path / "missing.json")
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    answers = iter(["6", "", "", "0"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert configure.menu() == 0
+    assert "nothing entered" in capsys.readouterr().out
+
+
+def test_menu_secrets_option_dispatches(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts import secrets_cli
+
+    config = _config(tmp_path)
+    monkeypatch.setattr(configure, "CONFIG_PATH", config)
+    monkeypatch.setattr(configure, "WATCHDOG_PATH", tmp_path / "missing.json")
+    seen = {}
+
+    def fake_menu(args):
+        seen["scope"] = args.scope
+        return 0
+
+    monkeypatch.setattr(secrets_cli, "cmd_menu", fake_menu)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    answers = iter(["12", "0"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert configure.menu() == 0
+    assert seen == {"scope": "auto"}

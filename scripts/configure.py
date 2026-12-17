@@ -300,10 +300,13 @@ def set_value(key: str, value: str) -> int:
     key = key.strip().lower()
     value = value.strip()
     if key == "broker":
-        if value.lower() not in BROKER_NAMES:
-            print(f"configure: broker must be one of {', '.join(BROKER_NAMES)}", file=sys.stderr)
+        alias = {"trading212": "t212"}
+        value = alias.get(value.lower(), value.lower())
+        if value not in BROKER_NAMES:
+            print(f"configure: broker must be one of {', '.join(BROKER_NAMES)} "
+                  f"(trading212 = t212)", file=sys.stderr)
             return 1
-        field, value = "broker", value.lower()
+        field = "broker"
     elif key == "environment":
         if value.lower() not in ENVIRONMENTS:
             print(
@@ -369,8 +372,12 @@ def show_providers() -> int:
     for stage, field in STAGE_MODEL_FIELDS.items():
         print(f"  {stage:10s} {settings.get(field) or '(default)'}")
     print("local providers:")
+    from investment_engine.config.settings import EngineSettings
+    effective = EngineSettings.from_mapping(settings)
     for pid, (enabled_field, base_field, model_field, default_base) in LOCAL_PROVIDERS.items():
-        enabled = settings.get(enabled_field, True)
+        # Effective value: the engine defaults matter (custom_openai is off
+        # unless enabled), never "missing key means on".
+        enabled = getattr(effective, enabled_field, True)
         print(
             f"  {pid:10s} {'on ' if enabled else 'off'}  "
             f"{settings.get(base_field) or default_base}  model={settings.get(model_field) or '(default)'}"
@@ -583,52 +590,97 @@ def training_menu() -> int:
             print(f"configure: {exc}", file=sys.stderr)
 
 
+def _menu_line() -> str:
+    """One-line state for the menu loop (never raises)."""
+    try:
+        config = _load(CONFIG_PATH)
+        settings = _settings(config)
+        execution = _execution(settings)
+        demo = _flag(execution.get("demo_enabled"), True)
+        live = _flag(execution.get("live_enabled"), True)
+        return (f"broker={settings.get('broker', 'alpaca')} "
+                f"env={settings.get('broker_environment', 'paper')} "
+                f"demo={demo} live={live} "
+                f"provider={settings.get('provider', 'auto')}")
+    except (ValueError, OSError):
+        return "config: unreadable"
+
+
 def menu() -> int:
-    """Interactive menu for every non-secret setting."""
+    """Interactive menu for every non-secret setting.
+
+    The full overview prints once; the loop shows a one-line state instead of
+    repeating the whole block after every action.
+    """
     if not sys.stdin.isatty():
         print("configure: menu needs an interactive terminal", file=sys.stderr)
         return 2
+    print()
+    show()
+    print("Tip: enter a number, then answer the prompts; empty input = no change.")
     while True:
         print()
-        show()
+        print(_menu_line())
         print("  1) broker / environment      2) demo on/off")
         print("  3) live on/off               4) providers")
         print("  5) provider priority         6) toggle local provider")
         print("  7) stage model               8) settings path (get/set/unset)")
         print("  9) recent runs              10) training data")
-        print(" 11) scheduler (watchdog)      0) exit")
+        print(" 11) scheduler (watchdog)     12) API keys (secrets menu)")
+        print("  0) exit")
         choice = _menu_ask("Choice: ")
         if choice is None or choice == "0":
             return 0
         if choice == "1":
-            key = _menu_ask("broker or environment: ")
-            value = _menu_ask("value: ")
-            if key and value:
-                set_value(key, value)
+            key = _menu_ask("broker or environment: ") or ""
+            if not key:
+                print("nothing entered - no change")
+                continue
+            hint = "paper|live" if key.lower() == "environment" else "|".join(BROKER_NAMES)
+            value = _menu_ask(f"value ({hint}): ") or ""
+            if not value:
+                print("nothing entered - no change")
+                continue
+            set_value(key, value)
         elif choice in ("2", "3"):
             state = _menu_ask("on/off: ") or ""
+            if not state:
+                print("nothing entered - no change")
+                continue
             set_value("demo" if choice == "2" else "live", state)
         elif choice == "4":
             show_providers()
         elif choice == "5":
-            value = _menu_ask("priority (empty shows): ")
+            value = _menu_ask("priority (e.g. unsloth,gemini; empty shows): ")
             priority_command(value or None)
         elif choice == "6":
-            name = _menu_ask("local provider: ")
-            state = _menu_ask("on/off: ")
-            if name and state:
-                toggle_local(name, state)
+            name = _menu_ask(f"local provider ({'/'.join(LOCAL_PROVIDERS)}): ") or ""
+            if not name:
+                print("nothing entered - no change")
+                continue
+            state = _menu_ask("on/off: ") or ""
+            if not state:
+                print("nothing entered - no change")
+                continue
+            toggle_local(name, state)
         elif choice == "7":
-            stage = _menu_ask("stage: ")
-            model_id = _menu_ask("model id: ")
-            if stage and model_id:
-                set_stage_model(stage, model_id)
+            stage = _menu_ask(f"stage ({'/'.join(STAGE_MODEL_FIELDS)}): ") or ""
+            model_id = _menu_ask("model id: ") or ""
+            if not (stage and model_id):
+                print("nothing entered - no change")
+                continue
+            set_stage_model(stage, model_id)
         elif choice == "8":
-            action = _menu_ask("get/set/unset: ")
-            path = _menu_ask("path (e.g. settings.day_trader.execution.max_order_eur): ")
-            if action and path:
-                value = _menu_ask("value: ") if action == "set" else None
-                config_command(action, path, value)
+            action = _menu_ask("get/set/unset: ") or ""
+            path = _menu_ask("path (e.g. settings.day_trader.execution.max_order_eur): ") or ""
+            if not (action and path):
+                print("nothing entered - no change")
+                continue
+            value = (_menu_ask("value: ") or "") if action == "set" else None
+            if action == "set" and not value:
+                print("nothing entered - no change")
+                continue
+            config_command(action, path, value)
         elif choice == "9":
             list_runs()
         elif choice == "10":
@@ -636,6 +688,11 @@ def menu() -> int:
         elif choice == "11":
             from scripts import watchdog
             watchdog.menu(watchdog.load_config(), watchdog.CONFIG_PATH)
+        elif choice == "12":
+            from scripts import secrets_cli
+            secrets_cli.cmd_menu(argparse.Namespace(scope="auto"))
+        else:
+            print("unknown choice")
 
 
 def main(argv: list[str] | None = None) -> int:
