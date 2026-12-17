@@ -56,14 +56,14 @@ impl EngineConfig {
     }
 
     pub fn load_or_default<P: AsRef<std::path::Path>>(path: P) -> AnyhowResult<Self> {
+        // No file is the normal first-run case: defaults, no warning.
+        if !path.as_ref().exists() {
+            return Ok(Self::default());
+        }
         match Self::load(path) {
             Ok(cfg) => Ok(cfg),
             Err(e) => {
-                let msg = e.to_string();
-                // A missing file is normal: use defaults silently.
-                if !msg.contains("No such file") && !msg.contains("not found") {
-                    tracing::warn!(error = %msg, "config failed to load; check its syntax");
-                }
+                tracing::warn!(error = %e, "config failed to load; check its syntax");
                 Ok(Self::default())
             }
         }
