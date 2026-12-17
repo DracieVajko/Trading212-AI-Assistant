@@ -358,7 +358,9 @@ def find_latest_t212_statement(folder: str | Path | None = None) -> Path | None:
     # Prefer a full activity export name; fall back to any CSV by mtime.
     preferred = [p for p in candidates if p.name.lower().startswith("from_")]
     pool = preferred or candidates
-    return max(pool, key=lambda p: p.stat().st_mtime)
+    # Tie-break by name: equal mtimes are common on Windows (coarse wall
+    # clock), and a newer "from_<date>_to_<date>.csv" sorts higher.
+    return max(pool, key=lambda p: (p.stat().st_mtime, p.name))
 
 
 @dataclass(frozen=True)

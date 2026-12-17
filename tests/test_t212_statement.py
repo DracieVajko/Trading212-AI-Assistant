@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from decimal import Decimal
 from pathlib import Path
 
@@ -156,8 +157,17 @@ def test_reconciliation_unavailable_without_statement():
 def test_find_latest_statement_prefers_newest(tmp_path):
     older = _write_statement(tmp_path / "from_2026-01-01_to_2026-01-31.csv")
     newer = _write_statement(tmp_path / "from_2026-02-01_to_2026-02-28.csv")
-    older.touch()
-    newer.touch()
-    # Make the second file unambiguously newer.
-    newer.write_text(newer.read_text(encoding="utf-8"), encoding="utf-8")
+    # Explicit mtimes: the Windows wall clock ticks coarsely (~15 ms), so two
+    # writes in a row can share one mtime and max() would be order-dependent.
+    os.utime(older, (1_700_000_000, 1_700_000_000))
+    os.utime(newer, (1_700_000_100, 1_700_000_100))
+    assert find_latest_t212_statement(tmp_path) == newer
+
+
+def test_find_latest_statement_breaks_mtime_ties_by_name(tmp_path):
+    older = _write_statement(tmp_path / "from_2026-01-01_to_2026-01-31.csv")
+    newer = _write_statement(tmp_path / "from_2026-02-01_to_2026-02-28.csv")
+    stamp = 1_700_000_000
+    os.utime(older, (stamp, stamp))
+    os.utime(newer, (stamp, stamp))
     assert find_latest_t212_statement(tmp_path) == newer
