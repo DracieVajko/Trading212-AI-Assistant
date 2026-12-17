@@ -897,7 +897,7 @@ impl MarketDataProvider {
         snap.quotes = q;
         snap.indices = iq;
         snap.timestamp = Utc::now();
-        snap.is_fresh = true;
+        snap.is_fresh = !snap.quotes.is_empty() || !snap.indices.is_empty() || !sq.is_empty();
 
         for (etf, name) in &sector_etfs {
             if let Some(quote) = sq.get(*etf) {
@@ -1013,6 +1013,9 @@ impl MarketDataProviderTrait for YahooProvider {
                     source: "yahoo".into(),
                 },
             );
+        }
+        if q.is_empty() && !s.is_empty() {
+            anyhow::bail!("Yahoo Finance returned no quotes for: {}", s.join(", "));
         }
         Ok(q)
     }
@@ -2591,11 +2594,15 @@ impl EarningsTracker {
         })
     }
 
-    pub async fn check_upcoming(&self, p: &PortfolioState) -> AnyhowResult<Vec<EarningsEvent>> {
+    pub async fn check_upcoming(
+        &self,
+        p: &PortfolioState,
+        days: u32,
+    ) -> AnyhowResult<Vec<EarningsEvent>> {
         if !self.config.enabled {
             return Ok(vec![]);
         }
-        let cutoff = Utc::now() + Duration::days(self.config.lookahead_days as i64);
+        let cutoff = Utc::now() + Duration::days(days as i64);
         self.refresh().await?;
         let cal = self.calendar.read().await;
         Ok(cal
@@ -2896,7 +2903,7 @@ impl ReportGenerator {
                     tokio::fs::write(&path, serde_json::to_string_pretty(&rep)?).await?;
                 }
                 "markdown" | "md" => {
-                    tokio::fs::write(&path, Self::render_md(&rep)).await?;
+                    tokio::fs::write(&path, Self::render_markdown(&rep)).await?;
                 }
                 _ => {}
             }
@@ -2905,7 +2912,8 @@ impl ReportGenerator {
         Ok(rep)
     }
 
-    fn render_md(r: &Report) -> String {
+    /// Render a report as Markdown (shared by file output and the MCP tools).
+    pub fn render_markdown(r: &Report) -> String {
         let mut md = String::new();
         md.push_str(&format!(
             "# Investment Report - {}\n\n**Run ID:** {}\n\n",
@@ -3206,7 +3214,7 @@ impl InvestEngine {
         let market_snapshot = self.market_data.fetch_snapshot(&portfolio_state).await?;
         let earnings_events = self
             .earnings_tracker
-            .check_upcoming(&portfolio_state)
+            .check_upcoming(&portfolio_state, self.config.earnings.lookahead_days)
             .await?;
         let signals = self
             .signal_engine

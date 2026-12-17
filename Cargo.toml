@@ -37,7 +37,6 @@ num-traits = "0.2"
 
 # MCP
 async-trait = "0.1"
-strum = { version = "0.26", features = ["derive"] }
 
 # Cindy plugin bridge
 

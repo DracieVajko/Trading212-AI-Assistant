@@ -23,9 +23,8 @@ num-traits = { workspace = true }
 
 # Formatting helpers
 rust_decimal = { version = "1.36", features = ["serde"] }
-rust_decimal_macros = "1.36"
 urlencoding = "2.1"
-strum = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 wiremock = "0.6"
+rust_decimal_macros = "1.36"

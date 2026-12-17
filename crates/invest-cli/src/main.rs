@@ -323,7 +323,7 @@ async fn main() -> Result<()> {
 
         Commands::Earnings { days } => {
             let portfolio = engine.portfolio.refresh().await?;
-            let earnings = engine.earnings_tracker.check_upcoming(&portfolio).await?;
+            let earnings = engine.earnings_tracker.check_upcoming(&portfolio, days).await?;
 
             if earnings.is_empty() {
                 println!("No upcoming earnings in {} days.", days);
