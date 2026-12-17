@@ -146,7 +146,9 @@ def test_menu_disable_provider(tmp_path, monkeypatch):
 def test_menu_set_model_without_probe(tmp_path, monkeypatch):
     path, cfg = _load(tmp_path)
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
-    answers = iter(["6", "groq=llama-3.3-70b", "n", "0"])
+    monkeypatch.setattr(
+        "requests.get", lambda url, timeout=None, headers=None: _Resp(["llama-3.3-70b"]))
+    answers = iter(["6", "groq", "llama-3.3-70b", "n", "0"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert config_cli.provider_menu(path, cfg) == 0
     assert _saved(path)["groq_model"] == "llama-3.3-70b"
@@ -157,3 +159,38 @@ def test_menu_exits_on_end_of_input(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr("builtins.input", lambda prompt="": (_ for _ in ()).throw(EOFError))
     assert config_cli.provider_menu(path, cfg) == 0
+
+class _Resp:
+    def __init__(self, models):
+        self.status_code = 200
+        self._models = models
+
+    def json(self):
+        return {"data": [{"id": m} for m in self._models]}
+
+
+def test_list_models_prints_served_ids(tmp_path, monkeypatch, capsys):
+    path, cfg = _load(tmp_path)
+    monkeypatch.setattr(
+        "requests.get", lambda url, timeout=None, headers=None: _Resp(["m1", "m2"]))
+    assert config_cli.handle_provider_cli(_args(list_models="groq"), path, cfg) == 0
+    out = capsys.readouterr().out
+    assert "groq:" in out and "m1" in out and "m2" in out
+
+
+def test_list_models_unknown_provider(tmp_path):
+    path, cfg = _load(tmp_path)
+    assert config_cli.handle_provider_cli(_args(list_models="nope"), path, cfg) == 2
+
+
+def test_menu_model_selection_by_number(tmp_path, monkeypatch):
+    path, cfg = _load(tmp_path)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(
+        "requests.get",
+        lambda url, timeout=None, headers=None: _Resp(["first-model", "second-model"]))
+    answers = iter(["6", "groq", "2", "n", "0"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert config_cli.provider_menu(path, cfg) == 0
+    saved = json.loads(path.read_text(encoding="utf-8"))["settings"]
+    assert saved["groq_model"] == "second-model"

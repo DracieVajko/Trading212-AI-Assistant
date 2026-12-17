@@ -25,6 +25,7 @@ def _settings(**kw):
         ollama_base_url="http://127.0.0.1:9", ollama_model="qwen3.8-9b-pi",
         ollama_context_tokens=128000,
         gemini_api_key="", openrouter_api_key="",
+        gemini_api_key_alt="", openrouter_api_key_alt="",
         opencode_zen_api_key="",
         unsloth_api_key="",
     )

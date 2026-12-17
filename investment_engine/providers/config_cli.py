@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -92,13 +93,12 @@ def _print_table(settings) -> None:
         print(f"{pid:<14} {enabled:<8} {endpoint:<44} {model}")
 
 
-def _probe(settings, pid: str) -> str:
-    """Shallow reachability probe. Never prints key values."""
+def _model_ids(settings, pid: str) -> tuple[list[str], str]:
+    """(served model ids, error) for one provider. Never returns key values."""
     meta = PROVIDERS[pid]
     base = str(getattr(settings, str(meta.get("endpoint") or ""), "") or "").rstrip("/")
-    model = str(getattr(settings, str(meta.get("model") or ""), "") or "")
     if not base.startswith("http"):
-        return "skipped (no endpoint)"
+        return [], "no endpoint"
     key_attr = meta.get("key_attr")
     key = str(getattr(settings, str(key_attr), "") or "") if key_attr else ""
     kind = meta.get("kind")
@@ -117,13 +117,13 @@ def _probe(settings, pid: str) -> str:
         import requests
         response = requests.get(url, timeout=(3, 10), headers=headers)
     except Exception as exc:
-        return f"probe failed: {type(exc).__name__}"
+        return [], f"failed: {type(exc).__name__}"
     if response.status_code != 200:
-        return f"probe HTTP {response.status_code}"
+        return [], f"HTTP {response.status_code}"
     try:
         payload = response.json()
     except ValueError:
-        return "reachable (non-JSON listing)"
+        return [], "non-JSON listing"
     entries = []
     if isinstance(payload, dict):
         entries = payload.get("data") or payload.get("models") or []
@@ -131,12 +131,43 @@ def _probe(settings, pid: str) -> str:
     for item in entries:
         if isinstance(item, dict):
             served.append(str(item.get("id") or item.get("name") or ""))
+    return [sid for sid in served if sid], ""
+
+
+def _probe(settings, pid: str) -> str:
+    """Shallow reachability probe. Never prints key values."""
+    meta = PROVIDERS[pid]
+    model = str(getattr(settings, str(meta.get("model") or ""), "") or "")
+    served, error = _model_ids(settings, pid)
+    if error == "no endpoint":
+        return "skipped (no endpoint)"
+    if error:
+        return f"probe {error}"
     if model and served and not any(
         model.lower() in sid.lower() or sid.lower().split("/")[-1] == model.lower()
-        for sid in served if sid
+        for sid in served
     ):
         return f"reachable, model '{model}' NOT in served list ({len(served)} models)"
     return f"OK ({len(served)} models served)" if served else "reachable"
+
+
+def list_models(settings, pid: str | None = None) -> int:
+    """Print the model ids a provider endpoint serves (never key values)."""
+    pid = (pid or "").lower() or None
+    if pid is not None and pid not in PROVIDERS:
+        print(f"unknown provider '{pid}' (choose: {', '.join(PROVIDERS)})", file=sys.stderr)
+        return 2
+    for target in ([pid] if pid else list(PROVIDERS)):
+        served, error = _model_ids(settings, target)
+        if error:
+            print(f"{target}: {error}")
+            continue
+        print(f"{target}:")
+        for model_id in served:
+            print(f"  {model_id}")
+        if not served:
+            print("  (no models listed)")
+    return 0
 
 
 def handle_provider_cli(args, config_path: Path, config: dict) -> int | None:
@@ -153,7 +184,9 @@ def handle_provider_cli(args, config_path: Path, config: dict) -> int | None:
     preferred = getattr(args, "provider", None)
     do_probe = bool(getattr(args, "probe", False))
     no_probe = bool(getattr(args, "no_probe", False))
-    if not (show or enable or disable or endpoints or models or sets or preferred or do_probe):
+    list_models_arg = getattr(args, "list_models", None)
+    if not (show or enable or disable or endpoints or models or sets or preferred
+            or do_probe or list_models_arg is not None):
         return None
 
     from investment_engine.config.settings import EngineSettings
@@ -246,8 +279,10 @@ def handle_provider_cli(args, config_path: Path, config: dict) -> int | None:
             print(f"  {line}")
 
     settings = EngineSettings.from_mapping(section)
-    if show or not changed:
+    if show or (not changed and list_models_arg is None):
         _print_table(settings)
+    if list_models_arg is not None:
+        return list_models(settings, list_models_arg or None)
 
     probe_ids: set[str] = set()
     if do_probe and not touched:
@@ -325,12 +360,32 @@ def provider_menu(config_path: Path, config: dict) -> int:
                 handle_provider_cli(_menu_args(provider_endpoint=[spec], no_probe=True),
                                     config_path, config)
         elif choice == "6":
-            spec = _menu_ask("provider=MODEL: ")
-            if spec:
-                answer = _menu_ask("Probe now? [Y/n]: ") or ""
-                handle_provider_cli(
-                    _menu_args(provider_model=[spec], no_probe=answer.lower() in ("n", "no")),
-                    config_path, config)
+            pid = (_menu_ask("provider id: ") or "").strip().lower()
+            if not pid:
+                print("nothing entered - no change")
+                continue
+            if pid not in PROVIDERS:
+                print(f"unknown provider '{pid}' (choose: {', '.join(PROVIDERS)})")
+                continue
+            served, error = _model_ids(settings, pid)
+            if served:
+                print(f"served by {pid}:")
+                for index, model_id in enumerate(served, 1):
+                    print(f"  {index:>2}) {model_id}")
+            elif error:
+                print(f"{pid}: {error}")
+            raw = _menu_ask("model id or number: ") or ""
+            if not raw:
+                print("nothing entered - no change")
+                continue
+            model_id = raw
+            if raw.isdigit() and served and 1 <= int(raw) <= len(served):
+                model_id = served[int(raw) - 1]
+            answer = _menu_ask("Probe now? [Y/n]: ") or ""
+            handle_provider_cli(
+                _menu_args(provider_model=[f"{pid}={model_id}"],
+                           no_probe=answer.lower() in ("n", "no")),
+                config_path, config)
         elif choice == "7":
             spec = _menu_ask("KEY=VALUE: ")
             if spec:

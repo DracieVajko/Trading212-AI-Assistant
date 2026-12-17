@@ -428,6 +428,9 @@ def main() -> int:
                         help="Set a provider endpoint base URL in the config file.")
     parser.add_argument("--provider-model", action="append", metavar="ID=MODEL",
                         help="Set a provider's exact model id in the config file.")
+    parser.add_argument("--list-models", nargs="?", const="", default=None, metavar="ID",
+                        help="List the models a provider endpoint serves (all providers "
+                             "when no id is given) and exit.")
     parser.add_argument("--set", action="append", metavar="KEY=VALUE",
                         help="Set any non-secret settings key in the config file "
                              "(e.g. --set request_timeout_seconds=300).")
