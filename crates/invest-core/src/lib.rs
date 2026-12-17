@@ -105,7 +105,7 @@ impl Default for EngineConfig {
             },
             market_data: MarketDataConfig {
                 primary_provider: "yahoo".into(),
-                fallback_providers: vec!["alpha_vantage".into()],
+                fallback_providers: vec![],
                 cache_ttl_seconds: 300,
                 rate_limit_per_minute: 60,
                 enable_premarket: true,
@@ -742,6 +742,7 @@ pub struct MarketDataProvider {
     cache: RwLock<HashMap<String, CachedQuote>>,
     primary: Box<dyn MarketDataProviderTrait>,
     fallbacks: Vec<Box<dyn MarketDataProviderTrait>>,
+    unavailable_fallbacks: Vec<String>,
 }
 
 impl std::fmt::Debug for MarketDataProvider {
@@ -761,9 +762,14 @@ impl MarketDataProvider {
             .build()?;
         let prim = Self::create_provider(&mc.primary_provider, &hc)?;
         let mut fbs = Vec::new();
+        let mut unavailable = Vec::new();
         for n in &mc.fallback_providers {
-            if let Ok(p) = Self::create_provider(n, &hc) {
-                fbs.push(p);
+            match Self::create_provider(n, &hc) {
+                Ok(p) => fbs.push(p),
+                Err(e) => {
+                    tracing::warn!(provider = %n, error = %e, "Configured market data provider is unavailable");
+                    unavailable.push(format!("{}: {}", n, e));
+                }
             }
         }
         Ok(Self {
@@ -771,6 +777,7 @@ impl MarketDataProvider {
             cache: RwLock::new(HashMap::new()),
             primary: prim,
             fallbacks: fbs,
+            unavailable_fallbacks: unavailable,
         })
     }
 
@@ -780,10 +787,17 @@ impl MarketDataProvider {
     ) -> AnyhowResult<Box<dyn MarketDataProviderTrait>> {
         match name.to_lowercase().as_str() {
             "yahoo" => Ok(Box::new(YahooProvider::new(client.clone()))),
-            "alpha_vantage" => Ok(Box::new(AlphaVantageProvider::new(client.clone()))),
-            "finnhub" => Ok(Box::new(FinnhubProvider::new(client.clone()))),
-            _ => anyhow::bail!("Unknown provider: {}", name),
+            _ => anyhow::bail!(
+                "Unsupported market data provider '{}' (available: yahoo)",
+                name
+            ),
         }
+    }
+
+    /// Fallback providers named in configuration that could not be built.
+    /// The engine surfaces these through health checks instead of hiding them.
+    pub fn unavailable_fallbacks(&self) -> &[String] {
+        &self.unavailable_fallbacks
     }
 
     pub async fn get_quote(&self, s: &str) -> AnyhowResult<Quote> {
@@ -1114,178 +1128,6 @@ impl MarketDataProviderTrait for YahooProvider {
 
     fn name(&self) -> &str {
         "yahoo"
-    }
-}
-
-struct AlphaVantageProvider {
-    client: reqwest::Client,
-    base: String,
-}
-impl AlphaVantageProvider {
-    fn new(c: reqwest::Client) -> Self {
-        Self {
-            client: c,
-            base: "https://www.alphavantage.co/query".into(),
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl MarketDataProviderTrait for AlphaVantageProvider {
-    async fn get_quote(&self, s: &str) -> AnyhowResult<Quote> {
-        self.get_quotes(&[s.to_string()])
-            .await?
-            .into_values()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Not found: {}", s))
-    }
-
-    async fn get_quotes(&self, s: &[String]) -> AnyhowResult<HashMap<String, Quote>> {
-        let mut m = HashMap::new();
-        for sym in s {
-            let url = format!(
-                "{}?function=GLOBAL_QUOTE&symbol={}&apikey=demo",
-                self.base, sym
-            );
-            let r = self.client.get(&url).send().await?;
-            let d: serde_json::Value = r.json().await?;
-            if let Some(gq) = d.get("Global Quote") {
-                let parse_f = |k: &str| {
-                    gq.get(k)
-                        .and_then(|v| v.as_str())
-                        .and_then(|x| x.parse::<f64>().ok())
-                        .map(|v| Decimal::try_from(v).unwrap_or(Decimal::ZERO))
-                };
-                m.insert(
-                    sym.clone(),
-                    Quote {
-                        symbol: sym.clone(),
-                        price: parse_f("05. price").unwrap_or(Decimal::ZERO),
-                        change: parse_f("09. change").unwrap_or(Decimal::ZERO),
-                        change_pct: gq
-                            .get("10. change percent")
-                            .and_then(|v| v.as_str())
-                            .and_then(|x| x.trim_end_matches('%').parse::<f64>().ok())
-                            .map(|v| Decimal::try_from(v).unwrap_or(Decimal::ZERO))
-                            .unwrap_or(Decimal::ZERO),
-                        high: parse_f("03. high"),
-                        low: parse_f("04. low"),
-                        open: parse_f("02. open"),
-                        prev_close: parse_f("08. previous close"),
-                        volume: gq
-                            .get("06. volume")
-                            .and_then(|v| v.as_str())
-                            .and_then(|x| x.parse::<u64>().ok()),
-                        timestamp: Utc::now(),
-                        source: "alpha_vantage".into(),
-                        bid: None,
-                        ask: None,
-                        bid_size: None,
-                        ask_size: None,
-                    },
-                );
-            }
-        }
-        Ok(m)
-    }
-
-    async fn get_history(&self, _: &str, _: &str, _: u32) -> AnyhowResult<Vec<PriceBar>> {
-        Ok(vec![])
-    }
-
-    async fn get_snapshot(&self, s: &[String]) -> AnyhowResult<MarketSnapshot> {
-        let q = self.get_quotes(s).await?;
-        let mut ms = MarketSnapshot::new();
-        ms.quotes = q;
-        ms.timestamp = Utc::now();
-        ms.is_fresh = true;
-        Ok(ms)
-    }
-
-    async fn search_symbols(&self, _: &str) -> AnyhowResult<Vec<SymbolInfo>> {
-        Ok(vec![])
-    }
-    fn name(&self) -> &str {
-        "alpha_vantage"
-    }
-}
-
-struct FinnhubProvider {
-    client: reqwest::Client,
-    base: String,
-}
-impl FinnhubProvider {
-    fn new(c: reqwest::Client) -> Self {
-        Self {
-            client: c,
-            base: "https://finnhub.io/api/v1".into(),
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl MarketDataProviderTrait for FinnhubProvider {
-    async fn get_quote(&self, s: &str) -> AnyhowResult<Quote> {
-        self.get_quotes(&[s.to_string()])
-            .await?
-            .into_values()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Not found: {}", s))
-    }
-
-    async fn get_quotes(&self, s: &[String]) -> AnyhowResult<HashMap<String, Quote>> {
-        let mut m = HashMap::new();
-        for sym in s {
-            let url = format!("{}/quote?symbol={}&token=", self.base, sym);
-            let r = self.client.get(&url).send().await?;
-            let d: serde_json::Value = r.json().await?;
-            let dec = |k: &str| {
-                d.get(k)
-                    .and_then(|v| v.as_f64())
-                    .map(|v| Decimal::try_from(v).unwrap_or(Decimal::ZERO))
-            };
-            m.insert(
-                sym.clone(),
-                Quote {
-                    symbol: sym.clone(),
-                    price: dec("c").unwrap_or(Decimal::ZERO),
-                    change: dec("d").unwrap_or(Decimal::ZERO),
-                    change_pct: dec("dp").unwrap_or(Decimal::ZERO),
-                    high: dec("h"),
-                    low: dec("l"),
-                    open: dec("o"),
-                    prev_close: dec("pc"),
-                    volume: None,
-                    timestamp: Utc::now(),
-                    source: "finnhub".into(),
-                    bid: None,
-                    ask: None,
-                    bid_size: None,
-                    ask_size: None,
-                },
-            );
-        }
-        Ok(m)
-    }
-
-    async fn get_history(&self, _: &str, _: &str, _: u32) -> AnyhowResult<Vec<PriceBar>> {
-        Ok(vec![])
-    }
-
-    async fn get_snapshot(&self, s: &[String]) -> AnyhowResult<MarketSnapshot> {
-        let q = self.get_quotes(s).await?;
-        let mut ms = MarketSnapshot::new();
-        ms.quotes = q;
-        ms.timestamp = Utc::now();
-        ms.is_fresh = true;
-        Ok(ms)
-    }
-
-    async fn search_symbols(&self, _: &str) -> AnyhowResult<Vec<SymbolInfo>> {
-        Ok(vec![])
-    }
-    fn name(&self) -> &str {
-        "finnhub"
     }
 }
 
@@ -2355,15 +2197,8 @@ impl BrokerManager {
     pub async fn new(c: Arc<EngineConfig>) -> AnyhowResult<Self> {
         let bc = c.broker.clone();
         let mut b: HashMap<String, Box<dyn Broker>> = HashMap::new();
-        if let Ok(x) = Trading212Broker::new(&bc.trading212) {
-            b.insert("trading212".into(), Box::new(x));
-        }
-        if let Ok(x) = AlpacaBroker::new(&bc.alpaca) {
-            b.insert("alpaca".into(), Box::new(x));
-        }
-        if let Ok(x) = IbkrBroker::new(&bc.ibkr) {
-            b.insert("ibkr".into(), Box::new(x));
-        }
+        let t212 = Trading212Broker::new(&bc.trading212)?;
+        b.insert("trading212".into(), Box::new(t212));
         Ok(Self {
             config: c,
             brokers: b,
@@ -2686,117 +2521,6 @@ impl Broker for Trading212Broker {
     }
     fn name(&self) -> &str {
         "trading212"
-    }
-}
-
-struct AlpacaBroker {
-    cfg: AlpacaConfig,
-    connected: bool,
-}
-impl AlpacaBroker {
-    fn new(c: &AlpacaConfig) -> AnyhowResult<Self> {
-        Ok(Self {
-            cfg: c.clone(),
-            connected: false,
-        })
-    }
-}
-
-#[async_trait::async_trait]
-impl Broker for AlpacaBroker {
-    async fn connect(&mut self) -> AnyhowResult<()> {
-        if self.cfg.api_key.is_none() || self.cfg.api_secret.is_none() {
-            anyhow::bail!("Alpaca credentials not set");
-        }
-        self.connected = true;
-        Ok(())
-    }
-    async fn disconnect(&mut self) -> AnyhowResult<()> {
-        self.connected = false;
-        Ok(())
-    }
-    async fn is_connected(&self) -> bool {
-        self.connected
-    }
-    async fn get_account(&self) -> AnyhowResult<Account> {
-        Ok(Account::default())
-    }
-    async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
-        if self.cfg.api_key.is_none() || self.cfg.api_secret.is_none() {
-            anyhow::bail!("Alpaca credentials not set");
-        }
-        anyhow::bail!("Alpaca position sync is not implemented yet")
-    }
-    async fn place_order(&self, _: &OrderReq) -> AnyhowResult<Order> {
-        Ok(Order::default())
-    }
-    async fn cancel_order(&self, _: &str) -> AnyhowResult<()> {
-        Ok(())
-    }
-    async fn get_order(&self, _: &str) -> AnyhowResult<Order> {
-        Ok(Order::default())
-    }
-    async fn get_orders(&self, _: Option<OrderStatus>) -> AnyhowResult<Vec<Order>> {
-        Ok(vec![])
-    }
-    async fn get_quote(&self, _: &str) -> AnyhowResult<BrokerQuote> {
-        Ok(BrokerQuote::default())
-    }
-    fn name(&self) -> &str {
-        "alpaca"
-    }
-}
-
-struct IbkrBroker {
-    #[allow(dead_code)]
-    cfg: IbkrConfig,
-    connected: bool,
-}
-impl IbkrBroker {
-    fn new(c: &IbkrConfig) -> AnyhowResult<Self> {
-        Ok(Self {
-            cfg: c.clone(),
-            connected: false,
-        })
-    }
-}
-
-#[async_trait::async_trait]
-impl Broker for IbkrBroker {
-    async fn connect(&mut self) -> AnyhowResult<()> {
-        self.connected = true;
-        Ok(())
-    }
-    async fn disconnect(&mut self) -> AnyhowResult<()> {
-        self.connected = false;
-        Ok(())
-    }
-    async fn is_connected(&self) -> bool {
-        self.connected
-    }
-    async fn get_account(&self) -> AnyhowResult<Account> {
-        Ok(Account::default())
-    }
-    async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
-        anyhow::bail!("IBKR position sync is not implemented yet")
-    }
-    async fn place_order(&self, _: &OrderReq) -> AnyhowResult<Order> {
-        Ok(Order::default())
-    }
-    async fn cancel_order(&self, _: &str) -> AnyhowResult<()> {
-        Ok(())
-    }
-    async fn get_order(&self, _: &str) -> AnyhowResult<Order> {
-        Ok(Order::default())
-    }
-    async fn get_orders(&self, _: Option<OrderStatus>) -> AnyhowResult<Vec<Order>> {
-        Ok(vec![])
-    }
-    async fn get_quote(&self, _: &str) -> AnyhowResult<BrokerQuote> {
-        Ok(BrokerQuote::default())
-    }
-    fn name(&self) -> &str {
-        "ibkr"
     }
 }
 
@@ -3403,6 +3127,9 @@ pub struct HealthCheckResult {
     pub last_update: DateTime<Utc>,
     pub market_data_fresh: bool,
     pub connectivity_ok: bool,
+    /// Configuration problems that did not stop the engine but reduce its
+    /// capabilities (e.g. a fallback market-data provider that is not built).
+    pub warnings: Vec<String>,
 }
 
 pub struct InvestEngine {
@@ -3533,6 +3260,7 @@ impl InvestEngine {
             last_update: portfolio_state.last_updated,
             market_data_fresh: market_snapshot.is_fresh(),
             connectivity_ok: true,
+            warnings: self.market_data.unavailable_fallbacks().to_vec(),
         })
     }
 
