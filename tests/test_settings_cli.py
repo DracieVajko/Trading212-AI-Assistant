@@ -7,38 +7,38 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import manage_cli
+from scripts import settings_cli
 
 
 def test_menu_needs_interactive_terminal(monkeypatch):
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
-    assert manage_cli.menu() == 2
+    assert settings_cli.menu() == 2
 
 
 def test_cleanup_dispatch(monkeypatch):
     calls = []
-    monkeypatch.setattr(manage_cli, "_run", lambda cmd: calls.append(cmd) or 0)
-    assert manage_cli.cleanup(apply=True) == 0
-    assert calls == [[manage_cli.PY, "-m", "scripts.cleanup_outputs", "--apply"]]
-    manage_cli.cleanup()
+    monkeypatch.setattr(settings_cli, "_run", lambda cmd: calls.append(cmd) or 0)
+    assert settings_cli.cleanup(apply=True) == 0
+    assert calls == [[settings_cli.PY, "-m", "scripts.cleanup_outputs", "--apply"]]
+    settings_cli.cleanup()
     assert calls[-1][-1] == "--dry-run"
 
 
 def test_purge_requires_exact_confirmation(monkeypatch):
     calls = []
-    monkeypatch.setattr(manage_cli, "_run", lambda cmd: calls.append(cmd) or 0)
+    monkeypatch.setattr(settings_cli, "_run", lambda cmd: calls.append(cmd) or 0)
     answers = iter(["nope"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    assert manage_cli.purge() == 1
+    assert settings_cli.purge() == 1
     assert calls == []
-    assert manage_cli.purge("PURGE") == 0
-    assert calls[-1] == [manage_cli.PY, "-m", "scripts.purge_outputs", "--confirm", "PURGE"]
+    assert settings_cli.purge("PURGE") == 0
+    assert calls[-1] == [settings_cli.PY, "-m", "scripts.purge_outputs", "--confirm", "PURGE"]
 
 
-def test_settings_dispatches_to_configure_menu(monkeypatch):
+def test_configure_dispatches_to_configure_menu(monkeypatch):
     from scripts import configure
     monkeypatch.setattr(configure, "menu", lambda: 0)
-    assert manage_cli.settings() == 0
+    assert settings_cli.configure_menu() == 0
 
 
 def test_secrets_dispatches_to_secrets_menu(monkeypatch):
@@ -50,7 +50,7 @@ def test_secrets_dispatches_to_secrets_menu(monkeypatch):
         return 0
 
     monkeypatch.setattr(secrets_cli, "cmd_menu", fake_menu)
-    assert manage_cli.secrets() == 0
+    assert settings_cli.secrets() == 0
     assert seen == {"scope": "auto"}
 
 
@@ -58,9 +58,9 @@ def test_secrets_dispatches_to_secrets_menu(monkeypatch):
 def test_startup_uninstall_removes_shortcut(tmp_path, monkeypatch):
     shortcut = tmp_path / "PortfolioAI-Watchdog.lnk"
     shortcut.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(manage_cli, "STARTUP_SHORTCUT", shortcut)
-    monkeypatch.setattr(manage_cli, "_stop_watchdog", lambda: None)
-    assert manage_cli.startup_uninstall() == 0
+    monkeypatch.setattr(settings_cli, "STARTUP_SHORTCUT", shortcut)
+    monkeypatch.setattr(settings_cli, "_stop_watchdog", lambda: None)
+    assert settings_cli.startup_uninstall() == 0
     assert not shortcut.exists()
 
 
@@ -71,7 +71,7 @@ def test_training_publish_exports_then_publishes(monkeypatch):
                         lambda version: calls.append(("export", version)) or 0)
     monkeypatch.setattr(configure, "publish_training_pack",
                         lambda version, yes=False: calls.append(("publish", version, yes)) or 0)
-    assert manage_cli.training_publish(yes=True) == 0
+    assert settings_cli.training_publish(yes=True) == 0
     assert [c[0] for c in calls] == ["export", "publish"]
     assert calls[1][2] is True
 
@@ -82,5 +82,5 @@ def test_training_publish_stops_on_export_failure(monkeypatch):
     monkeypatch.setattr(configure, "export_training_pack", lambda version: 1)
     monkeypatch.setattr(configure, "publish_training_pack",
                         lambda version, yes=False: calls.append(version) or 0)
-    assert manage_cli.training_publish() == 1
+    assert settings_cli.training_publish() == 1
     assert calls == []

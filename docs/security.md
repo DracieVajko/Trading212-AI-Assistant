@@ -86,7 +86,7 @@ the current official API documentation before changing this.
 ## Kill switch
 
 A file at `data/day_trader/KILL_SWITCH` blocks all execution (checked by
-`guard.evaluate`). `manage.bat cleanup` / `manage.bat purge` never touch `history/`.
+`guard.evaluate`). `settings.bat cleanup` / `settings.bat purge` never touch `history/`.
 
 ## Secrets and data
 

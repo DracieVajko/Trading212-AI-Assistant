@@ -85,11 +85,11 @@ setting any flag to `0` disables it instantly.
 
 Two entry points (cmd and sh wrappers around the same Python CLIs):
 - `run.bat` / `run.sh` – manual runs; `menu` lists the options (full report, automated pipeline, live, T212 analysis/export)
-- `manage.bat` / `manage.sh` – administration; `menu` covers install/uninstall, cleanup/purge, settings, secrets, scheduler, startup shortcut, training pack and status
+- `settings.bat` / `settings.sh` – administration; `menu` covers install/uninstall, cleanup/purge, settings, secrets, scheduler, startup shortcut, training pack and status
 
 ### 1. Install Dependencies (Python 3.12 required — use `py -3.12`)
 ```cmd
-manage.bat install
+settings.bat install
 ```
 This installs `requirements.txt` (pinned stack) **plus** the Playwright Chromium
 browser (needed for the TradingView sweep, earnings layer 2 and the technicals
@@ -520,7 +520,7 @@ py -3.12 scripts/verify_environment.py   :: preflight incl. matplotlib + pip-che
 - **Scraped news is sanitized** before use: prompt-injection shapes are
   quarantined (hash retained, text dropped), query strings stripped.
 - **Permanent memory:** `history/` keeps buys, sells and AI decisions with
-  reasons. `manage.bat cleanup` and `manage.bat purge` only touch `reports/` and
+  reasons. `settings.bat cleanup` and `settings.bat purge` only touch `reports/` and
   `logs/`, never `history/`.
 - **Mode separation:** logs go to `logs/live/` or `logs/demo/`; day-trader
   reports go to `reports/day_trader/live/` or `reports/day_trader/demo/`.
@@ -678,7 +678,7 @@ py -3.12 portfolio_ai_assistant.py --config portfolio_config.json --investment-e
 
 The production scheduled runner is `run.bat automated`: it enables live
 auto-trading (see the kill-switch flags above), runs both branches with the day
-trader and `--auto-update`, and scores past decisions. `manage.bat training-publish`
+trader and `--auto-update`, and scores past decisions. `settings.bat training-publish`
 exports the weekly training pack and pushes it to the private pack repo.
 
 > Note: `--scheduled` is planned / not implemented. The batch files above pass only
@@ -1045,8 +1045,8 @@ py -3.12 scripts/watchdog.py run-now
   (default 3600) bounds one run; a timeout returns 124 and kills the shell's
   process tree. `command` runs through the platform shell, so it must be
   trusted local configuration.
-- `manage.bat startup-install` creates a Startup shortcut (`pyw -3.12 ... start`,
-  falling back to `pythonw`/`python`); `manage.bat startup-uninstall` stops it and
+- `settings.bat startup-install` creates a Startup shortcut (`pyw -3.12 ... start`,
+  falling back to `pythonw`/`python`); `settings.bat startup-uninstall` stops it and
   removes the shortcut.
 - `status` also reports whether the Startup shortcut exists, so a silent
   install failure is visible.

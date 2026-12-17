@@ -23,7 +23,7 @@ Requires Python 3.12 (`py -3.12`) and `api.env` (copied from `api.env.example`).
 8. Debug: `reports/debug/<run_id>/` (raw dump, recon diagnostics, run log).
 9. Manual T212 CLI: `py -3.12 tools/t212_cli.py --health --config api.env`
    (also `--analyze`, `--export <path>`). Read-only.
-10. Cleanup old artifacts: `manage.bat cleanup` (respects 30-day retention; never touches sources).
+10. Cleanup old artifacts: `settings.bat cleanup` (respects 30-day retention; never touches sources).
 11. Advisory backtest research: run one strategy, log the run, render a tear sheet:
     ```cmd
     py -3.12 scripts/backtest.py run --config experimental/backtest/config/tech_pie_pullback_v1.json --data tests/backtest/fixtures/sample_ohlcv.csv --fx experimental/backtest/config/fx_rates.json --output reports/backtest/smoke

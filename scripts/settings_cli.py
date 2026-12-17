@@ -1,20 +1,20 @@
-"""Admin CLI: install/uninstall, cleanup/purge, settings, secrets, scheduler.
+"""Settings CLI: install/uninstall, cleanup/purge, settings, secrets, scheduler.
 
 Usage:
-  py -3.12 scripts/manage_cli.py              # interactive menu
-  py -3.12 scripts/manage_cli.py install [--dev]
-  py -3.12 scripts/manage_cli.py uninstall
-  py -3.12 scripts/manage_cli.py cleanup [--apply]
-  py -3.12 scripts/manage_cli.py purge [--confirm PURGE]
-  py -3.12 scripts/manage_cli.py settings
-  py -3.12 scripts/manage_cli.py secrets
-  py -3.12 scripts/manage_cli.py scheduler
-  py -3.12 scripts/manage_cli.py startup-install
-  py -3.12 scripts/manage_cli.py startup-uninstall
-  py -3.12 scripts/manage_cli.py training-publish [--yes]
-  py -3.12 scripts/manage_cli.py status
+  py -3.12 scripts/settings_cli.py              # interactive menu
+  py -3.12 scripts/settings_cli.py install [--dev]
+  py -3.12 scripts/settings_cli.py uninstall
+  py -3.12 scripts/settings_cli.py cleanup [--apply]
+  py -3.12 scripts/settings_cli.py purge [--confirm PURGE]
+  py -3.12 scripts/settings_cli.py configure
+  py -3.12 scripts/settings_cli.py secrets
+  py -3.12 scripts/settings_cli.py scheduler
+  py -3.12 scripts/settings_cli.py startup-install
+  py -3.12 scripts/settings_cli.py startup-uninstall
+  py -3.12 scripts/settings_cli.py training-publish [--yes]
+  py -3.12 scripts/settings_cli.py status
 
-The cmd/sh wrappers (manage.bat, manage.sh) just call this file.
+The cmd/sh wrappers (settings.bat, settings.sh) just call this file.
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def purge(confirm: str | None = None) -> int:
     return _run([PY, "-m", "scripts.purge_outputs", "--confirm", "PURGE"])
 
 
-def settings() -> int:
+def configure_menu() -> int:
     from scripts import configure
     return configure.menu()
 
@@ -168,7 +168,7 @@ _OPTIONS = (
     ("4", "cleanup (dry-run)", cleanup),
     ("5", "cleanup --apply (retention policy)", lambda: cleanup(apply=True)),
     ("6", "purge outputs (typed confirmation)", purge),
-    ("7", "settings menu", settings),
+    ("7", "configure menu (all non-secret settings)", configure_menu),
     ("8", "secrets menu (API keys, hidden input)", secrets),
     ("9", "scheduler menu (watchdog runs)", scheduler),
     ("10", "startup shortcut install", startup_install),
@@ -181,12 +181,12 @@ _OPTIONS = (
 def menu() -> int:
     """Interactive admin menu. Exits cleanly when stdin ends."""
     if not sys.stdin.isatty():
-        print("manage menu needs an interactive terminal (use a subcommand instead)",
+        print("settings menu needs an interactive terminal (use a subcommand instead)",
               file=sys.stderr)
         return 2
     while True:
         print()
-        print("=== Manage menu ===")
+        print("=== Settings menu ===")
         for key, label, _ in _OPTIONS:
             print(f"  {key:>2}) {label}")
         print("   0) exit")
@@ -204,7 +204,7 @@ def menu() -> int:
         try:
             code = action()
         except (ValueError, OSError) as exc:
-            print(f"manage: {exc}", file=sys.stderr)
+            print(f"settings: {exc}", file=sys.stderr)
             code = 1
         print(f"(exit {code})")
 
@@ -221,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     cleanup_cmd.add_argument("--apply", action="store_true", help="Apply the retention policy.")
     purge_cmd = sub.add_parser("purge", help="Irreversibly purge reports/ and logs/.")
     purge_cmd.add_argument("--confirm", default=None, help="Must be PURGE.")
-    sub.add_parser("settings", help="Open the settings menu.")
+    sub.add_parser("configure", help="Open the configure menu.")
     sub.add_parser("secrets", help="Open the secrets menu.")
     sub.add_parser("scheduler", help="Open the scheduler menu.")
     sub.add_parser("startup-install", help="Install the Windows startup shortcut.")
@@ -241,8 +241,8 @@ def main(argv: list[str] | None = None) -> int:
         return cleanup(apply=args.apply)
     if args.command == "purge":
         return purge(args.confirm)
-    if args.command == "settings":
-        return settings()
+    if args.command == "configure":
+        return configure_menu()
     if args.command == "secrets":
         return secrets()
     if args.command == "scheduler":
