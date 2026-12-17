@@ -2454,6 +2454,35 @@ impl Trading212Broker {
             .ok_or_else(|| anyhow::anyhow!("Trading212 API key not set"))?;
         Ok(format!("Bearer {}", k))
     }
+
+    fn ensure_success(r: &reqwest::Response, base_url: &str) -> AnyhowResult<()> {
+        let status = r.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let code = status.as_u16();
+        let base = base_url.trim_end_matches('/');
+        if code == 401 || code == 403 {
+            anyhow::bail!(
+                "Trading212 API returned HTTP {} — check the API key/secret and whether it belongs to a demo or live account (using {})",
+                code,
+                base
+            );
+        }
+        anyhow::bail!("Trading212 API returned HTTP {} from {}", code, base);
+    }
+
+    async fn get_json(&self, path: &str) -> AnyhowResult<serde_json::Value> {
+        let url = format!("{}{}", self.cfg.base_url.trim_end_matches('/'), path);
+        let r = self
+            .client
+            .get(&url)
+            .header("Authorization", self.auth()?)
+            .send()
+            .await?;
+        Self::ensure_success(&r, &self.cfg.base_url)?;
+        Ok(r.json().await?)
+    }
 }
 
 #[async_trait::async_trait]
@@ -2469,12 +2498,9 @@ impl Broker for Trading212Broker {
             .header("Authorization", self.auth()?)
             .send()
             .await?;
-        if r.status().is_success() {
-            self.connected = true;
-            Ok(())
-        } else {
-            anyhow::bail!("Trading212 connection failed")
-        }
+        Self::ensure_success(&r, &self.cfg.base_url)?;
+        self.connected = true;
+        Ok(())
     }
     async fn disconnect(&mut self) -> AnyhowResult<()> {
         self.connected = false;
@@ -2484,17 +2510,7 @@ impl Broker for Trading212Broker {
         self.connected
     }
     async fn get_account(&self) -> AnyhowResult<Account> {
-        let url = format!(
-            "{}/equity/account/cash",
-            self.cfg.base_url.trim_end_matches('/')
-        );
-        let r = self
-            .client
-            .get(&url)
-            .header("Authorization", self.auth()?)
-            .send()
-            .await?;
-        let d: serde_json::Value = r.json().await?;
+        let d = self.get_json("/equity/account/cash").await?;
         let dec = |k: &str| {
             d.get(k)
                 .and_then(|v| v.as_f64())
@@ -2520,17 +2536,7 @@ impl Broker for Trading212Broker {
         })
     }
     async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
-        let url = format!(
-            "{}/equity/portfolio",
-            self.cfg.base_url.trim_end_matches('/')
-        );
-        let r = self
-            .client
-            .get(&url)
-            .header("Authorization", self.auth()?)
-            .send()
-            .await?;
-        let d: serde_json::Value = r.json().await?;
+        let d = self.get_json("/equity/portfolio").await?;
         let mut v = Vec::new();
         if let Some(a) = d.as_array() {
             for i in a {
@@ -2580,6 +2586,7 @@ impl Broker for Trading212Broker {
             .json(&j)
             .send()
             .await?;
+        Self::ensure_success(&r, &self.cfg.base_url)?;
         let d: serde_json::Value = r.json().await?;
         if let Some(e) = d.get("error") {
             anyhow::bail!("Order rejected: {}", e.as_str().unwrap_or("unknown"));
@@ -4360,6 +4367,21 @@ mod tests {
         assert_eq!(pos[0].symbol, "AAPL_US_EQ");
         assert_eq!(pos[0].market_value, dec!(1100));
         assert_eq!(pos[0].unrealized_pnl, dec!(100));
+    }
+
+    #[tokio::test]
+    async fn t212_unauthorized_reports_key_and_host_hint() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/equity/portfolio"))
+            .respond_with(ResponseTemplate::new(401).set_body_string(""))
+            .mount(&server)
+            .await;
+
+        let broker = Trading212Broker::new(&t212_config(server.uri())).unwrap();
+        let err = broker.get_positions().await.unwrap_err().to_string();
+        assert!(err.contains("HTTP 401"), "message was: {}", err);
+        assert!(err.contains("API key/secret"), "message was: {}", err);
     }
 
     #[tokio::test]
