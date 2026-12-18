@@ -482,7 +482,12 @@ impl PortfolioState {
         self.invested = self.positions.values().map(|p| p.market_value).sum();
         self.total_value = self.cash + self.invested;
         self.unrealized_pnl = self.positions.values().map(|p| p.unrealized_pnl).sum();
-        self.realized_pnl = self.positions.values().map(|p| p.realized_pnl).sum::<Decimal>() + self.realized_pnl_carry;
+        self.realized_pnl = self
+            .positions
+            .values()
+            .map(|p| p.realized_pnl)
+            .sum::<Decimal>()
+            + self.realized_pnl_carry;
         self.sector_allocation.clear();
         for p in self.positions.values() {
             if let Some(s) = &p.sector {
@@ -2279,7 +2284,11 @@ impl BrokerManager {
 /// market symbol (`AAPL`) so quotes, history, signals and alerts line up.
 fn t212_symbol(ticker: &str) -> String {
     match ticker.strip_suffix("_US_EQ") {
-        Some(rest) => rest.replace('_', "-"),
+        // Trim first: some tickers carry an empty segment ("AVAV__US_EQ"),
+        // which would otherwise become an invalid "AVAV-".
+        Some(rest) => rest.trim_matches('_').replace('_', "-"),
+        // Non-US tickers keep their exchange suffix so distinct listings of
+        // the same name stay distinguishable (e.g. SHOP_US_EQ vs SHOP_CA_EQ).
         None => ticker.to_string(),
     }
 }
@@ -2345,10 +2354,7 @@ impl Trading212Broker {
 
     async fn get_json(&self, path: &str) -> AnyhowResult<serde_json::Value> {
         let url = format!("{}{}", self.cfg.base_url.trim_end_matches('/'), path);
-        let r = self
-            .with_auth(self.client.get(&url))?
-            .send()
-            .await?;
+        let r = self.with_auth(self.client.get(&url))?.send().await?;
         Self::ensure_success(&r, &self.cfg.base_url)?;
         Ok(r.json().await?)
     }
@@ -2369,10 +2375,7 @@ impl Broker for Trading212Broker {
             "{}/equity/account/cash",
             self.cfg.base_url.trim_end_matches('/')
         );
-        let r = self
-            .with_auth(self.client.get(&url))?
-            .send()
-            .await?;
+        let r = self.with_auth(self.client.get(&url))?.send().await?;
         Self::ensure_success(&r, &self.cfg.base_url)?;
         self.connected = true;
         Ok(())
@@ -2396,7 +2399,10 @@ impl Broker for Trading212Broker {
         // reports the account currency (e.g. EUR on demo accounts).
         let currency = match d.get("currency").and_then(|v| v.as_str()) {
             Some(c) => c.to_string(),
-            None => self.account_currency().await.unwrap_or_else(|_| "USD".into()),
+            None => self
+                .account_currency()
+                .await
+                .unwrap_or_else(|_| "USD".into()),
         };
         Ok(Account {
             id: "trading212".into(),
@@ -2414,7 +2420,10 @@ impl Broker for Trading212Broker {
     }
     async fn get_positions(&self) -> AnyhowResult<Vec<BrokerPos>> {
         let d = self.get_json("/equity/portfolio").await?;
-        let account_currency = self.account_currency().await.unwrap_or_else(|_| "USD".into());
+        let account_currency = self
+            .account_currency()
+            .await
+            .unwrap_or_else(|_| "USD".into());
         let mut v = Vec::new();
         if let Some(a) = d.as_array() {
             for i in a {
@@ -2470,16 +2479,53 @@ impl Broker for Trading212Broker {
         Ok(v)
     }
     async fn place_order(&self, o: &OrderReq) -> AnyhowResult<Order> {
-        let url = format!("{}/equity/orders", self.cfg.base_url.trim_end_matches('/'));
-        let j = serde_json::json!({
+        // Trading212 exposes one endpoint per order type and encodes the side
+        // in the sign of the quantity (negative = sell).
+        let quantity = match o.side {
+            OrderSide::Buy => o.quantity,
+            OrderSide::Sell => -o.quantity,
+        };
+        let number = |d: Decimal| {
+            serde_json::Number::from_f64(d.to_f64().unwrap_or_default())
+                .map(serde_json::Value::Number)
+                .unwrap_or(serde_json::Value::Null)
+        };
+        let time_validity = match o.time_in_force {
+            TimeInForce::Gtc => "GOOD_TILL_CANCEL",
+            _ => "DAY",
+        };
+        let mut body = serde_json::json!({
             "ticker": o.symbol,
-            "quantity": o.quantity.to_string(),
-            "type": match o.order_type { OrderType::Market => "MARKET", OrderType::Limit => "LIMIT", OrderType::Stop => "STOP", OrderType::StopLimit => "STOP_LIMIT", _ => "MARKET" },
-            "side": match o.side { OrderSide::Buy => "BUY", OrderSide::Sell => "SELL" },
-            "timeValidity": match o.time_in_force { TimeInForce::Day => "DAY", TimeInForce::Gtc => "GTC", _ => "DAY" },
-            "limitPrice": o.limit_price.map(|p| p.to_string()),
-            "stopPrice": o.stop_price.map(|p| p.to_string()),
+            "quantity": number(quantity),
         });
+        let kind = match o.order_type {
+            OrderType::Market => "market",
+            OrderType::Limit => {
+                body["limitPrice"] = o.limit_price.map(number).unwrap_or(serde_json::Value::Null);
+                body["timeValidity"] = time_validity.into();
+                "limit"
+            }
+            OrderType::Stop => {
+                body["stopPrice"] = o.stop_price.map(number).unwrap_or(serde_json::Value::Null);
+                body["timeValidity"] = time_validity.into();
+                "stop"
+            }
+            OrderType::StopLimit => {
+                body["stopPrice"] = o.stop_price.map(number).unwrap_or(serde_json::Value::Null);
+                body["limitPrice"] = o.limit_price.map(number).unwrap_or(serde_json::Value::Null);
+                body["timeValidity"] = time_validity.into();
+                "stop_limit"
+            }
+            OrderType::TrailingStop => anyhow::bail!(
+                "Trading212 does not support trailing stop orders; use a stop order with a fixed price"
+            ),
+        };
+        let url = format!(
+            "{}/equity/orders/{}",
+            self.cfg.base_url.trim_end_matches('/'),
+            kind
+        );
+        let j = body;
         let r = self
             .with_auth(self.client.post(&url).json(&j))?
             .send()
@@ -2519,10 +2565,7 @@ impl Broker for Trading212Broker {
             self.cfg.base_url.trim_end_matches('/'),
             id
         );
-        let r = self
-            .with_auth(self.client.delete(&url))?
-            .send()
-            .await?;
+        let r = self.with_auth(self.client.delete(&url))?.send().await?;
         if !r.status().is_success() {
             anyhow::bail!("Cancel failed");
         }
@@ -3643,9 +3686,11 @@ impl AlertStore {
         let mut rules = self.rules.write().await;
         rules.insert(rule.symbol.clone(), rule);
         match serde_json::to_string_pretty(&*rules) {
-            Ok(text) => if let Err(e) = std::fs::write(&self.path, text) {
-                tracing::warn!(path = %self.path.display(), error = %e, "alert rule was not persisted");
-            },
+            Ok(text) => {
+                if let Err(e) = std::fs::write(&self.path, text) {
+                    tracing::warn!(path = %self.path.display(), error = %e, "alert rule was not persisted");
+                }
+            }
             Err(e) => tracing::warn!(error = %e, "alert rules could not be serialized"),
         }
     }
@@ -3904,7 +3949,6 @@ pub struct NewsItem {
     pub link: String,
     pub published_at: DateTime<Utc>,
 }
-
 
 // ==================== TESTS ====================
 
@@ -4222,7 +4266,7 @@ mod tests {
 
     // ---- Broker integration tests against a mock HTTP server ----
 
-    use wiremock::matchers::{header, method, path};
+    use wiremock::matchers::{body_json, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn t212_config(base_url: String) -> Trading212Config {
@@ -4259,7 +4303,10 @@ mod tests {
         // base64("test-key:test-secret")
         Mock::given(method("GET"))
             .and(path("/equity/account/cash"))
-            .and(header("authorization", "Basic dGVzdC1rZXk6dGVzdC1zZWNyZXQ="))
+            .and(header(
+                "authorization",
+                "Basic dGVzdC1rZXk6dGVzdC1zZWNyZXQ=",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "currency": "EUR", "free": 1.0, "total": 1.0
             })))
@@ -4267,7 +4314,10 @@ mod tests {
             .await;
 
         let broker = Trading212Broker::new(&t212_config(server.uri())).unwrap();
-        assert!(broker.get_account().await.is_ok(), "Basic auth header was not sent");
+        assert!(
+            broker.get_account().await.is_ok(),
+            "Basic auth header was not sent"
+        );
     }
 
     #[tokio::test]
@@ -4313,11 +4363,25 @@ mod tests {
         assert!(err.contains("API key/secret"), "message was: {}", err);
     }
 
+    #[test]
+    fn t212_symbol_normalizes_us_tickers_only() {
+        assert_eq!(t212_symbol("AAPL_US_EQ"), "AAPL");
+        assert_eq!(t212_symbol("BRK_B_US_EQ"), "BRK-B");
+        // Empty segment must not leave a trailing separator.
+        assert_eq!(t212_symbol("AVAV__US_EQ"), "AVAV");
+        // Non-US listings keep their exchange suffix to stay unique.
+        assert_eq!(t212_symbol("SHOP_CA_EQ"), "SHOP_CA_EQ");
+        assert_eq!(t212_symbol("ZGYd_EQ"), "ZGYd_EQ");
+    }
+
     #[tokio::test]
     async fn t212_place_order_posts_and_parses_id() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/equity/orders"))
+            .and(path("/equity/orders/market"))
+            .and(body_json(serde_json::json!({
+                "ticker": "AAPL_US_EQ", "quantity": 2.0
+            })))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "order-42" })),
             )
@@ -4343,10 +4407,101 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn t212_place_order_limit_sell_uses_signed_quantity_and_endpoint() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/equity/orders/limit"))
+            .and(body_json(serde_json::json!({
+                "ticker": "X_EQ", "quantity": -3.0,
+                "limitPrice": 150.5, "timeValidity": "GOOD_TILL_CANCEL"
+            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "lim-1" })),
+            )
+            .mount(&server)
+            .await;
+
+        let broker = Trading212Broker::new(&t212_config(server.uri())).unwrap();
+        let order = broker
+            .place_order(&OrderReq {
+                symbol: "X_EQ".into(),
+                side: OrderSide::Sell,
+                order_type: OrderType::Limit,
+                quantity: dec!(3),
+                limit_price: Some(dec!(150.5)),
+                stop_price: None,
+                time_in_force: TimeInForce::Gtc,
+                client_order_id: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(order.id, "lim-1");
+    }
+
+    #[tokio::test]
+    async fn t212_place_order_stop_and_stop_limit_hit_their_endpoints() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/equity/orders/stop"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "stop-1" })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/equity/orders/stop_limit"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "sl-1" })),
+            )
+            .mount(&server)
+            .await;
+
+        let broker = Trading212Broker::new(&t212_config(server.uri())).unwrap();
+        let base = OrderReq {
+            symbol: "X_EQ".into(),
+            side: OrderSide::Sell,
+            order_type: OrderType::Stop,
+            quantity: dec!(1),
+            limit_price: None,
+            stop_price: Some(dec!(140)),
+            time_in_force: TimeInForce::Day,
+            client_order_id: None,
+        };
+        assert_eq!(broker.place_order(&base).await.unwrap().id, "stop-1");
+        let stop_limit = OrderReq {
+            order_type: OrderType::StopLimit,
+            limit_price: Some(dec!(139)),
+            ..base
+        };
+        assert_eq!(broker.place_order(&stop_limit).await.unwrap().id, "sl-1");
+    }
+
+    #[tokio::test]
+    async fn t212_place_order_rejects_trailing_stop() {
+        let broker =
+            Trading212Broker::new(&t212_config("https://api.example.com/api/v0".into())).unwrap();
+        let err = broker
+            .place_order(&OrderReq {
+                symbol: "X_EQ".into(),
+                side: OrderSide::Buy,
+                order_type: OrderType::TrailingStop,
+                quantity: dec!(1),
+                limit_price: None,
+                stop_price: None,
+                time_in_force: TimeInForce::Day,
+                client_order_id: None,
+            })
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("trailing stop"), "message was: {}", err);
+    }
+
+    #[tokio::test]
     async fn t212_place_order_rejects_on_error_body() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/equity/orders"))
+            .and(path("/equity/orders/market"))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_json(serde_json::json!({ "error": "insufficient funds" })),
