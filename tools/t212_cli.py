@@ -2,7 +2,7 @@
 
 Thin wrapper over the canonical trading212 package for operator use:
 health checks, AI analysis, and portfolio export (the commands used by
-run_t212_analysis.bat / run_t212_export.bat via the root compatibility shims).
+scripts/run_cli.py t212-analysis / t212-export).
 
 Read-only. Never places orders. Requires api.env with live credentials.
 """

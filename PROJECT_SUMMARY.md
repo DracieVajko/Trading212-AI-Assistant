@@ -14,8 +14,9 @@ deterministic Markdown + JSON reports. The day-trader layer can place demo and
 live BUY/SELL orders through deterministic gates, per-order/per-sell caps and an
 order ledger; live execution is opt-in via environment flags.
 Entry point: `portfolio_ai_assistant.py` (CLI, `--config portfolio_config.json`).
-Batch helpers: `run_full_report.bat`, `run_automated.bat`, `run_t212_analysis.bat`,
-`run_t212_export.bat`, `install.bat` / `install.sh`, `cleanup.bat`.
+Batch helpers: `run_full_report.bat`, `run_automated.bat`, `install.bat` / `install.sh`,
+`cleanup.bat`. Trading212 analysis/export run through the CLI:
+`py -3.12 scripts/run_cli.py t212-analysis` / `t212-export`.
 
 ## 2. How a run works (pipeline)
 
