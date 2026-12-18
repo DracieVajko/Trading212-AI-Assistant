@@ -674,7 +674,7 @@ fn run_init(brokers: &[String], force: bool) -> Result<()> {
     }
 
     for broker in brokers {
-        println!("Broker '{}': set its API key in the config or via the Cindy settings UI (stored in the OS keyring).", broker);
+        println!("Broker '{}': set its API key in config.yaml or via the Cindy settings UI.", broker);
     }
 
     println!("\nNext steps:");

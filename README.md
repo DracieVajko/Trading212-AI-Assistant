@@ -447,6 +447,11 @@ portfolio_ai_assistant/
 │   ├── crates/console-core/     # UI-free logic (config, schedule, runs, autostart)
 │   ├── crates/console-cli/      # Headless CLI
 │   └── crates/console-app/      # egui front end
+├── standalone/                 # Rust standalone portfolio assistant (invest-standalone)
+│   ├── crates/invest-cli/       # CLI: analyze, portfolio, market, trade, pie, alerts, ...
+│   ├── crates/invest-core/      # Engine library (market data, signals, risk, reports)
+│   ├── config.example.yaml      # Every engine setting
+│   └── README.md                # Build, commands and tests
 ├── examples/                   # Anonymized example outputs
 │   ├── github/                 # Example reports, README
 │   └── test_fixture_config.json # Sample config used by offline checks
@@ -478,6 +483,26 @@ portfolio_ai_assistant/
   in `tests/backtest/`; production packages must never import `experimental/`.
 - `scripts/` contains offline verification and operator tooling, not runtime
   pipeline code.
+
+### Rust standalone app (`standalone/`)
+
+`standalone/` is the standalone Rust portfolio assistant (CLI + engine) for
+Windows, Linux and macOS. It shares config and data with the Cindy/MCP plugin
+under `%APPDATA%\invest-connector` (Windows) or `~/.config/invest-connector`
+(Linux/macOS), and its source lives in
+[invest-harness-plugins](https://github.com/DracieVajko/invest-harness-plugins).
+
+```bash
+cd standalone
+cargo build --release
+./target/release/invest init      # config + keys in the user profile
+./target/release/invest health
+cargo test --workspace            # 28 tests
+```
+
+Commands: `analyze`, `health`, `portfolio`, `market`, `signals`, `risk`,
+`earnings`, `trade`, `pie`, `alerts`, `news`, `reports`, `config`, `daemon`,
+`init`. See [`standalone/README.md`](standalone/README.md).
 
 ## Agent tooling (TA snapshots, charts, fundamentals, decision log)
 
