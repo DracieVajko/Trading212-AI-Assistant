@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 from investment_engine.skills import registry
 
 
@@ -24,7 +26,9 @@ def _inputs(**over):
             {"ticker": "AAPL", "type": "EARNINGS", "state": "CONFIRMED",
              "severity": "high", "what_is_new": "Q3 beat, FY outlook raised"},
         ],
-        "earnings_status": {"OGC": "2026-12-20"},
+        # Relative date: a hardcoded date turns EVENT_DRIVEN into STRUCTURAL
+        # once it is in the past (the classifier accepts 0..30 days ahead).
+        "earnings_status": {"OGC": (date.today() + timedelta(days=5)).isoformat()},
         "sectors": {"AAPL": "Technology", "NVDA": "Semiconductors", "OGC": "Gold"},
         "event_calendar": [],
         "concentration_cap_pct": 20.0,

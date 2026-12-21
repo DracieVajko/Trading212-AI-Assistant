@@ -593,3 +593,51 @@ def test_owned_quantity_returns_none_when_positions_unreadable():
 
     assert _owned_quantity(Broken(), "AAPL_US_EQ", attempts=1) is None
 
+
+def test_execute_sell_capped_to_pct_of_position(tmp_path, monkeypatch):
+    from investment_engine.day_trader.execute import execute_demo_plan
+    _allow_unverified_recon(monkeypatch)
+    cfg = _demo_config()
+    cfg.execution.unlimited = True
+    cfg.execution.max_sell_pct_of_position = 50.0
+    placed = {}
+
+    class FakeClient:
+        environment = "demo"
+
+        def get_positions(self):
+            return {"items": [{"instrument": {"ticker": "AAPL_US_EQ"}, "quantity": 10,
+                               "quantityAvailableForTrading": 10}]}
+
+        def place_market_order(self, ticker, qty, **k):
+            placed["qty"] = qty
+            return {"id": 1}
+
+    env = {"T212_DEMO_ORDER_ENABLED": "1", "T212_ORDER_ENV": "demo"}
+    res = execute_demo_plan(
+        cfg, {"ticker": "AAPL_US_EQ", "side": "SELL", "quantity": 10}, FakeClient(),
+        env=env, db_path=str(tmp_path / "audit.db"),
+    )
+    assert res["status"] == "PLACED"
+    assert placed["qty"] == -5.0
+
+
+def test_execute_sell_blocks_when_position_unreadable(tmp_path, monkeypatch):
+    from investment_engine.day_trader.execute import execute_demo_plan
+    _allow_unverified_recon(monkeypatch)
+    cfg = _demo_config()
+    cfg.execution.unlimited = True
+    cfg.execution.max_sell_pct_of_position = 50.0
+
+    class FakeClient:
+        environment = "demo"
+
+        def place_market_order(self, *a, **k):
+            raise AssertionError("must not sell when the position is unknown")
+
+    env = {"T212_DEMO_ORDER_ENABLED": "1", "T212_ORDER_ENV": "demo"}
+    res = execute_demo_plan(
+        cfg, {"ticker": "AAPL_US_EQ", "side": "SELL", "quantity": 10}, FakeClient(),
+        env=env, db_path=str(tmp_path / "audit.db"),
+    )
+    assert res["status"] == "BLOCKED"
