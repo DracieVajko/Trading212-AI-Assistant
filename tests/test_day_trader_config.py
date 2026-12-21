@@ -21,3 +21,9 @@ def test_config_from_mapping_overrides():
 def test_config_rejects_live_environment():
     with pytest.raises(ValueError):
         DayTraderConfig(execution={"environment": "live"})
+
+def test_execution_reads_max_sell_pct_of_position():
+    from investment_engine.day_trader.config import DayTraderConfig
+    cfg = DayTraderConfig.from_mapping({"execution": {"max_sell_pct_of_position": 25}})
+    assert cfg.execution.max_sell_pct_of_position == 25.0
+    assert DayTraderConfig().execution.max_sell_pct_of_position == 100.0

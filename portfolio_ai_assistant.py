@@ -389,9 +389,14 @@ def _account_cash_usd() -> dict[str, float]:
 
 
 def _sizing_cash_usd() -> float:
-    """Cash used to size the shared ticket: the live account when readable."""
+    """Cash used to size the shared ticket.
+
+    The largest readable account wins: the ticket is scaled down per branch at
+    execution (the live guard can never spend more than the live cash), but a
+    nearly empty live account must not starve the demo training branch.
+    """
     cash = _account_cash_usd()
-    return cash.get("live") or cash.get("demo") or 0.0
+    return max(cash.values()) if cash else 0.0
 
 
 def main() -> int:
