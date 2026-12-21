@@ -37,6 +37,8 @@ class ExecutionConfig:
     unlimited: bool = False
     live_buy_auto_approve: bool = False
     max_sell_eur: float = 100.0
+    #: SELL tickets are capped to this share (%) of the held position; 100 = no cap.
+    max_sell_pct_of_position: float = 100.0
     #: Reject dust orders below this EUR notional (0 = no minimum).
     min_order_eur: float = 5.0
     #: Profit trim: sell part of a winning position to free cash for buys.
@@ -193,6 +195,7 @@ class DayTraderConfig:
                 demo_max_sell_eur=float(exec_raw.get("demo_max_sell_eur", 0.0) or 0.0),
                 live_max_order_eur=float(exec_raw.get("live_max_order_eur", 0.0) or 0.0),
                 live_max_sell_eur=float(exec_raw.get("live_max_sell_eur", 0.0) or 0.0),
+                max_sell_pct_of_position=float(exec_raw.get("max_sell_pct_of_position", 100.0) or 100.0),
             ),
             report=ReportConfig(
                 max_hits=int(report_raw.get("max_hits", 10) or 10),

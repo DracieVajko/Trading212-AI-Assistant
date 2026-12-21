@@ -349,6 +349,31 @@ def execute_demo_plan(
             notional = round(qty * float(entry_price), 2)
             reason = f"{reason} (scaled to {cash_usd:.2f} free cash)"
 
+    # Sell cap: never sell more than max_sell_pct_of_position of what is held.
+    # Fail closed when the position cannot be read - an unchecked sell is worse
+    # than a skipped one.
+    pct = float(getattr(getattr(config, "execution", None), "max_sell_pct_of_position", 100.0) or 100.0)
+    if side == "SELL" and 0 < pct < 100:
+        owned = _owned_quantity(client, symbol)
+        if owned is None:
+            return {
+                "status": "BLOCKED",
+                "order": None,
+                "reasons": [f"sell capped at {pct:.0f}% of the position but it could not be read"],
+            }
+        allowed_qty = int(abs(owned) * pct / 100.0 * 10_000) / 10_000
+        if allowed_qty <= 0:
+            return {
+                "status": "BLOCKED",
+                "order": None,
+                "reasons": [f"nothing to sell within {pct:.0f}% of the held position"],
+            }
+        if qty > allowed_qty:
+            qty = allowed_qty
+            if entry_price:
+                notional = round(qty * float(entry_price), 2)
+            reason = f"{reason} (capped to {pct:.0f}% of position)"
+
     try:
         daily_orders = int(ticket.get("daily_orders", 0) or 0)
         daily_loss = float(ticket.get("daily_loss", 0.0) or 0.0)
