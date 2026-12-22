@@ -11,4 +11,6 @@ pub mod python;
 pub mod rules;
 pub mod runs;
 pub mod schedule;
+pub mod secrets;
+pub mod snapshots;
 pub mod training;

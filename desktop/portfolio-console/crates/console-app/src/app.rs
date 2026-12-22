@@ -12,6 +12,8 @@ use console_core::python::{self, Launcher};
 use console_core::rules;
 use console_core::runs::{self, RunEntry, RunKind};
 use console_core::schedule::{self, WatchdogConfig, DAY_KEYS};
+use console_core::secrets::{self, KeyStatus};
+use console_core::snapshots::{self, PortfolioSeries};
 use console_core::training::{self, TrainingPack};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,28 @@ use serde_json::Value;
 pub const APP_NAME: &str = "Portfolio Console";
 const PREVIEW_LIMIT_BYTES: u64 = 400_000;
 const TOOL_OUTPUT_LIMIT: usize = 120_000;
+
+/// Dashboard widgets: id and label. Order/visibility live in the settings file.
+pub const WIDGETS: &[(&str, &str)] = &[
+    ("account", "Account & limits"),
+    ("equity", "Portfolio value (demo & live)"),
+    ("watchdog", "Watchdog"),
+    ("activity", "Run activity"),
+    ("digest", "Latest digest"),
+    ("log", "Watchdog log"),
+];
+
+pub fn default_widgets() -> Vec<String> {
+    WIDGETS.iter().map(|(id, _)| (*id).to_string()).collect()
+}
+
+fn widget_label(id: &str) -> &'static str {
+    WIDGETS
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, label)| *label)
+        .unwrap_or("Widget")
+}
 
 fn default_launcher() -> String {
     Launcher::default_for(python::Platform::current()).display()
@@ -36,6 +60,9 @@ pub struct AppSettings {
     pub python_launcher: String,
     #[serde(default = "default_mode_label")]
     pub startup_mode: String,
+    /// Dashboard widget order; hidden widgets are simply absent.
+    #[serde(default = "default_widgets")]
+    pub widgets: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -43,6 +70,7 @@ impl Default for AppSettings {
         Self {
             python_launcher: default_launcher(),
             startup_mode: default_mode_label(),
+            widgets: default_widgets(),
         }
     }
 }
@@ -183,6 +211,275 @@ fn draw_runs_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
     });
 }
 
+/// Portfolio value charts: live and demo each on their own scale.
+fn draw_equity_chart(ui: &mut egui::Ui, series: &PortfolioSeries) {
+    use crate::theme;
+
+    if series.live.is_empty() && series.demo.is_empty() {
+        theme::hint(ui, "No portfolio snapshots yet - run the assistant once.");
+        return;
+    }
+
+    // Zero/negative snapshots (an empty account at that run) would squash the
+    // scale, so only real values are plotted.
+    let live: Vec<&snapshots::EquityPoint> = series
+        .live
+        .iter()
+        .filter(|point| point.equity > 0.0)
+        .collect();
+    let demo: Vec<&snapshots::EquityPoint> = series
+        .demo
+        .iter()
+        .filter(|point| point.equity > 0.0)
+        .collect();
+
+    if ui.available_width() > 720.0 {
+        ui.columns(2, |columns| {
+            draw_series_chart(&mut columns[0], &live, theme::ACCENT, "Live account");
+            draw_series_chart(&mut columns[1], &demo, theme::WARN, "Demo account");
+        });
+    } else {
+        draw_series_chart(ui, &live, theme::ACCENT, "Live account");
+        ui.add_space(6.0);
+        draw_series_chart(ui, &demo, theme::WARN, "Demo account");
+    }
+}
+
+/// One labelled line chart with its own scale.
+fn draw_series_chart(
+    ui: &mut egui::Ui,
+    points: &[&snapshots::EquityPoint],
+    color: egui::Color32,
+    label: &str,
+) {
+    use crate::theme;
+
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(label).size(12.0).strong().color(color));
+        match points.last() {
+            Some(point) => {
+                ui.label(
+                    egui::RichText::new(format!("{:.2}", point.equity))
+                        .size(15.0)
+                        .strong()
+                        .color(theme::INK),
+                );
+                theme::hint(ui, &point.at.format("%d %b %H:%M").to_string());
+            }
+            None => theme::hint(ui, "no snapshots"),
+        };
+    });
+    if points.is_empty() {
+        return;
+    }
+
+    let (response, painter) = ui.allocate_painter(
+        egui::vec2(ui.available_width(), 110.0),
+        egui::Sense::hover(),
+    );
+    let rect = response.rect;
+    let plot = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 44.0, rect.top() + 6.0),
+        egui::pos2(rect.right() - 6.0, rect.bottom() - 16.0),
+    );
+    let min_t = points.first().map(|p| p.at.timestamp()).unwrap_or(0);
+    let max_t = points.last().map(|p| p.at.timestamp()).unwrap_or(1);
+    let min_v = points
+        .iter()
+        .map(|p| p.equity)
+        .fold(f64::INFINITY, f64::min);
+    let max_v = points
+        .iter()
+        .map(|p| p.equity)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let span = (max_v - min_v).max(max_v.abs() * 0.02).max(1.0);
+    let lo = if min_v >= 0.0 {
+        (min_v - span * 0.1).max(0.0)
+    } else {
+        min_v - span * 0.1
+    };
+    let hi = max_v + span * 0.1;
+    let x_of =
+        |ts: i64| plot.left() + (ts - min_t) as f32 / (max_t - min_t).max(1) as f32 * plot.width();
+    let y_of = |value: f64| {
+        plot.bottom() - ((value - lo) / (hi - lo).max(f64::EPSILON)) as f32 * plot.height()
+    };
+
+    for step in 0..=2 {
+        let value = lo + (hi - lo) * step as f64 / 2.0;
+        let y = y_of(value);
+        painter.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            egui::Stroke::new(1.0, theme::BORDER.gamma_multiply(0.7)),
+        );
+        painter.text(
+            egui::pos2(plot.left() - 6.0, y),
+            egui::Align2::RIGHT_CENTER,
+            format!("{value:.0}"),
+            egui::FontId::monospace(9.0),
+            theme::MUTED,
+        );
+    }
+
+    if points.len() >= 2 {
+        let line: Vec<egui::Pos2> = points
+            .iter()
+            .map(|point| egui::pos2(x_of(point.at.timestamp()), y_of(point.equity)))
+            .collect();
+        painter.add(egui::Shape::line(line, egui::Stroke::new(2.0, color)));
+    }
+    if let Some(last) = points.last() {
+        painter.circle_filled(
+            egui::pos2(x_of(last.at.timestamp()), y_of(last.equity)),
+            3.5,
+            color,
+        );
+    }
+
+    for (ts, align) in [
+        (min_t, egui::Align2::LEFT_TOP),
+        (max_t, egui::Align2::RIGHT_TOP),
+    ] {
+        painter.text(
+            egui::pos2(
+                if align == egui::Align2::LEFT_TOP {
+                    plot.left()
+                } else {
+                    plot.right()
+                },
+                plot.bottom() + 3.0,
+            ),
+            align,
+            chrono::DateTime::from_timestamp(ts, 0)
+                .map(|dt| dt.with_timezone(&chrono::Local).format("%d %b").to_string())
+                .unwrap_or_default(),
+            egui::FontId::monospace(9.0),
+            theme::MUTED,
+        );
+    }
+}
+
+/// Recursive editor for a JSON tree. Returns true when a value changed.
+fn json_editor(ui: &mut egui::Ui, value: &mut Value, path: &str, depth: usize) -> bool {
+    let mut changed = false;
+    match value {
+        Value::Bool(flag) => {
+            changed |= ui.checkbox(flag, leaf_label(path)).changed();
+        }
+        Value::Number(number) => {
+            ui.horizontal(|ui| {
+                ui.label(leaf_label(path));
+                if let Some(int) = number.as_i64() {
+                    let mut edited = int;
+                    if ui
+                        .add(egui::DragValue::new(&mut edited).speed(1.0))
+                        .changed()
+                    {
+                        *number = edited.into();
+                        changed = true;
+                    }
+                } else if let Some(float) = number.as_f64() {
+                    let mut edited = float;
+                    if ui
+                        .add(egui::DragValue::new(&mut edited).speed(0.1))
+                        .changed()
+                    {
+                        if let Some(new_number) = serde_json::Number::from_f64(edited) {
+                            *number = new_number;
+                        }
+                        changed = true;
+                    }
+                }
+            });
+        }
+        Value::String(text) => {
+            ui.horizontal(|ui| {
+                ui.label(leaf_label(path));
+                let mut edit = egui::TextEdit::singleline(text).desired_width(240.0);
+                if looks_secret(path) {
+                    edit = edit.password(true);
+                }
+                changed |= ui.add(edit).changed();
+            });
+        }
+        Value::Array(items) => {
+            if items.iter().all(|item| item.is_string()) {
+                ui.horizontal(|ui| {
+                    ui.label(leaf_label(path));
+                    let mut joined: String = items
+                        .iter()
+                        .filter_map(|item| item.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut joined).desired_width(240.0))
+                        .changed()
+                    {
+                        *items = joined
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|part| !part.is_empty())
+                            .map(|part| Value::String(part.to_string()))
+                            .collect();
+                        changed = true;
+                    }
+                });
+            } else {
+                ui.label(leaf_label(path));
+                let mut text = serde_json::to_string_pretty(&items).unwrap_or_default();
+                let response = ui.add(
+                    egui::TextEdit::multiline(&mut text)
+                        .code_editor()
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY),
+                );
+                if response.changed() {
+                    if let Ok(Value::Array(parsed)) = serde_json::from_str::<Value>(&text) {
+                        *items = parsed;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        Value::Object(map) => {
+            egui::CollapsingHeader::new(leaf_label(path))
+                .id_salt(path)
+                .default_open(depth < 2)
+                .show(ui, |ui| {
+                    for (key, child) in map.iter_mut() {
+                        changed |= json_editor(ui, child, &format!("{path}.{key}"), depth + 1);
+                    }
+                });
+        }
+        Value::Null => {
+            ui.label(
+                egui::RichText::new(format!("{}: null", leaf_label(path)))
+                    .size(11.5)
+                    .color(crate::theme::MUTED),
+            );
+        }
+    }
+    changed
+}
+
+fn leaf_label(path: &str) -> String {
+    let last = path.rsplit('.').next().unwrap_or(path).replace('_', " ");
+    let mut chars = last.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => last,
+    }
+}
+
+fn looks_secret(path: &str) -> bool {
+    let last = path.rsplit('.').next().unwrap_or(path).to_lowercase();
+    last.contains("secret")
+        || last.contains("password")
+        || last.contains("token")
+        || last.ends_with("_key")
+        || last == "key"
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
     Dashboard,
@@ -253,6 +550,12 @@ pub struct ConsoleApp {
     backfill_start: String,
     backfill_symbols: String,
     backfill_universe: bool,
+    series: PortfolioSeries,
+    secrets_status: Vec<KeyStatus>,
+    secret_inputs: std::collections::BTreeMap<String, String>,
+    secrets_path: PathBuf,
+    config_filter: String,
+    config_dirty: bool,
 }
 
 impl ConsoleApp {
@@ -297,10 +600,23 @@ impl ConsoleApp {
             backfill_start,
             backfill_symbols: String::new(),
             backfill_universe: true,
+            series: PortfolioSeries::default(),
+            secrets_status: Vec::new(),
+            secret_inputs: std::collections::BTreeMap::new(),
+            secrets_path: PathBuf::new(),
+            config_filter: String::new(),
+            config_dirty: false,
         };
+        app.secrets_path = secrets::secrets_path(app.paths.root());
+        app.secret_inputs = secrets::KNOWN_KEYS
+            .iter()
+            .map(|(key, _)| ((*key).to_string(), String::new()))
+            .collect();
         app.reload_config();
         app.reload_watchdog();
         app.reload_runs();
+        app.reload_series();
+        app.reload_secrets();
         app.reload_packs();
         app.reload_news();
         app.reload_rules();
@@ -325,6 +641,14 @@ impl ConsoleApp {
 
     fn reload_runs(&mut self) {
         self.runs = runs::scan_reports(&self.paths.reports_dir(), 300);
+    }
+
+    fn reload_series(&mut self) {
+        self.series = snapshots::load_series(&self.paths.reports_dir(), snapshots::DEFAULT_LIMIT);
+    }
+
+    fn reload_secrets(&mut self) {
+        self.secrets_status = secrets::status(&self.secrets_path);
     }
 
     fn reload_packs(&mut self) {
@@ -588,15 +912,115 @@ impl ConsoleApp {
             ui.add_space(8.0);
         }
 
+        ui.horizontal(|ui| {
+            if ui
+                .add(egui::Button::new("Refresh").fill(theme::ACCENT_DIM))
+                .clicked()
+            {
+                self.reload_config();
+                self.reload_watchdog();
+                self.reload_runs();
+                self.reload_series();
+            }
+            ui.menu_button("Widgets", |ui| {
+                for (id, label) in WIDGETS {
+                    let mut shown = self.settings.widgets.iter().any(|w| w == id);
+                    if ui.checkbox(&mut shown, *label).changed() {
+                        if shown {
+                            self.settings.widgets.push((*id).to_string());
+                        } else {
+                            self.settings.widgets.retain(|w| w != id);
+                        }
+                        self.save_settings();
+                    }
+                }
+                ui.separator();
+                if ui.button("Reset layout").clicked() {
+                    self.settings.widgets = default_widgets();
+                    self.save_settings();
+                }
+            });
+            theme::hint(ui, "Drag the handle to reorder · × hides a widget");
+        });
+
+        ui.add_space(8.0);
+
+        let widgets = self.settings.widgets.clone();
+        for (index, id) in widgets.iter().enumerate() {
+            let (_, dropped) = ui.dnd_drop_zone::<String, _>(egui::Frame::new(), |ui| {
+                self.widget_card(ui, id);
+            });
+            if let Some(payload) = dropped {
+                self.move_widget(&payload, index);
+            }
+            ui.add_space(8.0);
+        }
+    }
+
+    /// Move a dragged widget to `target` and persist the order.
+    fn move_widget(&mut self, dragged: &str, target: usize) {
+        let Some(from) = self.settings.widgets.iter().position(|w| w == dragged) else {
+            return;
+        };
+        if from == target {
+            return;
+        }
+        let item = self.settings.widgets.remove(from);
+        let to = target.min(self.settings.widgets.len());
+        self.settings.widgets.insert(to, item);
+        self.save_settings();
+    }
+
+    fn widget_card(&mut self, ui: &mut egui::Ui, id: &str) {
+        use crate::theme;
+
+        let title = widget_label(id);
+        theme::card_fill(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.dnd_drag_source(
+                    egui::Id::unique(("widget-drag", id)),
+                    id.to_string(),
+                    |ui| {
+                        ui.label(egui::RichText::new("⠿").size(14.0).color(theme::MUTED));
+                    },
+                );
+                ui.label(
+                    egui::RichText::new(title)
+                        .size(14.5)
+                        .strong()
+                        .color(theme::INK),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button("×")
+                        .on_hover_text("Hide widget (bring it back from the Widgets menu)")
+                        .clicked()
+                    {
+                        self.settings.widgets.retain(|w| w != id);
+                        self.save_settings();
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            match id {
+                "account" => self.widget_account(ui),
+                "equity" => self.widget_equity(ui),
+                "activity" => draw_runs_chart(ui, &self.runs),
+                "watchdog" => self.widget_watchdog(ui),
+                "digest" => self.widget_digest(ui),
+                "log" => theme::preview(ui, "watchdog-log", &self.watchdog_log_tail(), 180.0),
+                _ => theme::hint(ui, "Unknown widget."),
+            }
+        });
+    }
+
+    fn widget_account(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
+
         let cfg = BrokerConfig::from_value(&self.config);
         let pid = python::read_pid(&self.paths.watchdog_pid_file());
         let now = chrono::Local::now().naive_local();
         let next_label = schedule::describe_next(self.watchdog.next_run(now), now);
-
-        // KPI tiles -----------------------------------------------------
-        // Explicit column rows instead of a wrapping flex row: a tile never
-        // overflows when its text is long.
-        let watchdog_value = if pid.is_some() { "running" } else { "stopped" };
         let tiles: [(&str, String, Option<String>); 6] = [
             ("Broker", cfg.broker.clone(), Some(cfg.environment.clone())),
             ("Demo account", cfg.demo_label().to_string(), None),
@@ -623,8 +1047,8 @@ impl ConsoleApp {
             ),
             (
                 "Watchdog",
-                watchdog_value.to_string(),
-                Some(next_label.clone()),
+                if pid.is_some() { "running" } else { "stopped" }.to_string(),
+                Some(next_label),
             ),
         ];
         let columns = if ui.available_width() > 900.0 {
@@ -637,132 +1061,96 @@ impl ConsoleApp {
         for row in tiles.chunks(columns) {
             ui.columns(columns, |cols| {
                 for (index, (label, value, hint)) in row.iter().enumerate() {
-                    theme::card_fill(&mut cols[index], |ui| {
+                    theme::panel(&mut cols[index], |ui| {
                         theme::stat(ui, label, value, hint.as_deref());
                     });
                 }
             });
-            ui.add_space(8.0);
+            ui.add_space(6.0);
         }
+    }
 
-        ui.add_space(10.0);
+    fn widget_equity(&mut self, ui: &mut egui::Ui) {
+        draw_equity_chart(ui, &self.series);
+    }
 
-        // Activity ------------------------------------------------------
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Activity", Some("report files per day, last 14 days"));
-            draw_runs_chart(ui, &self.runs);
-        });
+    fn widget_watchdog(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
 
-        ui.add_space(10.0);
-
-        // Watchdog ------------------------------------------------------
-        theme::card_fill(ui, |ui| {
-            ui.horizontal(|ui| {
-                theme::section_header(ui, "Watchdog", Some("background scheduler"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (text, color) = match pid {
-                        Some(_) => ("running", theme::OK),
-                        None => ("stopped", theme::MUTED),
-                    };
-                    theme::pill(ui, text, color);
-                });
-            });
-            theme::kv(
+        let pid = python::read_pid(&self.paths.watchdog_pid_file());
+        let now = chrono::Local::now().naive_local();
+        ui.horizontal(|ui| {
+            let (text, color) = match pid {
+                Some(_) => ("running", theme::OK),
+                None => ("stopped", theme::MUTED),
+            };
+            theme::pill(ui, text, color);
+            theme::hint(
                 ui,
-                "PID",
-                pid.map(|p| p.to_string()).unwrap_or_else(|| "none".into()),
-            );
-            theme::kv(ui, "Next run", &next_label);
-            theme::kv(
-                ui,
-                "Schedule",
-                format!(
-                    "{} run times · {} active days",
-                    self.watchdog.sorted_runs().len(),
-                    self.watchdog.active_days().len()
+                &format!(
+                    "PID {}",
+                    pid.map(|p| p.to_string()).unwrap_or_else(|| "none".into())
                 ),
             );
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .add(egui::Button::new("Start").fill(theme::ACCENT_DIM))
-                    .clicked()
-                {
-                    self.spawn_watchdog("start", false);
-                }
-                if ui.button("Stop").clicked() {
-                    self.spawn_watchdog("stop", true);
-                }
-                if ui.button("Status").clicked() {
-                    self.spawn_watchdog("status", true);
-                }
-                if ui.button("Refresh").clicked() {
-                    self.reload_config();
-                    self.reload_watchdog();
-                    self.reload_runs();
-                }
-            });
         });
+        theme::kv(
+            ui,
+            "Next run",
+            schedule::describe_next(self.watchdog.next_run(now), now),
+        );
+        theme::kv(
+            ui,
+            "Schedule",
+            format!(
+                "{} run times · {} active days",
+                self.watchdog.sorted_runs().len(),
+                self.watchdog.active_days().len()
+            ),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add(egui::Button::new("Start").fill(theme::ACCENT_DIM))
+                .clicked()
+            {
+                self.spawn_watchdog("start", false);
+            }
+            if ui.button("Stop").clicked() {
+                self.spawn_watchdog("stop", true);
+            }
+            if ui.button("Status").clicked() {
+                self.spawn_watchdog("status", true);
+            }
+        });
+    }
 
-        ui.add_space(10.0);
+    fn widget_digest(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
 
-        // Preview + log -------------------------------------------------
-        let log_tail = self.watchdog_log_tail();
-        let digest = runs::latest_digest(&self.paths.reports_dir());
-        let digest_preview = digest
-            .as_ref()
-            .and_then(|path| runs::preview(path, 8_000).ok());
-        let digest_name = digest
-            .as_ref()
-            .map(|path| {
-                path.strip_prefix(self.paths.reports_dir())
-                    .unwrap_or(path)
-                    .display()
-                    .to_string()
-            })
-            .unwrap_or_default();
-
-        if ui.available_width() > 760.0 {
-            ui.columns(2, |columns| {
-                theme::card_fill(&mut columns[0], |ui| {
-                    theme::section_header(ui, "Latest digest", Some("preview"));
-                    match &digest_preview {
-                        Some((text, truncated)) => {
-                            theme::hint(ui, &digest_name);
-                            let head: String = text.lines().take(18).collect::<Vec<_>>().join("\n");
-                            theme::preview(ui, "digest-preview", &head, 220.0);
-                            if *truncated {
-                                theme::hint(
-                                    ui,
-                                    "(truncated - open the Runs tab for the full file)",
-                                );
-                            }
+        match runs::latest_digest(&self.paths.reports_dir()) {
+            Some(path) => {
+                theme::hint(
+                    ui,
+                    &path
+                        .strip_prefix(self.paths.reports_dir())
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string(),
+                );
+                match runs::preview(&path, 8_000) {
+                    Ok((text, truncated)) => {
+                        let head: String = text.lines().take(16).collect::<Vec<_>>().join("\n");
+                        theme::preview(ui, "digest-preview", &head, 200.0);
+                        if truncated {
+                            theme::hint(ui, "(truncated - open the Runs tab for the full file)");
                         }
-                        None => theme::hint(ui, "No digest yet."),
                     }
-                });
-                theme::card_fill(&mut columns[1], |ui| {
-                    theme::section_header(ui, "Watchdog log", Some("tail"));
-                    theme::preview(ui, "watchdog-log", &log_tail, 220.0);
-                });
-            });
-        } else {
-            theme::card_fill(ui, |ui| {
-                theme::section_header(ui, "Latest digest", Some("preview"));
-                match &digest_preview {
-                    Some((text, _)) => {
-                        theme::hint(ui, &digest_name);
-                        let head: String = text.lines().take(14).collect::<Vec<_>>().join("\n");
-                        theme::preview(ui, "digest-preview", &head, 180.0);
+                    Err(exc) => {
+                        ui.colored_label(theme::ERR, exc);
                     }
-                    None => theme::hint(ui, "No digest yet."),
                 }
-            });
-            ui.add_space(10.0);
-            theme::card_fill(ui, |ui| {
-                theme::section_header(ui, "Watchdog log", Some("tail"));
-                theme::preview(ui, "watchdog-log", &log_tail, 180.0);
-            });
+            }
+            None => theme::hint(ui, "No digest yet."),
         }
     }
 
@@ -861,14 +1249,143 @@ impl ConsoleApp {
 
         ui.add_space(10.0);
 
+        ui.add_space(10.0);
+
+        // API keys -------------------------------------------------------
         theme::card_fill(ui, |ui| {
-            egui::CollapsingHeader::new("Raw portfolio_config.json (read-only)")
-                .id_salt("raw-config")
+            theme::section_header(
+                ui,
+                "API keys",
+                Some("secrets file - values are never shown"),
+            );
+            theme::hint(ui, &format!("File: {}", self.secrets_path.display()));
+            egui::Grid::new("secrets-grid")
+                .num_columns(3)
+                .spacing([16.0, 8.0])
                 .show(ui, |ui| {
-                    let text = serde_json::to_string_pretty(&self.config).unwrap_or_default();
-                    theme::preview(ui, "raw-config-scroll", &text, 320.0);
+                    for entry in self.secrets_status.clone() {
+                        ui.label(&entry.label);
+                        if entry.is_set {
+                            theme::pill(ui, "set", theme::OK);
+                        } else {
+                            theme::pill(ui, "not set", theme::MUTED);
+                        }
+                        let input = self.secret_inputs.entry(entry.key.clone()).or_default();
+                        ui.add(
+                            egui::TextEdit::singleline(input)
+                                .password(true)
+                                .desired_width(260.0)
+                                .hint_text(if entry.is_set {
+                                    "new value to replace"
+                                } else {
+                                    "enter value"
+                                }),
+                        );
+                        ui.end_row();
+                    }
                 });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("Save keys").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    self.save_secrets();
+                }
+                if ui.button("Clear fields").clicked() {
+                    for value in self.secret_inputs.values_mut() {
+                        value.clear();
+                    }
+                }
+                theme::hint(
+                    ui,
+                    "Only non-empty fields are written; existing values stay otherwise.",
+                );
+            });
         });
+
+        ui.add_space(10.0);
+
+        // Everything in portfolio_config.json ------------------------------
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "All settings", Some("portfolio_config.json"));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.config_filter)
+                        .hint_text("filter settings")
+                        .desired_width(220.0),
+                );
+                if ui
+                    .add(egui::Button::new("Save").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    self.save_full_config();
+                }
+                if ui.button("Reload").clicked() {
+                    self.reload_config();
+                    self.config_dirty = false;
+                }
+                if self.config_dirty {
+                    ui.colored_label(theme::WARN, "unsaved changes");
+                }
+            });
+            ui.add_space(6.0);
+            let filter = self.config_filter.trim().to_lowercase();
+            let mut changed = false;
+            if let Some(map) = self.config.as_object_mut() {
+                let keys: Vec<String> = map.keys().cloned().collect();
+                for key in keys {
+                    if !filter.is_empty() {
+                        let section = map.get(&key).cloned().unwrap_or(serde_json::Value::Null);
+                        let haystack = format!("{} {}", key, section).to_lowercase();
+                        if !haystack.contains(&filter) {
+                            continue;
+                        }
+                    }
+                    if let Some(value) = map.get_mut(&key) {
+                        changed |= json_editor(ui, value, &key, 0);
+                    }
+                }
+            }
+            if changed {
+                self.config_dirty = true;
+            }
+        });
+    }
+
+    /// Persist keys typed into the secrets form (values never leave this call).
+    fn save_secrets(&mut self) {
+        let pairs: Vec<(String, String)> = self
+            .secret_inputs
+            .iter()
+            .filter(|(_, value)| !value.trim().is_empty())
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if pairs.is_empty() {
+            self.status = "No new key values entered".to_string();
+            return;
+        }
+        match secrets::update(&self.secrets_path, &pairs) {
+            Ok(count) => {
+                self.status = format!("Saved {count} API key(s)");
+                for value in self.secret_inputs.values_mut() {
+                    value.clear();
+                }
+                self.reload_secrets();
+            }
+            Err(exc) => self.status = format!("Saving keys failed: {exc}"),
+        }
+    }
+
+    /// Validate and write the whole portfolio_config.json.
+    fn save_full_config(&mut self) {
+        match core_config::save_json(&self.paths.config_file(), &self.config) {
+            Ok(()) => {
+                self.config_dirty = false;
+                self.status = "portfolio_config.json saved".to_string();
+            }
+            Err(exc) => self.status = format!("Saving config failed: {exc}"),
+        }
     }
 
     fn runs_tab(&mut self, ui: &mut egui::Ui) {
