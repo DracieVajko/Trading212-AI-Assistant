@@ -613,6 +613,7 @@ def main() -> int:
                 _state_root = ROOT / _dt_cfg.state_dir
                 ensure_state_root(_state_root)
                 _portfolio_symbols = []
+                _positions: list = []
                 try:
                     import os as _os
                     load_secrets()
@@ -627,6 +628,22 @@ def main() -> int:
                         ]
                 except Exception:
                     _portfolio_symbols = []
+                # Same opportunity set for both accounts ("and vice versa"):
+                # demo holdings feed the plan too, so a symbol held only on the
+                # demo account is still considered.
+                try:
+                    import os as _os
+                    from investment_engine.day_trader.broker.t212_orders import T212OrderClient
+                    _dc = T212OrderClient("demo", _os.getenv("T212_DEMO_API_KEY"), _os.getenv("T212_DEMO_API_SECRET"))
+                    _demo_positions = _dc.get_positions()
+                    if isinstance(_demo_positions, list):
+                        _positions = list(_positions or []) + _demo_positions
+                        for _p in _demo_positions:
+                            _t = (_p.get("instrument") or {}).get("ticker") if isinstance(_p, dict) else None
+                            if _t and _t not in _portfolio_symbols:
+                                _portfolio_symbols.append(_t)
+                except Exception:
+                    pass
                 _payload = run_premarket(
                     _dt_cfg, runner=run_tool, state_root=_state_root,
                     portfolio_symbols=_portfolio_symbols,
