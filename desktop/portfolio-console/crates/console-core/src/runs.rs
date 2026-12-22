@@ -91,7 +91,7 @@ fn is_text_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn modified_epoch_s(meta: &std::fs::Metadata) -> u64 {
+pub fn modified_epoch_s(meta: &std::fs::Metadata) -> u64 {
     meta.modified()
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
@@ -241,6 +241,43 @@ pub fn format_epoch_s(epoch_s: u64) -> String {
     let _ = duration;
     let date = chrono::DateTime::<chrono::Utc>::from(seconds);
     date.format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// One day of the activity chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayCount {
+    pub date: chrono::NaiveDate,
+    pub count: usize,
+}
+
+/// Local calendar date of a Unix timestamp.
+pub fn local_date_of_epoch_s(epoch_s: u64) -> chrono::NaiveDate {
+    let time = UNIX_EPOCH + std::time::Duration::from_secs(epoch_s);
+    let utc = chrono::DateTime::<chrono::Utc>::from(time);
+    utc.with_timezone(&chrono::Local).date_naive()
+}
+
+/// File counts per local day for the `days` days ending at `today`
+/// (oldest first, zero-count days included).
+pub fn runs_per_day(entries: &[RunEntry], today: chrono::NaiveDate, days: usize) -> Vec<DayCount> {
+    if days == 0 {
+        return Vec::new();
+    }
+    let start = today - chrono::Duration::days(days as i64 - 1);
+    let mut counts = vec![0usize; days];
+    for entry in entries {
+        let date = local_date_of_epoch_s(entry.modified_epoch_s);
+        if date < start || date > today {
+            continue;
+        }
+        counts[(date - start).num_days() as usize] += 1;
+    }
+    (0..days)
+        .map(|index| DayCount {
+            date: start + chrono::Duration::days(index as i64),
+            count: counts[index],
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -394,5 +431,42 @@ mod tests {
         assert_eq!(entry(512).size_label(), "512 B");
         assert_eq!(entry(2048).size_label(), "2.0 KB");
         assert_eq!(entry(3 * 1024 * 1024).size_label(), "3.0 MB");
+    }
+
+    fn entry_on(date: chrono::NaiveDate) -> RunEntry {
+        use chrono::TimeZone;
+        let local = chrono::Local
+            .from_local_datetime(&date.and_hms_opt(12, 0, 0).unwrap())
+            .unwrap();
+        RunEntry {
+            path: PathBuf::from(format!("current/{date}.md")),
+            kind: RunKind::Current,
+            modified_epoch_s: local.timestamp() as u64,
+            size_bytes: 1,
+        }
+    }
+
+    #[test]
+    fn runs_per_day_buckets_the_last_days() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let day = |offset: i64| today - chrono::Duration::days(offset);
+        assert_eq!(
+            local_date_of_epoch_s(entry_on(today).modified_epoch_s),
+            today
+        );
+        let entries = vec![
+            entry_on(today),
+            entry_on(today),
+            entry_on(day(3)),
+            entry_on(day(20)), // outside the 14-day window
+        ];
+        let days = runs_per_day(&entries, today, 14);
+        assert_eq!(days.len(), 14);
+        assert_eq!(days.first().unwrap().date, day(13));
+        assert_eq!(days.last().unwrap().date, today);
+        assert_eq!(days.last().unwrap().count, 2);
+        assert_eq!(days[10].count, 1); // today - 3
+        assert_eq!(days.iter().map(|d| d.count).sum::<usize>(), 3);
+        assert!(runs_per_day(&entries, today, 0).is_empty());
     }
 }

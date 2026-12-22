@@ -60,13 +60,18 @@ impl Launcher {
             .join(" ")
     }
 
-    /// Command that runs `script` with `action` (`start`, `stop`, `status`).
-    pub fn watchdog_command(&self, script: &Path, action: &str) -> Vec<String> {
+    /// Command that runs `script` with `args` (e.g. `secrets_cli.py status`).
+    pub fn script_command<S: AsRef<str>>(&self, script: &Path, args: &[S]) -> Vec<String> {
         let mut command = vec![self.program.clone()];
         command.extend(self.args.iter().cloned());
         command.push(script.display().to_string());
-        command.push(action.to_string());
+        command.extend(args.iter().map(|arg| arg.as_ref().to_string()));
         command
+    }
+
+    /// Command that runs `script` with `action` (`start`, `stop`, `status`).
+    pub fn watchdog_command(&self, script: &Path, action: &str) -> Vec<String> {
+        self.script_command(script, &[action])
     }
 }
 
@@ -114,6 +119,30 @@ mod tests {
         let command = Launcher::default_for(Platform::Windows)
             .watchdog_command(Path::new("scripts/watchdog.py"), "start");
         assert_eq!(command, vec!["py", "-3.12", "scripts/watchdog.py", "start"]);
+    }
+
+    #[test]
+    fn script_command_shape_with_extra_args() {
+        let launcher = Launcher::default_for(Platform::Linux);
+        let command = launcher.script_command(
+            Path::new("scripts/backfill_prices.py"),
+            &["--start", "2026-12-01"],
+        );
+        assert_eq!(
+            command,
+            vec![
+                "python3",
+                "scripts/backfill_prices.py",
+                "--start",
+                "2026-12-01"
+            ]
+        );
+        let owned = vec!["--symbols".to_string(), "AAPL".to_string()];
+        let command = launcher.script_command(Path::new("scripts/backfill_prices.py"), &owned);
+        assert_eq!(
+            command,
+            vec!["python3", "scripts/backfill_prices.py", "--symbols", "AAPL"]
+        );
     }
 
     #[test]

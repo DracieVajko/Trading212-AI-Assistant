@@ -54,6 +54,23 @@ impl RepoPaths {
         self.root.join("scripts").join("watchdog.py")
     }
 
+    pub fn scripts_dir(&self) -> PathBuf {
+        self.root.join("scripts")
+    }
+
+    pub fn training_pack_dir(&self) -> PathBuf {
+        self.root.join("training_pack")
+    }
+
+    pub fn custom_rules_file(&self) -> PathBuf {
+        self.root.join("custom_rules.json")
+    }
+
+    /// News context files written by the assistant.
+    pub fn ai_context_dir(&self) -> PathBuf {
+        self.reports_dir().join("ai_context")
+    }
+
     /// Machine-local settings for the console itself (gitignored).
     pub fn console_settings(&self) -> PathBuf {
         self.root
@@ -300,6 +317,19 @@ mod tests {
         assert_eq!(
             paths.watchdog_script(),
             PathBuf::from("/repo/scripts/watchdog.py")
+        );
+        assert_eq!(paths.scripts_dir(), PathBuf::from("/repo/scripts"));
+        assert_eq!(
+            paths.training_pack_dir(),
+            PathBuf::from("/repo/training_pack")
+        );
+        assert_eq!(
+            paths.custom_rules_file(),
+            PathBuf::from("/repo/custom_rules.json")
+        );
+        assert_eq!(
+            paths.ai_context_dir(),
+            PathBuf::from("/repo/reports/ai_context")
         );
     }
 

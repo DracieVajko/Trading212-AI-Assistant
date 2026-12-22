@@ -1,19 +1,25 @@
-//! The egui front end: dashboard, config, runs, schedule, settings.
+//! The egui front end: dashboard, config, runs, news, tools, schedule, settings.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
 
 use console_core::autostart::{AutostartSpec, StartupMode};
 use console_core::config::{self as core_config, BrokerConfig, RepoPaths};
+use console_core::news;
 use console_core::python::{self, Launcher};
+use console_core::rules;
 use console_core::runs::{self, RunEntry, RunKind};
 use console_core::schedule::{self, WatchdogConfig, DAY_KEYS};
+use console_core::training::{self, TrainingPack};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const APP_NAME: &str = "Portfolio Console";
 const PREVIEW_LIMIT_BYTES: u64 = 400_000;
+const TOOL_OUTPUT_LIMIT: usize = 120_000;
 
 fn default_launcher() -> String {
     Launcher::default_for(python::Platform::current()).display()
@@ -60,20 +66,82 @@ impl AppSettings {
     }
 }
 
+/// 14-day bar chart of report files per day, drawn with the egui painter.
+fn draw_runs_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
+    let today = chrono::Local::now().date_naive();
+    let days = runs::runs_per_day(entries, today, 14);
+    let max = days.iter().map(|day| day.count).max().unwrap_or(0).max(1);
+    let width = ui.available_width().min(560.0);
+    let (response, painter) = ui.allocate_painter(egui::vec2(width, 78.0), egui::Sense::hover());
+    let rect = response.rect.shrink2(egui::vec2(2.0, 10.0));
+    let slot = rect.width() / days.len().max(1) as f32;
+    let bar_color = egui::Color32::from_rgb(90, 150, 220);
+    for (index, day) in days.iter().enumerate() {
+        if day.count == 0 {
+            continue;
+        }
+        let height = (day.count as f32 / max as f32) * rect.height();
+        let left = rect.left() + index as f32 * slot + slot * 0.18;
+        let right = rect.left() + (index + 1) as f32 * slot - slot * 0.18;
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(left, rect.bottom() - height),
+            egui::pos2(right, rect.bottom()),
+        );
+        painter.rect_filled(bar, egui::CornerRadius::same(2), bar_color);
+        painter.text(
+            egui::pos2((left + right) / 2.0, bar.top() - 2.0),
+            egui::Align2::CENTER_BOTTOM,
+            day.count.to_string(),
+            egui::FontId::monospace(9.0),
+            egui::Color32::from_gray(200),
+        );
+    }
+    painter.line_segment(
+        [rect.left_bottom(), rect.right_bottom()],
+        egui::Stroke::new(1.0, egui::Color32::from_gray(90)),
+    );
+    if let (Some(first), Some(last)) = (days.first(), days.last()) {
+        let font = egui::FontId::monospace(9.0);
+        let color = egui::Color32::from_gray(140);
+        painter.text(
+            rect.left_bottom() + egui::vec2(0.0, 2.0),
+            egui::Align2::LEFT_TOP,
+            first.date.format("%m-%d").to_string(),
+            font.clone(),
+            color,
+        );
+        painter.text(
+            rect.right_bottom() + egui::vec2(0.0, 2.0),
+            egui::Align2::RIGHT_TOP,
+            last.date.format("%m-%d").to_string(),
+            font,
+            color,
+        );
+    }
+    let total: usize = days.iter().map(|day| day.count).sum();
+    ui.label(format!(
+        "Runs per day, last 14 days ({total} report files)."
+    ));
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
     Dashboard,
     Config,
     Runs,
+    News,
+    Tools,
     Schedule,
     Settings,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 7] = [
         Tab::Dashboard,
         Tab::Config,
         Tab::Runs,
+        Tab::News,
+        Tab::Tools,
         Tab::Schedule,
         Tab::Settings,
     ];
@@ -83,10 +151,18 @@ impl Tab {
             Tab::Dashboard => "Dashboard",
             Tab::Config => "Config",
             Tab::Runs => "Runs",
+            Tab::News => "News",
+            Tab::Tools => "Tools",
             Tab::Schedule => "Schedule",
             Tab::Settings => "Settings",
         }
     }
+}
+
+/// One background command whose captured output arrives over a channel.
+struct ToolJob {
+    label: String,
+    rx: Receiver<Result<String, String>>,
 }
 
 pub struct ConsoleApp {
@@ -108,6 +184,16 @@ pub struct ConsoleApp {
     new_time: String,
     autostart_enabled: bool,
     status: String,
+
+    news: Vec<RunEntry>,
+    packs: Vec<TrainingPack>,
+    rules_editor: String,
+    rules_status: String,
+    tool_output: String,
+    tool_job: Option<ToolJob>,
+    backfill_start: String,
+    backfill_symbols: String,
+    backfill_universe: bool,
 }
 
 impl ConsoleApp {
@@ -132,6 +218,10 @@ impl ConsoleApp {
         let autostart_enabled =
             AutostartSpec::new(APP_NAME, python::current_exe(), settings.mode()).is_enabled();
 
+        let backfill_start = (chrono::Local::now().date_naive() - chrono::Duration::days(30))
+            .format("%Y-%m-%d")
+            .to_string();
+
         let mut app = Self {
             paths,
             settings,
@@ -149,10 +239,22 @@ impl ConsoleApp {
             new_time: String::from("08:00"),
             autostart_enabled,
             status: String::new(),
+            news: Vec::new(),
+            packs: Vec::new(),
+            rules_editor: String::new(),
+            rules_status: String::new(),
+            tool_output: String::new(),
+            tool_job: None,
+            backfill_start,
+            backfill_symbols: String::new(),
+            backfill_universe: true,
         };
         app.reload_config();
         app.reload_watchdog();
         app.reload_runs();
+        app.reload_packs();
+        app.reload_news();
+        app.reload_rules();
         app.status = format!("Repository: {}", app.paths.root().display());
         app
     }
@@ -174,6 +276,24 @@ impl ConsoleApp {
 
     fn reload_runs(&mut self) {
         self.runs = runs::scan_reports(&self.paths.reports_dir(), 300);
+    }
+
+    fn reload_packs(&mut self) {
+        self.packs = training::list_packs(&self.paths.training_pack_dir());
+    }
+
+    fn reload_news(&mut self) {
+        self.news = news::scan_news(&self.paths.reports_dir(), 200);
+    }
+
+    fn reload_rules(&mut self) {
+        match rules::load_text(&self.paths.custom_rules_file()) {
+            Ok(text) => {
+                self.rules_editor = text;
+                self.rules_status.clear();
+            }
+            Err(exc) => self.rules_status = exc,
+        }
     }
 
     fn open_preview(&mut self, path: PathBuf) {
@@ -283,6 +403,106 @@ impl ConsoleApp {
         }
     }
 
+    // ------------------------------------------------------- background tools
+    /// Run `command` off the UI thread; its output is picked up by `poll_tool`.
+    fn start_tool(&mut self, label: &str, command: Vec<String>) {
+        if self.tool_job.is_some() {
+            self.push_tool_output("(a tool command is already running - wait for it)");
+            return;
+        }
+        let Some((program, args)) = command.split_first() else {
+            return;
+        };
+        let program = program.clone();
+        let args: Vec<String> = args.to_vec();
+        let root = self.paths.root().to_path_buf();
+        let shown = command.join(" ");
+        let thread_shown = shown.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut process = Command::new(program);
+            process.args(args).current_dir(root);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                process.creation_flags(CREATE_NO_WINDOW);
+            }
+            let result = match process.output() {
+                Ok(output) => {
+                    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    if !stderr.trim().is_empty() {
+                        if !text.is_empty() && !text.ends_with('\n') {
+                            text.push('\n');
+                        }
+                        text.push_str(&stderr);
+                    }
+                    if !output.status.success() {
+                        text.push_str(&format!(
+                            "\n[exit code {}]",
+                            output.status.code().unwrap_or(-1)
+                        ));
+                    }
+                    if text.trim().is_empty() {
+                        text = "(no output)".to_string();
+                    }
+                    Ok(text)
+                }
+                Err(exc) => Err(format!("failed to start {thread_shown}: {exc}")),
+            };
+            let _ = tx.send(result);
+        });
+        self.push_tool_output(&format!("$ {shown}"));
+        self.status = format!("{label}: running");
+        self.tool_job = Some(ToolJob {
+            label: label.to_string(),
+            rx,
+        });
+    }
+
+    /// Drain a finished background command (never blocks the UI).
+    fn poll_tool(&mut self, ctx: &egui::Context) {
+        let Some(job) = self.tool_job.take() else {
+            return;
+        };
+        let result = match job.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                self.tool_job = Some(job);
+                ctx.request_repaint_after(Duration::from_millis(150));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err("(command ended without output)".to_string()),
+        };
+        match result {
+            Ok(text) => self.push_tool_output(&text),
+            Err(exc) => self.push_tool_output(&exc),
+        }
+        self.push_tool_output(&format!("[{} finished]", job.label));
+        self.status = format!("{} finished", job.label);
+        self.reload_packs();
+        self.reload_runs();
+    }
+
+    /// Append text to the shared tool output, keeping the newest part.
+    fn push_tool_output(&mut self, text: &str) {
+        if !self.tool_output.is_empty() && !self.tool_output.ends_with('\n') {
+            self.tool_output.push('\n');
+        }
+        self.tool_output.push_str(text);
+        if !self.tool_output.ends_with('\n') {
+            self.tool_output.push('\n');
+        }
+        if self.tool_output.len() > TOOL_OUTPUT_LIMIT {
+            let mut cut = self.tool_output.len() - TOOL_OUTPUT_LIMIT;
+            while !self.tool_output.is_char_boundary(cut) {
+                cut += 1;
+            }
+            self.tool_output.drain(..cut);
+        }
+    }
+
     fn apply_autostart(&mut self) {
         let spec = AutostartSpec::new(APP_NAME, python::current_exe(), self.settings.mode());
         let result = if self.autostart_enabled {
@@ -344,6 +564,10 @@ impl ConsoleApp {
                 ));
                 ui.end_row();
             });
+
+        ui.separator();
+        ui.heading("Activity");
+        draw_runs_chart(ui, &self.runs);
 
         ui.separator();
         ui.heading("Watchdog");
@@ -559,6 +783,11 @@ impl ConsoleApp {
         if let Some(path) = clicked {
             self.open_preview(path);
         }
+        self.preview_panel(ui);
+    }
+
+    /// Shared preview area for the Runs and News tabs.
+    fn preview_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         if self.preview.is_empty() {
             ui.label("Select an artifact to preview it.");
@@ -582,6 +811,232 @@ impl ConsoleApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.monospace(&self.preview);
+            });
+    }
+
+    fn news_tab(&mut self, ui: &mut egui::Ui) {
+        let mut clicked: Option<PathBuf> = None;
+        ui.horizontal(|ui| {
+            if ui.button("Refresh").clicked() {
+                self.reload_news();
+            }
+            ui.label(format!("{} news artifacts (newest first)", self.news.len()));
+        });
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("news-list")
+            .max_height(220.0)
+            .show(ui, |ui| {
+                if self.news.is_empty() {
+                    ui.label("No news artifacts under reports/ai_context or reports/current.");
+                }
+                for entry in &self.news {
+                    let relative = entry.relative(&self.paths.reports_dir());
+                    let label = format!("{}  ({})", relative, entry.size_label());
+                    let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
+                    if ui.selectable_label(selected, label).clicked() {
+                        clicked = Some(entry.path.clone());
+                    }
+                }
+            });
+        if let Some(path) = clicked {
+            self.open_preview(path);
+        }
+        self.preview_panel(ui);
+    }
+
+    fn tools_tab(&mut self, ui: &mut egui::Ui) {
+        let sections_height = (ui.available_height() - 190.0).max(160.0);
+        egui::ScrollArea::vertical()
+            .id_salt("tools-sections")
+            .max_height(sections_height)
+            .show(ui, |ui| {
+                self.api_keys_section(ui);
+                ui.separator();
+                self.rules_section(ui);
+                ui.separator();
+                self.training_section(ui);
+                ui.separator();
+                self.update_data_section(ui);
+            });
+        ui.separator();
+        self.tool_output_section(ui);
+    }
+
+    fn api_keys_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("API keys");
+        ui.label("Which keys are set - names only, never values.");
+        if ui.button("Check key status").clicked() {
+            let launcher = Launcher::parse(&self.settings.python_launcher);
+            let script = self.paths.scripts_dir().join("secrets_cli.py");
+            let command = launcher.script_command(&script, &["status"]);
+            self.start_tool("key status", command);
+        }
+        ui.label(
+            "Enter keys with settings.bat -> secrets menu (hidden prompt). Never type a key in this app.",
+        );
+    }
+
+    fn rules_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Rules");
+        ui.label("custom_rules.json - validated before it is written.");
+        ui.horizontal(|ui| {
+            if ui.button("Reload").clicked() {
+                self.reload_rules();
+            }
+            if ui.button("Validate JSON").clicked() {
+                self.rules_status = match rules::validate(&self.rules_editor) {
+                    Ok(_) => "JSON is valid".to_string(),
+                    Err(exc) => exc,
+                };
+            }
+            if ui.button("Save").clicked() {
+                self.rules_status =
+                    match rules::save_text(&self.paths.custom_rules_file(), &self.rules_editor) {
+                        Ok(()) => "Saved custom_rules.json".to_string(),
+                        Err(exc) => exc,
+                    };
+            }
+        });
+        if !self.rules_status.is_empty() {
+            let ok = self.rules_status.starts_with("JSON is valid")
+                || self.rules_status.starts_with("Saved");
+            let color = if ok {
+                egui::Color32::from_rgb(120, 200, 120)
+            } else {
+                egui::Color32::from_rgb(235, 110, 110)
+            };
+            ui.colored_label(color, &self.rules_status);
+        }
+        ui.add(
+            egui::TextEdit::multiline(&mut self.rules_editor)
+                .code_editor()
+                .desired_rows(10)
+                .desired_width(f32::INFINITY),
+        );
+    }
+
+    fn training_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Training data");
+        ui.label(format!(
+            "Local packs in training_pack/ ({}):",
+            self.packs.len()
+        ));
+        let mut merge: Option<PathBuf> = None;
+        for pack in &self.packs {
+            ui.horizontal(|ui| {
+                ui.monospace(pack.label());
+                if ui.button("Merge into DB").clicked() {
+                    merge = Some(pack.path.clone());
+                }
+            });
+        }
+        if self.packs.is_empty() {
+            ui.label("(no packs yet - export one below)");
+        }
+        if let Some(path) = merge {
+            let launcher = Launcher::parse(&self.settings.python_launcher);
+            let script = self.paths.scripts_dir().join("import_training_pack.py");
+            let command = training::import_command(&launcher, &script, &path);
+            self.start_tool("merge training pack", command);
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Export pack").clicked() {
+                let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+                let launcher = Launcher::parse(&self.settings.python_launcher);
+                let script = self.paths.scripts_dir().join("export_training_pack.py");
+                let out = format!("training_pack/v{today}");
+                let command = training::export_command(&launcher, &script, Path::new(&out), &today);
+                self.start_tool("export training pack", command);
+            }
+            ui.label("Exports today's pack (v<today> folder + zip).");
+        });
+    }
+
+    fn update_data_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Update data");
+        ui.label("Backfill daily bars into the local price store (never places orders).");
+        egui::Grid::new("backfill-grid")
+            .num_columns(2)
+            .spacing([16.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Start date");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.backfill_start)
+                        .desired_width(90.0)
+                        .hint_text("YYYY-MM-DD"),
+                );
+                ui.end_row();
+                ui.label("Symbols");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.backfill_symbols)
+                        .desired_width(240.0)
+                        .hint_text("AAPL MSFT (optional)"),
+                );
+                ui.end_row();
+                ui.label("Universe");
+                ui.checkbox(&mut self.backfill_universe, "tracked universe");
+                ui.end_row();
+            });
+        if ui.button("Backfill prices").clicked() {
+            self.start_backfill();
+        }
+    }
+
+    fn start_backfill(&mut self) {
+        let start = self.backfill_start.trim().to_string();
+        if chrono::NaiveDate::parse_from_str(&start, "%Y-%m-%d").is_err() {
+            self.push_tool_output(&format!(
+                "backfill: start date must be YYYY-MM-DD, got {start:?}"
+            ));
+            return;
+        }
+        let symbols: Vec<String> = self
+            .backfill_symbols
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        if symbols.is_empty() && !self.backfill_universe {
+            self.push_tool_output("backfill: enter symbols or enable the tracked universe");
+            return;
+        }
+        let mut args: Vec<String> = vec!["--start".to_string(), start];
+        if self.backfill_universe {
+            args.push("--from-universe".to_string());
+        }
+        if !symbols.is_empty() {
+            args.push("--symbols".to_string());
+            args.extend(symbols);
+        }
+        let launcher = Launcher::parse(&self.settings.python_launcher);
+        let script = self.paths.scripts_dir().join("backfill_prices.py");
+        let command = launcher.script_command(&script, &args);
+        self.start_tool("backfill prices", command);
+    }
+
+    fn tool_output_section(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.strong("Output");
+            if let Some(job) = &self.tool_job {
+                ui.colored_label(
+                    egui::Color32::from_rgb(230, 180, 80),
+                    format!("running: {}", job.label),
+                );
+            }
+            if ui.button("Clear").clicked() {
+                self.tool_output.clear();
+            }
+        });
+        egui::ScrollArea::vertical()
+            .id_salt("tool-output")
+            .max_height(140.0)
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                if self.tool_output.is_empty() {
+                    ui.label("Command output appears here.");
+                } else {
+                    ui.monospace(&self.tool_output);
+                }
             });
     }
 
@@ -728,6 +1183,7 @@ impl ConsoleApp {
 impl eframe::App for ConsoleApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_tool(&ctx);
         if self.first_frame {
             self.first_frame = false;
             if self.startup_mode == StartupMode::Minimized {
@@ -762,6 +1218,8 @@ impl eframe::App for ConsoleApp {
             Tab::Dashboard => self.dashboard(ui),
             Tab::Config => self.config_tab(ui),
             Tab::Runs => self.runs_tab(ui),
+            Tab::News => self.news_tab(ui),
+            Tab::Tools => self.tools_tab(ui),
             Tab::Schedule => self.schedule_tab(ui),
             Tab::Settings => self.settings_tab(ui),
         });

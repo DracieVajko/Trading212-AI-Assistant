@@ -6,6 +6,9 @@
 
 pub mod autostart;
 pub mod config;
+pub mod news;
 pub mod python;
+pub mod rules;
 pub mod runs;
 pub mod schedule;
+pub mod training;

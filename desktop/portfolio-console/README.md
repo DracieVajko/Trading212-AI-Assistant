@@ -7,14 +7,17 @@ runs produce. It is a sibling of the Python CLI, not a replacement for it.
 
 | Tab | Purpose |
 |---|---|
-| Dashboard | Broker/environment, demo/live toggles, watchdog PID, next run, watchdog log tail |
+| Dashboard | Broker/environment, demo/live toggles, watchdog PID, next run, watchdog log tail, 14-day activity chart |
 | Config | Edit broker, environment, demo/live accounts, order caps; raw JSON view |
 | Runs | Browse every text artifact under `reports/` (newest first) and preview it |
+| News | Newest news artifacts under `reports/ai_context` and `reports/current`, with preview |
+| Tools | Key status (names only), rules editor, training-pack export/merge, price backfill |
 | Schedule | Edit `watchdog.json` (times, days, command, timeout), start/stop the watchdog |
 | Settings | Python launcher, startup window (normal/minimized/maximized), autostart at login |
 
 It never touches secrets: keys stay in the secrets file managed by the Python
-side (`scripts/configure.py check` reports presence only).
+side. The Tools tab may run `scripts/secrets_cli.py status`, which prints key
+names and set/missing only - values are never read or shown.
 
 ## Build and run
 
@@ -96,7 +99,8 @@ which cannot be compiled on this Windows machine.
 
 ```
 crates/console-core   UI-free logic (config JSON, schedule math, run scanning,
-                      autostart rendering, launcher commands) + unit tests
+                      news/rules/training-pack helpers, autostart rendering,
+                      launcher commands) + unit tests
 crates/console-cli    headless CLI reusing the core (config, watchlist, runs,
                       schedule, autostart)
 crates/console-app    egui/eframe front end (single binary, no webview)
@@ -135,9 +139,11 @@ process for little benefit here.
 
 ## Verified
 
-- `cargo test -p console-core`: 45 tests (config paths, atomic save, schedule
-  math incl. weekends, run scanning/filtering, latest digest, autostart file
-  content for all three OSes, launcher commands).
+- `cargo test -p console-core`: 61 tests (config paths, atomic save, schedule
+  math incl. weekends, run scanning/filtering, latest digest, runs-per-day
+  bucketing, news filtering/order, rules JSON validation and safe save,
+  training-pack listing/sorting and command shapes, autostart file content for
+  all three OSes, launcher commands).
 - `cargo build --release -p console-app` on Windows (GNU toolchain) and a
   5-second startup smoke test with `--minimized` (process stayed alive, no
   errors).
