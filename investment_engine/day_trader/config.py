@@ -47,9 +47,10 @@ class ExecutionConfig:
     profit_trim_min_profit_pct: float = 10.0
     profit_trim_max_order_eur: float = 150.0
     profit_trim_min_order_eur: float = 10.0
-    # Per-account toggles (independent of environment)
+    # Per-account toggles (independent of environment). Demo is on for new
+    # users, live stays off until they enable it themselves.
     demo_enabled: bool = True
-    live_enabled: bool = True
+    live_enabled: bool = False
     demo_allowed_sides: list[str] = field(default_factory=lambda: [])
     live_allowed_sides: list[str] = field(default_factory=lambda: [])
     demo_max_order_eur: float = 0.0
