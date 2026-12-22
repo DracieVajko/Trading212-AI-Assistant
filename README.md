@@ -81,6 +81,16 @@ setting any flag to `0` disables it instantly.
   (see `tests/MODEL_BENCHMARK_README.md`); reports land on the Desktop and are
   never committed
 
+## Portfolio Console (desktop app)
+
+Rust/egui desktop front end in `desktop/portfolio-console/` (Windows, macOS, Linux):
+dashboard widgets, API-key editor (masked, values never shown), full `portfolio_config.json`
+editor, demo/live equity charts, and a watchdog scheduler you can start/stop from the UI.
+
+| Dashboard | Config |
+|---|---|
+| ![Console dashboard](docs/showcase/console-dashboard.png) | ![Console config](docs/showcase/console-config.png) |
+
 ## Quick Start
 
 Two entry points (cmd and sh wrappers around the same Python CLIs):
