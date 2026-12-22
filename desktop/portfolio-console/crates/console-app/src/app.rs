@@ -66,62 +66,121 @@ impl AppSettings {
     }
 }
 
-/// 14-day bar chart of report files per day, drawn with the egui painter.
+/// 14-day activity chart: grid, rounded bars, hover tooltip and a summary.
 fn draw_runs_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
+    use crate::theme;
+
     let today = chrono::Local::now().date_naive();
     let days = runs::runs_per_day(entries, today, 14);
     let max = days.iter().map(|day| day.count).max().unwrap_or(0).max(1);
-    let width = ui.available_width().min(560.0);
-    let (response, painter) = ui.allocate_painter(egui::vec2(width, 78.0), egui::Sense::hover());
-    let rect = response.rect.shrink2(egui::vec2(2.0, 10.0));
-    let slot = rect.width() / days.len().max(1) as f32;
-    let bar_color = egui::Color32::from_rgb(90, 150, 220);
-    for (index, day) in days.iter().enumerate() {
-        if day.count == 0 {
-            continue;
-        }
-        let height = (day.count as f32 / max as f32) * rect.height();
-        let left = rect.left() + index as f32 * slot + slot * 0.18;
-        let right = rect.left() + (index + 1) as f32 * slot - slot * 0.18;
-        let bar = egui::Rect::from_min_max(
-            egui::pos2(left, rect.bottom() - height),
-            egui::pos2(right, rect.bottom()),
-        );
-        painter.rect_filled(bar, egui::CornerRadius::same(2), bar_color);
-        painter.text(
-            egui::pos2((left + right) / 2.0, bar.top() - 2.0),
-            egui::Align2::CENTER_BOTTOM,
-            day.count.to_string(),
-            egui::FontId::monospace(9.0),
-            egui::Color32::from_gray(200),
-        );
-    }
-    painter.line_segment(
-        [rect.left_bottom(), rect.right_bottom()],
-        egui::Stroke::new(1.0, egui::Color32::from_gray(90)),
+    let width = ui.available_width().min(900.0);
+    let (response, painter) = ui.allocate_painter(egui::vec2(width, 120.0), egui::Sense::hover());
+    let rect = response.rect;
+    let label_height = 16.0;
+    let plot = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 30.0, rect.top() + 14.0),
+        egui::pos2(rect.right() - 4.0, rect.bottom() - label_height),
     );
-    if let (Some(first), Some(last)) = (days.first(), days.last()) {
-        let font = egui::FontId::monospace(9.0);
-        let color = egui::Color32::from_gray(140);
-        painter.text(
-            rect.left_bottom() + egui::vec2(0.0, 2.0),
-            egui::Align2::LEFT_TOP,
-            first.date.format("%m-%d").to_string(),
-            font.clone(),
-            color,
+
+    // Horizontal grid + y labels at 0, half and max.
+    for (fraction, value) in [(0.0, 0), (0.5, max / 2), (1.0, max)] {
+        let y = plot.bottom() - plot.height() * fraction;
+        painter.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            egui::Stroke::new(1.0, theme::BORDER.gamma_multiply(0.7)),
         );
         painter.text(
-            rect.right_bottom() + egui::vec2(0.0, 2.0),
-            egui::Align2::RIGHT_TOP,
-            last.date.format("%m-%d").to_string(),
-            font,
-            color,
+            egui::pos2(plot.left() - 6.0, y),
+            egui::Align2::RIGHT_CENTER,
+            value.to_string(),
+            egui::FontId::monospace(9.0),
+            theme::MUTED,
         );
     }
+
+    let slot = plot.width() / days.len().max(1) as f32;
+    let hovered = response
+        .hover_pos()
+        .filter(|pos| plot.contains(*pos))
+        .map(|pos| (((pos.x - plot.left()) / slot).floor() as usize).min(days.len() - 1));
+
+    for (index, day) in days.iter().enumerate() {
+        let left = plot.left() + index as f32 * slot + slot * 0.22;
+        let right = plot.left() + (index + 1) as f32 * slot - slot * 0.22;
+        let is_hovered = hovered == Some(index);
+        if day.count > 0 {
+            let height = (day.count as f32 / max as f32) * plot.height();
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(left, plot.bottom() - height),
+                egui::pos2(right, plot.bottom()),
+            );
+            let color = if is_hovered {
+                theme::INK
+            } else if index + 1 == days.len() {
+                theme::ACCENT
+            } else {
+                theme::ACCENT.gamma_multiply(0.55)
+            };
+            painter.rect_filled(
+                bar,
+                egui::CornerRadius {
+                    nw: 3,
+                    ne: 3,
+                    sw: 0,
+                    se: 0,
+                },
+                color,
+            );
+        } else if is_hovered {
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(left, plot.bottom() - 2.0),
+                    egui::pos2(right, plot.bottom()),
+                ),
+                egui::CornerRadius::same(1),
+                theme::BORDER_STRONG,
+            );
+        }
+        // Weekday initial under every other bar keeps the axis readable.
+        if index % 2 == 0 {
+            painter.text(
+                egui::pos2((left + right) / 2.0, plot.bottom() + 2.0),
+                egui::Align2::CENTER_TOP,
+                day.date.format("%d").to_string(),
+                egui::FontId::monospace(9.0),
+                theme::MUTED,
+            );
+        }
+    }
+
+    if let Some(index) = hovered {
+        if let Some(day) = days.get(index) {
+            painter.text(
+                egui::pos2(plot.left(), rect.top()),
+                egui::Align2::LEFT_TOP,
+                format!(
+                    "{}  ·  {} report{}",
+                    day.date.format("%a %d %b"),
+                    day.count,
+                    if day.count == 1 { "" } else { "s" }
+                ),
+                egui::FontId::proportional(11.0),
+                theme::INK,
+            );
+        }
+    }
+
     let total: usize = days.iter().map(|day| day.count).sum();
-    ui.label(format!(
-        "Runs per day, last 14 days ({total} report files)."
-    ));
+    let active = days.iter().filter(|day| day.count > 0).count();
+    let busiest = days.iter().map(|day| day.count).max().unwrap_or(0);
+    ui.horizontal(|ui| {
+        theme::hint(
+            ui,
+            &format!(
+                "{total} report files in 14 days · {active} active days · busiest day {busiest}"
+            ),
+        );
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,17 +262,7 @@ impl ConsoleApp {
         settings: AppSettings,
         startup_mode: StartupMode,
     ) -> Self {
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = egui::Color32::from_rgb(18, 20, 24);
-        visuals.window_fill = egui::Color32::from_rgb(24, 27, 33);
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
-        visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
-        cc.egui_ctx.set_visuals(visuals);
-        let mut style = (*cc.egui_ctx.style_of(egui::Theme::Dark)).clone();
-        style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-        style.spacing.button_padding = egui::vec2(10.0, 5.0);
-        cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
+        crate::theme::install(&cc.egui_ctx);
 
         let autostart_enabled =
             AutostartSpec::new(APP_NAME, python::current_exe(), settings.mode()).is_enabled();
@@ -524,262 +573,364 @@ impl ConsoleApp {
 
     // ------------------------------------------------------------------ UI
     fn dashboard(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
+
         if !self.paths.looks_like_repo() {
-            ui.colored_label(
-                egui::Color32::from_rgb(235, 110, 110),
-                format!(
-                    "Repository not found at {}. Start the app with --repo <path>.",
-                    self.paths.root().display()
-                ),
-            );
-            ui.separator();
+            theme::card_fill(ui, |ui| {
+                ui.colored_label(
+                    theme::ERR,
+                    format!(
+                        "Repository not found at {}. Start the app with --repo <path>.",
+                        self.paths.root().display()
+                    ),
+                );
+            });
+            ui.add_space(8.0);
         }
+
         let cfg = BrokerConfig::from_value(&self.config);
-        ui.heading("Account");
-        egui::Grid::new("dashboard-grid")
-            .num_columns(2)
-            .spacing([24.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("Broker");
-                ui.strong(&cfg.broker);
-                ui.end_row();
-                ui.label("Environment");
-                ui.strong(&cfg.environment);
-                ui.end_row();
-                ui.label("Demo account");
-                ui.label(cfg.demo_label());
-                ui.end_row();
-                ui.label("Live account");
-                ui.label(cfg.live_label());
-                ui.end_row();
-                ui.label("Max order / sell");
-                ui.label(format!(
-                    "{} / {} EUR",
+        let pid = python::read_pid(&self.paths.watchdog_pid_file());
+        let now = chrono::Local::now().naive_local();
+        let next_label = schedule::describe_next(self.watchdog.next_run(now), now);
+
+        // KPI tiles -----------------------------------------------------
+        // Explicit column rows instead of a wrapping flex row: a tile never
+        // overflows when its text is long.
+        let watchdog_value = if pid.is_some() { "running" } else { "stopped" };
+        let tiles: [(&str, String, Option<String>); 6] = [
+            ("Broker", cfg.broker.clone(), Some(cfg.environment.clone())),
+            ("Demo account", cfg.demo_label().to_string(), None),
+            ("Live account", cfg.live_label().to_string(), None),
+            (
+                "Max order",
+                format!(
+                    "{} EUR",
                     cfg.max_order_eur
                         .map(|v| v.to_string())
-                        .unwrap_or_else(|| "default 50".into()),
+                        .unwrap_or_else(|| "50 default".into())
+                ),
+                None,
+            ),
+            (
+                "Max sell",
+                format!(
+                    "{} EUR",
                     cfg.max_sell_eur
                         .map(|v| v.to_string())
-                        .unwrap_or_else(|| "default 100".into()),
-                ));
-                ui.end_row();
-            });
-
-        ui.separator();
-        ui.heading("Activity");
-        draw_runs_chart(ui, &self.runs);
-
-        ui.separator();
-        ui.heading("Watchdog");
-        let pid = python::read_pid(&self.paths.watchdog_pid_file());
-        ui.label(match pid {
-            Some(pid) => format!("PID file: {pid}"),
-            None => "PID file: none (not running?)".to_string(),
-        });
-        let now = chrono::Local::now().naive_local();
-        ui.label(format!(
-            "Next run: {}",
-            schedule::describe_next(self.watchdog.next_run(now), now)
-        ));
-        ui.horizontal(|ui| {
-            if ui.button("Start").clicked() {
-                self.spawn_watchdog("start", false);
-            }
-            if ui.button("Stop").clicked() {
-                self.spawn_watchdog("stop", true);
-            }
-            if ui.button("Status").clicked() {
-                self.spawn_watchdog("status", true);
-            }
-            if ui.button("Refresh").clicked() {
-                self.reload_config();
-                self.reload_watchdog();
-                self.reload_runs();
-            }
-        });
-        ui.separator();
-        ui.heading("Watchdog log (tail)");
-        egui::ScrollArea::vertical()
-            .id_salt("watchdog-log")
-            .max_height(180.0)
-            .show(ui, |ui| {
-                ui.monospace(self.watchdog_log_tail());
-            });
-
-        ui.separator();
-        ui.heading("Latest digest");
-        match runs::latest_digest(&self.paths.reports_dir()) {
-            Some(path) => {
-                ui.label(
-                    path.strip_prefix(self.paths.reports_dir())
-                        .unwrap_or(&path)
-                        .display()
-                        .to_string(),
-                );
-                match runs::preview(&path, 8_000) {
-                    Ok((text, truncated)) => {
-                        let head: String = text.lines().take(14).collect::<Vec<_>>().join("\n");
-                        ui.monospace(head);
-                        if truncated {
-                            ui.label("… (open the Runs tab for the full file)");
-                        }
-                    }
-                    Err(exc) => {
-                        ui.colored_label(egui::Color32::from_rgb(235, 110, 110), exc);
-                    }
+                        .unwrap_or_else(|| "100 default".into())
+                ),
+                None,
+            ),
+            (
+                "Watchdog",
+                watchdog_value.to_string(),
+                Some(next_label.clone()),
+            ),
+        ];
+        let columns = if ui.available_width() > 900.0 {
+            3
+        } else if ui.available_width() > 600.0 {
+            2
+        } else {
+            1
+        };
+        for row in tiles.chunks(columns) {
+            ui.columns(columns, |cols| {
+                for (index, (label, value, hint)) in row.iter().enumerate() {
+                    theme::card_fill(&mut cols[index], |ui| {
+                        theme::stat(ui, label, value, hint.as_deref());
+                    });
                 }
-            }
-            None => {
-                ui.label("(no digest yet)");
-            }
+            });
+            ui.add_space(8.0);
+        }
+
+        ui.add_space(10.0);
+
+        // Activity ------------------------------------------------------
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Activity", Some("report files per day, last 14 days"));
+            draw_runs_chart(ui, &self.runs);
+        });
+
+        ui.add_space(10.0);
+
+        // Watchdog ------------------------------------------------------
+        theme::card_fill(ui, |ui| {
+            ui.horizontal(|ui| {
+                theme::section_header(ui, "Watchdog", Some("background scheduler"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (text, color) = match pid {
+                        Some(_) => ("running", theme::OK),
+                        None => ("stopped", theme::MUTED),
+                    };
+                    theme::pill(ui, text, color);
+                });
+            });
+            theme::kv(
+                ui,
+                "PID",
+                pid.map(|p| p.to_string()).unwrap_or_else(|| "none".into()),
+            );
+            theme::kv(ui, "Next run", &next_label);
+            theme::kv(
+                ui,
+                "Schedule",
+                format!(
+                    "{} run times · {} active days",
+                    self.watchdog.sorted_runs().len(),
+                    self.watchdog.active_days().len()
+                ),
+            );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("Start").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    self.spawn_watchdog("start", false);
+                }
+                if ui.button("Stop").clicked() {
+                    self.spawn_watchdog("stop", true);
+                }
+                if ui.button("Status").clicked() {
+                    self.spawn_watchdog("status", true);
+                }
+                if ui.button("Refresh").clicked() {
+                    self.reload_config();
+                    self.reload_watchdog();
+                    self.reload_runs();
+                }
+            });
+        });
+
+        ui.add_space(10.0);
+
+        // Preview + log -------------------------------------------------
+        let log_tail = self.watchdog_log_tail();
+        let digest = runs::latest_digest(&self.paths.reports_dir());
+        let digest_preview = digest
+            .as_ref()
+            .and_then(|path| runs::preview(path, 8_000).ok());
+        let digest_name = digest
+            .as_ref()
+            .map(|path| {
+                path.strip_prefix(self.paths.reports_dir())
+                    .unwrap_or(path)
+                    .display()
+                    .to_string()
+            })
+            .unwrap_or_default();
+
+        if ui.available_width() > 760.0 {
+            ui.columns(2, |columns| {
+                theme::card_fill(&mut columns[0], |ui| {
+                    theme::section_header(ui, "Latest digest", Some("preview"));
+                    match &digest_preview {
+                        Some((text, truncated)) => {
+                            theme::hint(ui, &digest_name);
+                            let head: String = text.lines().take(18).collect::<Vec<_>>().join("\n");
+                            theme::preview(ui, "digest-preview", &head, 220.0);
+                            if *truncated {
+                                theme::hint(
+                                    ui,
+                                    "(truncated - open the Runs tab for the full file)",
+                                );
+                            }
+                        }
+                        None => theme::hint(ui, "No digest yet."),
+                    }
+                });
+                theme::card_fill(&mut columns[1], |ui| {
+                    theme::section_header(ui, "Watchdog log", Some("tail"));
+                    theme::preview(ui, "watchdog-log", &log_tail, 220.0);
+                });
+            });
+        } else {
+            theme::card_fill(ui, |ui| {
+                theme::section_header(ui, "Latest digest", Some("preview"));
+                match &digest_preview {
+                    Some((text, _)) => {
+                        theme::hint(ui, &digest_name);
+                        let head: String = text.lines().take(14).collect::<Vec<_>>().join("\n");
+                        theme::preview(ui, "digest-preview", &head, 180.0);
+                    }
+                    None => theme::hint(ui, "No digest yet."),
+                }
+            });
+            ui.add_space(10.0);
+            theme::card_fill(ui, |ui| {
+                theme::section_header(ui, "Watchdog log", Some("tail"));
+                theme::preview(ui, "watchdog-log", &log_tail, 180.0);
+            });
         }
     }
 
     fn config_tab(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
+
         let mut cfg = BrokerConfig::from_value(&self.config);
         let mut changed = false;
 
-        ui.heading("Broker and execution");
-        egui::Grid::new("config-grid")
-            .num_columns(2)
-            .spacing([24.0, 10.0])
-            .show(ui, |ui| {
-                ui.label("Broker");
-                changed |= ui.text_edit_singleline(&mut cfg.broker).changed();
-                ui.end_row();
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Broker and execution", Some("non-secret settings only"));
+            egui::Grid::new("config-grid")
+                .num_columns(2)
+                .spacing([24.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label("Broker");
+                    changed |= ui.text_edit_singleline(&mut cfg.broker).changed();
+                    ui.end_row();
 
-                ui.label("Environment");
-                egui::ComboBox::from_id_salt("env-select")
-                    .selected_text(&cfg.environment)
-                    .show_ui(ui, |ui| {
-                        for env in ["paper", "live"] {
-                            changed |= ui
-                                .selectable_value(&mut cfg.environment, env.to_string(), env)
-                                .changed();
-                        }
-                    });
-                ui.end_row();
+                    ui.label("Environment");
+                    egui::ComboBox::from_id_salt("env-select")
+                        .selected_text(&cfg.environment)
+                        .show_ui(ui, |ui| {
+                            for env in ["paper", "live"] {
+                                changed |= ui
+                                    .selectable_value(&mut cfg.environment, env.to_string(), env)
+                                    .changed();
+                            }
+                        });
+                    ui.end_row();
 
-                ui.label("Demo account");
-                let mut demo = cfg.demo_enabled.unwrap_or(true);
-                if ui.checkbox(&mut demo, "enabled").changed() {
-                    cfg.demo_enabled = Some(demo);
-                    changed = true;
-                }
-                ui.end_row();
+                    ui.label("Demo account");
+                    let mut demo = cfg.demo_enabled.unwrap_or(true);
+                    if ui.checkbox(&mut demo, "enabled").changed() {
+                        cfg.demo_enabled = Some(demo);
+                        changed = true;
+                    }
+                    ui.end_row();
 
-                ui.label("Live account");
-                let mut live = cfg.live_enabled.unwrap_or(true);
-                if ui.checkbox(&mut live, "enabled").changed() {
-                    cfg.live_enabled = Some(live);
-                    changed = true;
-                }
-                ui.end_row();
+                    ui.label("Live account");
+                    let mut live = cfg.live_enabled.unwrap_or(true);
+                    if ui.checkbox(&mut live, "enabled").changed() {
+                        cfg.live_enabled = Some(live);
+                        changed = true;
+                    }
+                    ui.end_row();
 
-                ui.label("Max order EUR");
-                let mut cap = cfg.max_order_eur.unwrap_or(50.0);
+                    ui.label("Max order EUR");
+                    let mut cap = cfg.max_order_eur.unwrap_or(50.0);
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut cap)
+                                .range(0.0..=1_000_000.0)
+                                .speed(5.0),
+                        )
+                        .changed()
+                    {
+                        cfg.max_order_eur = Some(cap);
+                        changed = true;
+                    }
+                    ui.end_row();
+
+                    ui.label("Max sell EUR");
+                    let mut cap = cfg.max_sell_eur.unwrap_or(100.0);
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut cap)
+                                .range(0.0..=1_000_000.0)
+                                .speed(5.0),
+                        )
+                        .changed()
+                    {
+                        cfg.max_sell_eur = Some(cap);
+                        changed = true;
+                    }
+                    ui.end_row();
+                });
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        egui::DragValue::new(&mut cap)
-                            .range(0.0..=1_000_000.0)
-                            .speed(5.0),
-                    )
-                    .changed()
+                    .add(egui::Button::new("Save config").fill(theme::ACCENT_DIM))
+                    .clicked()
                 {
-                    cfg.max_order_eur = Some(cap);
-                    changed = true;
+                    self.save_config(&cfg);
+                    self.reload_config();
                 }
-                ui.end_row();
-
-                ui.label("Max sell EUR");
-                let mut cap = cfg.max_sell_eur.unwrap_or(100.0);
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut cap)
-                            .range(0.0..=1_000_000.0)
-                            .speed(5.0),
-                    )
-                    .changed()
-                {
-                    cfg.max_sell_eur = Some(cap);
-                    changed = true;
+                if ui.button("Reload").clicked() {
+                    self.reload_config();
                 }
-                ui.end_row();
+                if changed {
+                    ui.colored_label(theme::WARN, "unsaved changes");
+                }
             });
-
-        ui.horizontal(|ui| {
-            if ui.button("Save config").clicked() {
-                self.save_config(&cfg);
-                self.reload_config();
-            }
-            if ui.button("Reload").clicked() {
-                self.reload_config();
-            }
-            if changed {
-                ui.colored_label(egui::Color32::from_rgb(230, 180, 80), "unsaved changes");
-            }
         });
 
-        ui.separator();
-        egui::CollapsingHeader::new("Raw portfolio_config.json (read-only)")
-            .id_salt("raw-config")
-            .show(ui, |ui| {
-                let text = serde_json::to_string_pretty(&self.config).unwrap_or_default();
-                egui::ScrollArea::vertical()
-                    .id_salt("raw-config-scroll")
-                    .max_height(320.0)
-                    .show(ui, |ui| {
-                        ui.monospace(text);
-                    });
-            });
+        ui.add_space(10.0);
+
+        theme::card_fill(ui, |ui| {
+            egui::CollapsingHeader::new("Raw portfolio_config.json (read-only)")
+                .id_salt("raw-config")
+                .show(ui, |ui| {
+                    let text = serde_json::to_string_pretty(&self.config).unwrap_or_default();
+                    theme::preview(ui, "raw-config-scroll", &text, 320.0);
+                });
+        });
     }
 
     fn runs_tab(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
+
         let mut clicked: Option<PathBuf> = None;
-        ui.horizontal(|ui| {
-            if ui.button("Refresh").clicked() {
-                self.reload_runs();
-            }
-            ui.label("Filter");
-            egui::ComboBox::from_id_salt("run-kind-filter")
-                .selected_text(self.kind_filter.map(RunKind::label).unwrap_or("all kinds"))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.kind_filter, None, "all kinds");
-                    for kind in RunKind::ALL {
-                        ui.selectable_value(&mut self.kind_filter, Some(kind), kind.label());
+        theme::card_fill(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Refresh").clicked() {
+                    self.reload_runs();
+                }
+                ui.label("Filter");
+                egui::ComboBox::from_id_salt("run-kind-filter")
+                    .selected_text(self.kind_filter.map(RunKind::label).unwrap_or("all kinds"))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.kind_filter, None, "all kinds");
+                        for kind in RunKind::ALL {
+                            ui.selectable_value(&mut self.kind_filter, Some(kind), kind.label());
+                        }
+                    });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.run_query)
+                        .hint_text("search path")
+                        .desired_width(220.0),
+                );
+                let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
+                theme::pill(
+                    ui,
+                    &format!("{} / {} artifacts", filtered.len(), self.runs.len()),
+                    theme::ACCENT,
+                );
+            });
+        });
+
+        ui.add_space(8.0);
+
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Artifacts", Some("newest first"));
+            let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
+            egui::ScrollArea::vertical()
+                .id_salt("runs-list")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    if filtered.is_empty() {
+                        theme::hint(ui, "No artifacts match the filter.");
+                    }
+                    for entry in &filtered {
+                        let rel = entry.relative(&self.paths.reports_dir());
+                        let label = format!(
+                            "[{}]  {}  ({})",
+                            entry.kind.label(),
+                            rel,
+                            entry.size_label()
+                        );
+                        let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
+                        if ui.selectable_label(selected, label).clicked() {
+                            clicked = Some(entry.path.clone());
+                        }
                     }
                 });
-            ui.add(
-                egui::TextEdit::singleline(&mut self.run_query)
-                    .hint_text("search path")
-                    .desired_width(220.0),
-            );
-            let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
-            ui.label(format!(
-                "{} / {} artifacts",
-                filtered.len(),
-                self.runs.len()
-            ));
         });
-        ui.separator();
-        let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
-        egui::ScrollArea::vertical()
-            .id_salt("runs-list")
-            .max_height(220.0)
-            .show(ui, |ui| {
-                if filtered.is_empty() {
-                    ui.label("No artifacts match the filter.");
-                }
-                for entry in &filtered {
-                    let rel = entry.relative(&self.paths.reports_dir());
-                    let label =
-                        format!("[{}] {}  ({})", entry.kind.label(), rel, entry.size_label());
-                    let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
-                    if ui.selectable_label(selected, label).clicked() {
-                        clicked = Some(entry.path.clone());
-                    }
-                }
-            });
+
         if let Some(path) = clicked {
             self.open_preview(path);
         }
@@ -788,57 +939,82 @@ impl ConsoleApp {
 
     /// Shared preview area for the Runs and News tabs.
     fn preview_panel(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
-        if self.preview.is_empty() {
-            ui.label("Select an artifact to preview it.");
-            return;
-        }
-        if let Some(path) = &self.selected_run {
-            ui.horizontal(|ui| {
-                ui.strong(
-                    path.strip_prefix(self.paths.reports_dir())
-                        .unwrap_or(path)
-                        .display()
-                        .to_string(),
-                );
-                if self.preview_truncated {
-                    ui.colored_label(egui::Color32::from_rgb(230, 180, 80), "(truncated preview)");
-                }
+        use crate::theme;
+
+        ui.add_space(8.0);
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Preview", None);
+            if self.preview.is_empty() {
+                theme::hint(ui, "Select an artifact to preview it.");
+                return;
+            }
+            if let Some(path) = &self.selected_run {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(
+                            path.strip_prefix(self.paths.reports_dir())
+                                .unwrap_or(path)
+                                .display()
+                                .to_string(),
+                        )
+                        .size(12.0)
+                        .strong()
+                        .color(theme::INK),
+                    );
+                    if self.preview_truncated {
+                        theme::pill(ui, "truncated", theme::WARN);
+                    }
+                });
+                ui.add_space(4.0);
+            }
+            theme::panel(ui, |ui| {
+                theme::preview(ui, "preview", &self.preview, 320.0);
             });
-        }
-        egui::ScrollArea::both()
-            .id_salt("preview")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.monospace(&self.preview);
-            });
+        });
     }
 
     fn news_tab(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
+
         let mut clicked: Option<PathBuf> = None;
-        ui.horizontal(|ui| {
-            if ui.button("Refresh").clicked() {
-                self.reload_news();
-            }
-            ui.label(format!("{} news artifacts (newest first)", self.news.len()));
-        });
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .id_salt("news-list")
-            .max_height(220.0)
-            .show(ui, |ui| {
-                if self.news.is_empty() {
-                    ui.label("No news artifacts under reports/ai_context or reports/current.");
+        theme::card_fill(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Refresh").clicked() {
+                    self.reload_news();
                 }
-                for entry in &self.news {
-                    let relative = entry.relative(&self.paths.reports_dir());
-                    let label = format!("{}  ({})", relative, entry.size_label());
-                    let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
-                    if ui.selectable_label(selected, label).clicked() {
-                        clicked = Some(entry.path.clone());
-                    }
-                }
+                theme::pill(
+                    ui,
+                    &format!("{} news artifacts", self.news.len()),
+                    theme::ACCENT,
+                );
+                theme::hint(ui, "newest first");
             });
+        });
+
+        ui.add_space(8.0);
+
+        theme::card_fill(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("news-list")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    if self.news.is_empty() {
+                        theme::hint(
+                            ui,
+                            "No news artifacts under reports/ai_context or reports/current.",
+                        );
+                    }
+                    for entry in &self.news {
+                        let relative = entry.relative(&self.paths.reports_dir());
+                        let label = format!("{}  ({})", relative, entry.size_label());
+                        let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
+                        if ui.selectable_label(selected, label).clicked() {
+                            clicked = Some(entry.path.clone());
+                        }
+                    }
+                });
+        });
+
         if let Some(path) = clicked {
             self.open_preview(path);
         }
@@ -846,20 +1022,22 @@ impl ConsoleApp {
     }
 
     fn tools_tab(&mut self, ui: &mut egui::Ui) {
+        use crate::theme;
+
         let sections_height = (ui.available_height() - 190.0).max(160.0);
         egui::ScrollArea::vertical()
             .id_salt("tools-sections")
             .max_height(sections_height)
             .show(ui, |ui| {
-                self.api_keys_section(ui);
-                ui.separator();
-                self.rules_section(ui);
-                ui.separator();
-                self.training_section(ui);
-                ui.separator();
-                self.update_data_section(ui);
+                theme::card_fill(ui, |ui| self.api_keys_section(ui));
+                ui.add_space(8.0);
+                theme::card_fill(ui, |ui| self.rules_section(ui));
+                ui.add_space(8.0);
+                theme::card_fill(ui, |ui| self.training_section(ui));
+                ui.add_space(8.0);
+                theme::card_fill(ui, |ui| self.update_data_section(ui));
             });
-        ui.separator();
+        ui.add_space(8.0);
         self.tool_output_section(ui);
     }
 
@@ -1015,168 +1193,210 @@ impl ConsoleApp {
     }
 
     fn tool_output_section(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.strong("Output");
-            if let Some(job) = &self.tool_job {
-                ui.colored_label(
-                    egui::Color32::from_rgb(230, 180, 80),
-                    format!("running: {}", job.label),
-                );
-            }
-            if ui.button("Clear").clicked() {
-                self.tool_output.clear();
-            }
-        });
-        egui::ScrollArea::vertical()
-            .id_salt("tool-output")
-            .max_height(140.0)
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                if self.tool_output.is_empty() {
-                    ui.label("Command output appears here.");
-                } else {
-                    ui.monospace(&self.tool_output);
+        use crate::theme;
+
+        theme::card_fill(ui, |ui| {
+            ui.horizontal(|ui| {
+                theme::section_header(ui, "Output", None);
+                if let Some(job) = &self.tool_job {
+                    theme::pill(ui, &format!("running: {}", job.label), theme::WARN);
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Clear").clicked() {
+                        self.tool_output.clear();
+                    }
+                });
             });
+            egui::ScrollArea::vertical()
+                .id_salt("tool-output")
+                .max_height(140.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if self.tool_output.is_empty() {
+                        theme::hint(ui, "Command output appears here.");
+                    } else {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&self.tool_output)
+                                    .monospace()
+                                    .size(11.5)
+                                    .color(theme::INK_SOFT),
+                            )
+                            .wrap_mode(egui::TextWrapMode::Extend),
+                        );
+                    }
+                });
+        });
     }
 
     fn schedule_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Watchdog schedule");
-        ui.horizontal(|ui| {
-            ui.label("Add time (HH:MM)");
-            ui.add(egui::TextEdit::singleline(&mut self.new_time).desired_width(70.0));
-            if ui.button("Add").clicked() {
-                match self.watchdog.add_run(&self.new_time) {
-                    Ok(time) => {
-                        self.status = format!("added {time}");
-                        self.new_time.clear();
+        use crate::theme;
+
+        theme::card_fill(ui, |ui| {
+            theme::section_header(
+                ui,
+                "Watchdog schedule",
+                Some("automatic runs while you are logged in"),
+            );
+            ui.horizontal(|ui| {
+                ui.label("Add time (HH:MM)");
+                ui.add(egui::TextEdit::singleline(&mut self.new_time).desired_width(70.0));
+                if ui
+                    .add(egui::Button::new("Add").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    match self.watchdog.add_run(&self.new_time) {
+                        Ok(time) => {
+                            self.status = format!("added {time}");
+                            self.new_time.clear();
+                        }
+                        Err(exc) => self.status = exc,
                     }
-                    Err(exc) => self.status = exc,
                 }
-            }
-        });
-
-        ui.horizontal_wrapped(|ui| {
-            let times = self.watchdog.sorted_runs();
-            for time in times {
-                if ui.button(format!("{time}  x")).clicked() {
-                    self.watchdog.remove_run(&time);
-                }
-            }
-            if self.watchdog.sorted_runs().is_empty() {
-                ui.label("(no runs configured)");
-            }
-        });
-
-        ui.horizontal(|ui| {
-            ui.label("Days");
-            for day in DAY_KEYS {
-                let mut on = self.watchdog.day_enabled(day);
-                if ui.checkbox(&mut on, day).changed() {
-                    self.watchdog.set_day(day, on);
-                }
-            }
-        });
-
-        egui::Grid::new("schedule-grid")
-            .num_columns(2)
-            .spacing([24.0, 8.0])
-            .show(ui, |ui| {
-                ui.label("Command");
-                ui.add(egui::TextEdit::singleline(&mut self.watchdog.command).desired_width(360.0));
-                ui.end_row();
-                ui.label("Run timeout (s)");
-                ui.add(
-                    egui::DragValue::new(&mut self.watchdog.run_timeout_seconds).range(30..=86_400),
-                );
-                ui.end_row();
-                ui.label("Timezone");
-                ui.label(&self.watchdog.timezone);
-                ui.end_row();
             });
 
-        ui.horizontal(|ui| {
-            if ui.button("Save schedule").clicked() {
-                self.save_watchdog();
-            }
-            if ui.button("Reload").clicked() {
-                self.reload_watchdog();
-            }
-            if ui.button("Start watchdog").clicked() {
-                self.spawn_watchdog("start", false);
-            }
-            if ui.button("Stop watchdog").clicked() {
-                self.spawn_watchdog("stop", true);
-            }
-        });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let times = self.watchdog.sorted_runs();
+                for time in times {
+                    if ui.button(format!("{time}  x")).clicked() {
+                        self.watchdog.remove_run(&time);
+                    }
+                }
+                if self.watchdog.sorted_runs().is_empty() {
+                    theme::hint(ui, "(no runs configured)");
+                }
+            });
 
-        let now = chrono::Local::now().naive_local();
-        ui.separator();
-        ui.label(format!(
-            "Next run: {}",
-            schedule::describe_next(self.watchdog.next_run(now), now)
-        ));
-        ui.label(format!(
-            "Schedule file: {}",
-            self.paths.watchdog_file().display()
-        ));
+            ui.horizontal(|ui| {
+                ui.label("Days");
+                for day in DAY_KEYS {
+                    let mut on = self.watchdog.day_enabled(day);
+                    if ui.checkbox(&mut on, day).changed() {
+                        self.watchdog.set_day(day, on);
+                    }
+                }
+            });
+
+            egui::Grid::new("schedule-grid")
+                .num_columns(2)
+                .spacing([24.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label("Command");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.watchdog.command).desired_width(360.0),
+                    );
+                    ui.end_row();
+                    ui.label("Run timeout (s)");
+                    ui.add(
+                        egui::DragValue::new(&mut self.watchdog.run_timeout_seconds)
+                            .range(30..=86_400),
+                    );
+                    ui.end_row();
+                    ui.label("Timezone");
+                    ui.label(&self.watchdog.timezone);
+                    ui.end_row();
+                });
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("Save schedule").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    self.save_watchdog();
+                }
+                if ui.button("Reload").clicked() {
+                    self.reload_watchdog();
+                }
+                if ui.button("Start watchdog").clicked() {
+                    self.spawn_watchdog("start", false);
+                }
+                if ui.button("Stop watchdog").clicked() {
+                    self.spawn_watchdog("stop", true);
+                }
+            });
+
+            let now = chrono::Local::now().naive_local();
+            ui.add_space(8.0);
+            theme::kv(
+                ui,
+                "Next run",
+                schedule::describe_next(self.watchdog.next_run(now), now),
+            );
+            theme::kv(
+                ui,
+                "Schedule file",
+                self.paths.watchdog_file().display().to_string(),
+            );
+        });
     }
 
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Console settings");
-        egui::Grid::new("settings-grid")
-            .num_columns(2)
-            .spacing([24.0, 10.0])
-            .show(ui, |ui| {
-                ui.label("Python launcher");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.settings.python_launcher)
-                        .desired_width(240.0),
-                );
-                ui.end_row();
+        use crate::theme;
 
-                ui.label("Startup window");
-                egui::ComboBox::from_id_salt("startup-mode")
-                    .selected_text(self.settings.mode().label())
-                    .show_ui(ui, |ui| {
-                        for mode in StartupMode::ALL {
-                            let mut selected = self.settings.mode();
-                            if ui
-                                .selectable_value(&mut selected, mode, mode.label())
-                                .changed()
-                            {
-                                self.settings.startup_mode = mode.label().to_string();
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Console settings", Some("local, gitignored"));
+            egui::Grid::new("settings-grid")
+                .num_columns(2)
+                .spacing([24.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label("Python launcher");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings.python_launcher)
+                            .desired_width(240.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("Startup window");
+                    egui::ComboBox::from_id_salt("startup-mode")
+                        .selected_text(self.settings.mode().label())
+                        .show_ui(ui, |ui| {
+                            for mode in StartupMode::ALL {
+                                let mut selected = self.settings.mode();
+                                if ui
+                                    .selectable_value(&mut selected, mode, mode.label())
+                                    .changed()
+                                {
+                                    self.settings.startup_mode = mode.label().to_string();
+                                }
                             }
-                        }
-                    });
-                ui.end_row();
+                        });
+                    ui.end_row();
 
-                ui.label("Autostart at login");
-                ui.checkbox(&mut self.autostart_enabled, "enabled");
-                ui.end_row();
+                    ui.label("Autostart at login");
+                    ui.checkbox(&mut self.autostart_enabled, "enabled");
+                    ui.end_row();
+                });
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("Apply autostart").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    self.apply_autostart();
+                }
+                if ui.button("Save settings").clicked() {
+                    self.save_settings();
+                }
             });
 
-        ui.horizontal(|ui| {
-            if ui.button("Apply autostart").clicked() {
-                self.apply_autostart();
-            }
-            if ui.button("Save settings").clicked() {
-                self.save_settings();
-            }
+            let spec = AutostartSpec::new(APP_NAME, python::current_exe(), self.settings.mode());
+            ui.add_space(10.0);
+            theme::kv(ui, "Autostart file", spec.location().display().to_string());
+            theme::kv(
+                ui,
+                "Console settings",
+                self.paths.console_settings().display().to_string(),
+            );
+            theme::kv(
+                ui,
+                "Executable",
+                python::current_exe().display().to_string(),
+            );
+            theme::hint(ui, "The app starts with --minimized or --maximized according to the startup window setting.");
         });
-
-        let spec = AutostartSpec::new(APP_NAME, python::current_exe(), self.settings.mode());
-        ui.separator();
-        ui.label(format!("Autostart file: {}", spec.location().display()));
-        ui.label(format!(
-            "Console settings file: {}",
-            self.paths.console_settings().display()
-        ));
-        ui.label(format!("Executable: {}", python::current_exe().display()));
-        ui.separator();
-        ui.label(
-            "The app starts with --minimized or --maximized according to the startup window setting.",
-        );
     }
 }
 
@@ -1193,35 +1413,85 @@ impl eframe::App for ConsoleApp {
         }
 
         egui::Panel::top("tabs").show(ui, |ui| {
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.heading("Portfolio Console");
-                ui.add_space(16.0);
-                for tab in Tab::ALL {
-                    if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
-                        self.tab = tab;
-                    }
-                }
+                ui.label(
+                    egui::RichText::new("Portfolio Console")
+                        .size(17.0)
+                        .strong()
+                        .color(crate::theme::INK),
+                );
+                crate::theme::pill(ui, "desktop", crate::theme::ACCENT);
+            });
+            ui.add_space(8.0);
+            egui::Frame::new()
+                .fill(crate::theme::SURFACE)
+                .stroke(egui::Stroke::new(1.0, crate::theme::BORDER))
+                .corner_radius(egui::CornerRadius::same(10))
+                .inner_margin(egui::Margin::same(3))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for tab in Tab::ALL {
+                            let selected = self.tab == tab;
+                            let text = egui::RichText::new(tab.label()).size(12.5).strong().color(
+                                if selected {
+                                    crate::theme::INK
+                                } else {
+                                    crate::theme::MUTED
+                                },
+                            );
+                            let button = egui::Button::new(text)
+                                .fill(if selected {
+                                    crate::theme::SURFACE_HOVER
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                })
+                                .stroke(if selected {
+                                    egui::Stroke::new(1.0, crate::theme::BORDER_STRONG)
+                                } else {
+                                    egui::Stroke::NONE
+                                });
+                            if ui.add(button).clicked() {
+                                self.tab = tab;
+                            }
+                        }
+                    });
+                });
+            ui.add_space(6.0);
+        });
+
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(&self.status)
+                        .size(11.5)
+                        .color(crate::theme::INK_SOFT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        egui::RichText::new(self.paths.root().display().to_string())
+                            .size(11.0)
+                            .color(crate::theme::MUTED),
+                    );
+                });
             });
             ui.add_space(2.0);
         });
 
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(&self.status);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(self.paths.root().display().to_string());
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(self.tab.label())
+                .auto_shrink([false, false])
+                .show(ui, |ui| match self.tab {
+                    Tab::Dashboard => self.dashboard(ui),
+                    Tab::Config => self.config_tab(ui),
+                    Tab::Runs => self.runs_tab(ui),
+                    Tab::News => self.news_tab(ui),
+                    Tab::Tools => self.tools_tab(ui),
+                    Tab::Schedule => self.schedule_tab(ui),
+                    Tab::Settings => self.settings_tab(ui),
                 });
-            });
-        });
-
-        egui::CentralPanel::default().show(ui, |ui| match self.tab {
-            Tab::Dashboard => self.dashboard(ui),
-            Tab::Config => self.config_tab(ui),
-            Tab::Runs => self.runs_tab(ui),
-            Tab::News => self.news_tab(ui),
-            Tab::Tools => self.tools_tab(ui),
-            Tab::Schedule => self.schedule_tab(ui),
-            Tab::Settings => self.settings_tab(ui),
         });
     }
 }

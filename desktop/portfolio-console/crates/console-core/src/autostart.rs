@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn windows_entry_omits_mode_for_normal() {
         let text = spec(StartupMode::Normal).render(Platform::Windows);
-        assert!(text.contains("--minimized") == false);
+        assert!(!text.contains("--minimized"));
     }
 
     #[test]
@@ -302,7 +302,7 @@ mod tests {
         let text = spec(StartupMode::Maximized).render(Platform::Linux);
         assert!(text.starts_with("[Desktop Entry]\n"));
         assert!(text.contains("Type=Application\n"));
-        assert!(text.contains("Exec=\"/path/to/app\"") == false);
+        assert!(!text.contains("Exec=\"/path/to/app\""));
         assert!(text.contains("--maximized"));
         assert!(text.contains("X-GNOME-Autostart-enabled=true"));
     }

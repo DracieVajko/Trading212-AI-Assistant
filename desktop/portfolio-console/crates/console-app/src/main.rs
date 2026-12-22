@@ -4,6 +4,7 @@
 //! non-secret config; broker keys stay in the secrets file, outside the repo.
 
 mod app;
+mod theme;
 
 use std::path::PathBuf;
 
