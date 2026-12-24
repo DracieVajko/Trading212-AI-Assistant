@@ -28,6 +28,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 CONFIG_PATH = ROOT / "watchdog.json"
 RUNTIME_DIR = ROOT / "runtime"
 PID_PATH = RUNTIME_DIR / "watchdog.pid"
@@ -140,22 +142,6 @@ def _pid_alive(pid: int) -> bool:
         return True
     except OSError:
         return False
-
-
-def startup_shortcut() -> Path | None:
-    """Path of the Startup shortcut on Windows, or None when unavailable."""
-    appdata = os.getenv("APPDATA")
-    if not appdata:
-        return None
-    return (
-        Path(appdata)
-        / "Microsoft"
-        / "Windows"
-        / "Start Menu"
-        / "Programs"
-        / "Startup"
-        / "PortfolioAI-Watchdog.lnk"
-    )
 
 
 def _acquire_lock() -> bool:
@@ -447,11 +433,12 @@ def main(argv: list[str] | None = None) -> int:
         target = next_run(datetime.now(tz), config)
         print(f"running: {running} pid={pid or '-'}")
         print(f"next: {target.isoformat() if target else 'n/a'}")
-        shortcut = startup_shortcut()
-        if shortcut is None:
-            print("startup: not applicable")
+        from scripts import startup as startup_entries
+        entry_state, entry_path = startup_entries.status()
+        if entry_path is None:
+            print(f"startup: {entry_state}")
         else:
-            print(f"startup: {'installed' if shortcut.is_file() else 'missing'} ({shortcut})")
+            print(f"startup: {entry_state} ({entry_path})")
         return 0
     if args.command == "start":
         return daemon(config)

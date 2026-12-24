@@ -8,16 +8,20 @@ mod theme;
 
 use std::path::PathBuf;
 
-use console_core::autostart::StartupMode;
+use console_core::autostart::{normalize_path, StartupMode};
 use console_core::config::{find_repo_root, RepoPaths};
 
 /// Locate the repository root: `--repo`, else walk up from the working dir.
 fn find_root(explicit: Option<PathBuf>) -> PathBuf {
-    if let Some(root) = explicit {
-        return root;
-    }
-    let start = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    find_repo_root(&start).unwrap_or(start)
+    let root = match explicit {
+        Some(root) => root,
+        None => {
+            let start = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            find_repo_root(&start).unwrap_or(start)
+        }
+    };
+    // Launchers and autostart entries need an absolute path.
+    normalize_path(root.canonicalize().unwrap_or(root))
 }
 
 fn main() -> eframe::Result<()> {

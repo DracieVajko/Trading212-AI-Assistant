@@ -10,11 +10,12 @@
 //! console-cli runs [--limit N] [--kind KIND] [--query TEXT]
 //! console-cli schedule [list|add|remove] [HH:MM]
 //! console-cli autostart [status|enable|disable] [--mode MODE] [--exe PATH]
+//! console-cli launcher [status|install|remove] [--exe PATH]
 //! ```
 
 use std::path::{Path, PathBuf};
 
-use console_core::autostart::{AutostartSpec, StartupMode};
+use console_core::autostart::{AutostartSpec, EntryState, StartupMode};
 use console_core::config::{self as core_config, BrokerConfig, RepoPaths};
 use console_core::runs::{self, RunKind};
 use console_core::schedule::{self, WatchdogConfig};
@@ -54,6 +55,7 @@ fn usage() -> String {
         "console-cli runs [--limit N] [--kind KIND] [--query TEXT]",
         "console-cli schedule [list|add|remove] [HH:MM]",
         "console-cli autostart [status|enable|disable] [--mode MODE] [--exe PATH]",
+        "console-cli launcher [status|install|remove] [--exe PATH]",
     ]
     .join("\n")
 }
@@ -264,9 +266,79 @@ fn schedule_command(paths: &RepoPaths, args: &[String]) -> Outcome {
     }
 }
 
-fn autostart_command(args: &[String]) -> Outcome {
+fn state_text(state: EntryState) -> &'static str {
+    match state {
+        EntryState::Missing => "not installed",
+        EntryState::Current => "up to date",
+        EntryState::Outdated => "outdated",
+    }
+}
+
+/// Locate the GUI app binary: a sibling of this CLI in `dist/` or
+/// `target/release/`, then the repo's build output. `console-cli` itself is
+/// never the right target for a launcher or autostart entry.
+fn gui_executable(paths: &RepoPaths) -> Option<PathBuf> {
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let current = console_core::python::current_exe();
+    let sibling = current.parent().map(Path::to_path_buf);
+    let root = paths.root();
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for name in ["portfolio-console", "console-app"] {
+        if let Some(dir) = &sibling {
+            candidates.push(dir.join(format!("{name}{suffix}")));
+        }
+        candidates.push(
+            root.join("desktop")
+                .join("portfolio-console")
+                .join("dist")
+                .join(format!("{name}{suffix}")),
+        );
+        if let Some(dir) = &sibling {
+            candidates.push(dir.join(format!("{name}{suffix}")));
+        }
+        candidates.push(
+            root.join("desktop")
+                .join("portfolio-console")
+                .join("target")
+                .join("release")
+                .join(format!("{name}{suffix}")),
+        );
+    }
+    candidates
+        .into_iter()
+        .filter(|candidate| candidate.is_file() && candidate != &current)
+        .map(|candidate| candidate.canonicalize().unwrap_or(candidate))
+        .next()
+}
+
+fn app_spec(
+    paths: &RepoPaths,
+    executable: Option<PathBuf>,
+    mode: StartupMode,
+    allow_cli_fallback: bool,
+) -> Result<AutostartSpec, String> {
+    let exe = match executable.or_else(|| gui_executable(paths)) {
+        Some(exe) => exe,
+        None if allow_cli_fallback => console_core::python::current_exe(),
+        None => {
+            return Err(
+                "Portfolio Console executable not found (looked for portfolio-console / \
+                 console-app next to this CLI and in desktop/portfolio-console); pass --exe <path>"
+                    .to_string(),
+            )
+        }
+    };
+    let repo = paths
+        .root()
+        .canonicalize()
+        .unwrap_or_else(|_| paths.root().to_path_buf());
+    Ok(AutostartSpec::new("Portfolio Console", exe, repo, mode))
+}
+
+fn autostart_command(paths: &RepoPaths, args: &[String]) -> Outcome {
     let action = args.first().map(String::as_str).unwrap_or("status");
     let mut mode = StartupMode::Normal;
+    let mut mode_explicit = false;
     let mut executable: Option<PathBuf> = None;
     let mut index = 1;
     while index < args.len() {
@@ -277,6 +349,7 @@ fn autostart_command(args: &[String]) -> Outcome {
                     .and_then(|raw| StartupMode::from_label(raw))
                 {
                     mode = parsed;
+                    mode_explicit = true;
                 }
                 index += 2;
             }
@@ -287,24 +360,40 @@ fn autostart_command(args: &[String]) -> Outcome {
             other => return Outcome::err(format!("unknown autostart option {other}")),
         }
     }
-    let exe = executable.unwrap_or_else(console_core::python::current_exe);
-    let spec = AutostartSpec::new("Portfolio Console", exe, mode);
+    let allow_fallback = action != "enable";
+    let mut spec = match app_spec(paths, executable, mode, allow_fallback) {
+        Ok(spec) => spec,
+        Err(exc) => return Outcome::err(exc),
+    };
+    if action == "status" && !mode_explicit {
+        if let Some(installed) = spec.installed_mode() {
+            spec.mode = installed;
+        }
+    }
     match action {
-        "status" => Outcome::ok(format!(
-            "autostart: {}\nfile: {}\nmode: {}",
-            if spec.is_enabled() {
-                "enabled"
-            } else {
-                "disabled"
-            },
-            spec.location().display(),
-            mode.label()
-        )),
+        "status" => {
+            let state = spec.state();
+            Outcome::ok(format!(
+                "autostart: {}\nstate: {}\nfile: {}\nmode: {}\nexecutable: {}\ncommand: {}",
+                if spec.is_enabled() {
+                    "installed"
+                } else {
+                    "not installed"
+                },
+                state_text(state),
+                spec.location().display(),
+                spec.mode.label(),
+                spec.executable.display(),
+                spec.command_preview()
+            ))
+        }
         "enable" => match spec.enable() {
             Ok(path) => Outcome::ok(format!(
-                "enabled: {} (mode {})",
+                "enabled: {}\nstate: {}\nmode: {}\nexecutable: {}",
                 path.display(),
-                mode.label()
+                state_text(spec.state()),
+                spec.mode.label(),
+                spec.executable.display()
             )),
             Err(exc) => Outcome::err(exc),
         },
@@ -314,6 +403,58 @@ fn autostart_command(args: &[String]) -> Outcome {
             Err(exc) => Outcome::err(exc),
         },
         other => Outcome::err(format!("unknown autostart action {other}")),
+    }
+}
+
+fn launcher_command(paths: &RepoPaths, args: &[String]) -> Outcome {
+    let action = args.first().map(String::as_str).unwrap_or("status");
+    let mut executable: Option<PathBuf> = None;
+    let mut index = 1;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--exe" => {
+                executable = args.get(index + 1).map(PathBuf::from);
+                index += 2;
+            }
+            other => return Outcome::err(format!("unknown launcher option {other}")),
+        }
+    }
+    let allow_fallback = action != "install";
+    let spec = match app_spec(paths, executable, StartupMode::Normal, allow_fallback) {
+        Ok(spec) => spec,
+        Err(exc) => return Outcome::err(exc),
+    };
+    match action {
+        "status" => {
+            let state = spec.launcher_state();
+            Outcome::ok(format!(
+                "launcher: {}\nstate: {}\nfile: {}\nexecutable: {}",
+                if state != EntryState::Missing {
+                    "installed"
+                } else {
+                    "not installed"
+                },
+                state_text(state),
+                spec.launcher_location().display(),
+                spec.executable.display()
+            ))
+        }
+        "install" => match spec.install_launcher() {
+            Ok(path) => Outcome::ok(format!(
+                "installed: {}\nstate: {}\nexecutable: {}\nSearch for \"{}\" to open it.",
+                path.display(),
+                state_text(spec.launcher_state()),
+                spec.executable.display(),
+                spec.app_name
+            )),
+            Err(exc) => Outcome::err(exc),
+        },
+        "remove" => match spec.remove_launcher() {
+            Ok(true) => Outcome::ok("removed"),
+            Ok(false) => Outcome::ok("not installed"),
+            Err(exc) => Outcome::err(exc),
+        },
+        other => Outcome::err(format!("unknown launcher action {other}")),
     }
 }
 
@@ -331,7 +472,8 @@ pub fn run(args: &[String], paths: &RepoPaths) -> Outcome {
         "watchlist" | "watch" => watchlist_command(paths, rest),
         "runs" => runs_command(paths, rest),
         "schedule" => schedule_command(paths, rest),
-        "autostart" => autostart_command(rest),
+        "autostart" => autostart_command(paths, rest),
+        "launcher" => launcher_command(paths, rest),
         other => Outcome::err(format!("unknown command {other}\n{}", usage())),
     }
 }

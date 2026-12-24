@@ -182,10 +182,23 @@ fn schedule_add_remove() {
 }
 
 #[test]
-fn autostart_status_renders_a_known_path() {
+fn autostart_status_renders_state_path_and_command() {
     let out = run(&args(&["autostart", "status"]), &RepoPaths::new("."));
     assert_eq!(out.code, 0);
     assert!(out.stdout.contains("autostart:"));
+    assert!(out.stdout.contains("state:"));
+    assert!(out.stdout.contains("file:"));
+    assert!(out.stdout.contains("mode:"));
+    assert!(out.stdout.contains("command:"));
+    assert!(out.stdout.contains("--repo"));
+}
+
+#[test]
+fn launcher_status_renders_a_known_path() {
+    let out = run(&args(&["launcher", "status"]), &RepoPaths::new("."));
+    assert_eq!(out.code, 0);
+    assert!(out.stdout.contains("launcher:"));
+    assert!(out.stdout.contains("state:"));
     assert!(out.stdout.contains("file:"));
 }
 

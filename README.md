@@ -95,7 +95,7 @@ editor, demo/live equity charts, and a watchdog scheduler you can start/stop fro
 
 Two entry points (cmd and sh wrappers around the same Python CLIs):
 - `run.bat` / `run.sh` – manual runs; `menu` lists the options (full report, automated pipeline, live, T212 analysis/export)
-- `settings.bat` / `settings.sh` – administration; `menu` covers install/uninstall, cleanup/purge, settings, secrets, scheduler, startup shortcut, training pack and status
+- `settings.bat` / `settings.sh` – administration; `menu` covers install/uninstall, cleanup/purge, settings, secrets, scheduler, startup entry, training pack and status
 
 ### 1. Install Dependencies (Python 3.12 required — use `py -3.12`)
 ```cmd
@@ -1008,18 +1008,23 @@ CLI, not a replacement.
 | Config | Broker, environment, demo/live accounts, order caps |
 | Runs | Every text artifact under `reports/`, newest first, with preview |
 | Schedule | Edit `watchdog.json`, start/stop the watchdog |
-| Settings | Python launcher, startup window, autostart at login |
+| Settings | Python launcher, startup window, app launcher (OS search), autostart at login |
 
 ```cmd
 cd desktop\portfolio-console
 cargo build --release -p console-app
 ```
 
-Autostart (Settings tab) writes a Startup entry for Windows, an XDG
-`.desktop` file for Linux or a LaunchAgent plist for macOS, with
-`--minimized` / `--maximized` according to the startup window setting. The
-core logic is UI-free and tested headless (`cargo test -p console-core`);
-details in
+Settings → **Install launcher** (or `console-cli launcher install`) adds
+Portfolio Console to Windows Start menu / macOS Applications / the Linux app
+menu so typing its name in system search opens the app with the current
+repository path. Settings → **Autostart at login** writes a managed Windows
+`.lnk` startup shortcut, an XDG `.desktop` file for Linux or a macOS
+LaunchAgent plist, with `--repo <repo>` and `--minimized` / `--maximized`
+according to the startup window setting. The settings page shows the entry
+state (`installed` / `update needed`) and the exact command; old Windows
+`.cmd` entries are migrated. The core logic is UI-free and tested headless
+(`cargo test -p console-core`); details in
 [`desktop/portfolio-console/README.md`](desktop/portfolio-console/README.md).
 
 Measured release footprint on Windows: **~75 MB working set, 0 % idle CPU**
@@ -1080,11 +1085,13 @@ py -3.12 scripts/watchdog.py run-now
   (default 3600) bounds one run; a timeout returns 124 and kills the shell's
   process tree. `command` runs through the platform shell, so it must be
   trusted local configuration.
-- `settings.bat startup-install` creates a Startup shortcut (`pyw -3.12 ... start`,
-  falling back to `pythonw`/`python`); `settings.bat startup-uninstall` stops it and
-  removes the shortcut.
-- `status` also reports whether the Startup shortcut exists, so a silent
-  install failure is visible.
+- `settings.bat startup-install` (or `settings.sh startup-install`) creates the
+  per-user startup entry: a Windows Startup shortcut (`pyw -3.12 ... start`,
+  falling back to `pythonw`/`python`), an XDG autostart `.desktop` entry on
+  Linux, or a `~/Library/LaunchAgents` plist on macOS; `startup-uninstall`
+  stops the watchdog and removes the entry.
+- `status` reports whether the startup entry is `installed`, `outdated`, or
+  `missing` and its path, so a silent install failure is visible.
 - One process, one sleep loop, no polling of the system: low RAM (~21 MB
   measured). A single-instance lock lives in `runtime/`; a stale PID file is
   detected and replaced. `stop` writes a flag that is checked every 10 s.

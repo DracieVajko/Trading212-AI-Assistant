@@ -31,9 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 PY = sys.executable
 
-#: Startup shortcut created by scripts/install_startup.ps1 (Windows only).
-STARTUP_SHORTCUT = (Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows"
-                    / "Start Menu" / "Programs" / "Startup" / "PortfolioAI-Watchdog.lnk")
+from scripts import startup  # noqa: E402  (ROOT must be on sys.path first)
 
 
 def _run(cmd: list[str]) -> int:
@@ -64,39 +62,43 @@ def _stop_watchdog() -> None:
 
 
 def uninstall() -> int:
-    """Stop the scheduler and remove the startup shortcut (packages stay)."""
+    """Stop the scheduler and remove the startup entry (packages stay)."""
     _stop_watchdog()
-    if os.name == "nt":
-        try:
-            STARTUP_SHORTCUT.unlink(missing_ok=True)
-            print(f"removed: {STARTUP_SHORTCUT}")
-        except OSError as exc:
-            print(f"could not remove startup shortcut: {exc}")
-    else:
-        print("no startup shortcut on this platform")
+    try:
+        removed, path = startup.remove_entry()
+        if path is None:
+            print("no startup entry on this platform")
+        elif removed:
+            print(f"removed: {path}")
+        else:
+            print(f"no startup entry at {path}")
+    except OSError as exc:
+        print(f"could not remove startup entry: {exc}")
     print("Python packages were left installed (remove them with pip if you want).")
     return 0
 
 
 def startup_install() -> int:
-    if os.name != "nt":
-        print("startup shortcut is Windows-only")
-        return 2
-    return _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                 str(ROOT / "scripts" / "install_startup.ps1"), "-Root", str(ROOT)])
+    try:
+        path = startup.install_entry(ROOT)
+    except Exception as exc:
+        print(f"could not install startup entry: {exc}", file=sys.stderr)
+        return 1
+    print(f"installed: {path}")
+    return 0
 
 
 def startup_uninstall() -> int:
-    if os.name != "nt":
-        print("startup shortcut is Windows-only")
-        return 2
     _stop_watchdog()
     try:
-        STARTUP_SHORTCUT.unlink(missing_ok=True)
+        removed, path = startup.remove_entry()
     except OSError as exc:
-        print(f"could not remove startup shortcut: {exc}")
+        print(f"could not remove startup entry: {exc}")
         return 1
-    print(f"removed: {STARTUP_SHORTCUT}")
+    if path is None:
+        print("startup entry is not available on this platform")
+        return 0
+    print(f"removed: {path}" if removed else f"no startup entry at {path}")
     return 0
 
 
@@ -154,6 +156,11 @@ def status() -> int:
     except Exception as exc:
         print(f"watchdog: unavailable ({type(exc).__name__})")
     try:
+        state, path = startup.status()
+        print(f"startup: {state}" + (f" ({path})" if path else ""))
+    except Exception as exc:
+        print(f"startup: unavailable ({type(exc).__name__})")
+    try:
         from scripts import configure
         configure.show()
     except Exception as exc:
@@ -164,15 +171,15 @@ def status() -> int:
 _OPTIONS = (
     ("1", "install (pip + playwright + verify)", install),
     ("2", "install --dev (test dependencies too)", lambda: install(dev=True)),
-    ("3", "uninstall (stop watchdog + startup shortcut)", uninstall),
+    ("3", "uninstall (stop watchdog + startup entry)", uninstall),
     ("4", "cleanup (dry-run)", cleanup),
     ("5", "cleanup --apply (retention policy)", lambda: cleanup(apply=True)),
     ("6", "purge outputs (typed confirmation)", purge),
     ("7", "configure menu (all non-secret settings)", configure_menu),
     ("8", "secrets menu (API keys, hidden input)", secrets),
     ("9", "scheduler menu (watchdog runs)", scheduler),
-    ("10", "startup shortcut install", startup_install),
-    ("11", "startup shortcut remove", startup_uninstall),
+    ("10", "startup entry install", startup_install),
+    ("11", "startup entry remove", startup_uninstall),
     ("12", "training pack export + publish", training_publish),
     ("13", "status", status),
 )
@@ -216,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("menu", help="Interactive menu (default).")
     install_cmd = sub.add_parser("install", help="pip install + playwright + verify.")
     install_cmd.add_argument("--dev", action="store_true", help="Use requirements-dev.txt.")
-    sub.add_parser("uninstall", help="Stop the watchdog and remove the startup shortcut.")
+    sub.add_parser("uninstall", help="Stop the watchdog and remove the startup entry.")
     cleanup_cmd = sub.add_parser("cleanup", help="Retention cleanup (dry-run by default).")
     cleanup_cmd.add_argument("--apply", action="store_true", help="Apply the retention policy.")
     purge_cmd = sub.add_parser("purge", help="Irreversibly purge reports/ and logs/.")
@@ -224,8 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("configure", help="Open the configure menu.")
     sub.add_parser("secrets", help="Open the secrets menu.")
     sub.add_parser("scheduler", help="Open the scheduler menu.")
-    sub.add_parser("startup-install", help="Install the Windows startup shortcut.")
-    sub.add_parser("startup-uninstall", help="Remove the Windows startup shortcut.")
+    sub.add_parser("startup-install", help="Install the per-user startup entry.")
+    sub.add_parser("startup-uninstall", help="Remove the per-user startup entry.")
     publish_cmd = sub.add_parser("training-publish", help="Export and publish a training pack.")
     publish_cmd.add_argument("--yes", action="store_true", help="Actually commit and push.")
     sub.add_parser("status", help="Show python, watchdog and config summary.")

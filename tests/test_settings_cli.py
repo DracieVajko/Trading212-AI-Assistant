@@ -54,14 +54,16 @@ def test_secrets_dispatches_to_secrets_menu(monkeypatch):
     assert seen == {"scope": "auto"}
 
 
-@pytest.mark.skipif(os.name != "nt", reason="startup shortcut is Windows-only")
-def test_startup_uninstall_removes_shortcut(tmp_path, monkeypatch):
-    shortcut = tmp_path / "PortfolioAI-Watchdog.lnk"
-    shortcut.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(settings_cli, "STARTUP_SHORTCUT", shortcut)
+def test_startup_uninstall_removes_entry(tmp_path, monkeypatch):
+    entry = tmp_path / "portfolio-ai-watchdog.desktop"
+    entry.write_text("x", encoding="utf-8")
+    from scripts import startup
+
+    monkeypatch.setattr(startup, "entry_path", lambda *args, **kwargs: entry)
     monkeypatch.setattr(settings_cli, "_stop_watchdog", lambda: None)
     assert settings_cli.startup_uninstall() == 0
-    assert not shortcut.exists()
+    assert not entry.exists()
+    assert settings_cli.startup_uninstall() == 0
 
 
 def test_training_publish_exports_then_publishes(monkeypatch):

@@ -13,7 +13,7 @@ runs produce. It is a sibling of the Python CLI, not a replacement for it.
 | News | Newest news artifacts under `reports/ai_context` and `reports/current`, with preview |
 | Tools | Key status (names only), rules editor, training-pack export/merge, price backfill |
 | Schedule | Edit `watchdog.json` (times, days, command, timeout), start/stop the watchdog |
-| Settings | Python launcher, startup window (normal/minimized/maximized), autostart at login |
+| Settings | Python launcher, startup window (normal/minimized/maximized), app launcher, autostart at login |
 
 It never touches secrets: keys stay in the secrets file managed by the Python
 side. The Tools tab may run `scripts/secrets_cli.py status`, which prints key
@@ -61,18 +61,38 @@ cargo +stable-x86_64-pc-windows-gnu build --release -p console-app
 Linux additionally needs the usual GUI dev packages (`libxkbcommon-dev`,
 `libwayland-dev`, `libx11-dev`). macOS builds with Xcode command line tools.
 
+## Find the app in OS search
+
+Settings → "Install launcher", or `console-cli launcher install`, registers the
+app with the operating system (per user, no admin rights). Every entry embeds
+the absolute executable and repository path, so it opens the right project from
+any working directory.
+
+| OS | Launcher | How to open |
+|---|---|---|
+| Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Portfolio Console.lnk` | Type `Portfolio Console` in Start / Search |
+| Linux | `~/.local/share/applications/portfolio-console.desktop` + icon in `~/.local/share/icons/hicolor/256x256/apps/` | App menu / search for `Portfolio Console` |
+| macOS | `~/Applications/Portfolio Console.app` | Spotlight / Launchpad |
+
+`console-cli launcher status` reports whether it is `up to date`, `outdated`
+(moved binary or different repo) or `not installed`; `remove` deletes it.
+
 ## Autostart at login
 
-Settings → "Autostart at login" writes one file, no admin rights:
+Settings → "Autostart at login" writes one per-user entry, no admin rights:
 
-| OS | File |
-|---|---|
-| Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\portfolio-console.cmd` |
-| Linux | `~/.config/autostart/portfolio-console.desktop` |
-| macOS | `~/Library/LaunchAgents/com.portfolio-console.app.plist` |
+| OS | Entry | Format |
+|---|---|---|
+| Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Portfolio Console.lnk` | Shortcut via WScript.Shell (Startup Apps shows it as **Portfolio Console**) |
+| Linux | `~/.config/autostart/portfolio-console.desktop` | XDG autostart entry |
+| macOS | `~/Library/LaunchAgents/com.portfolio-console.app.plist` | LaunchAgent plist |
 
-The startup window setting decides whether the entry passes `--minimized`,
-`--maximized` or nothing.
+Every entry starts `<exe> --repo "<repo>"` and adds `--minimized` or
+`--maximized` according to the startup window setting. The settings page shows
+the actual command and an `installed` / `update needed` badge; changing the
+window mode or moving the app marks the entry outdated until you click **Apply
+autostart**. Older `portfolio-console.cmd` entries from previous builds are
+recognised as outdated and removed when you apply the new shortcut.
 
 ## Measured footprint (release build, Windows, 2026-12-09)
 
@@ -125,6 +145,9 @@ console-cli schedule list
 console-cli autostart status
 console-cli autostart enable --mode minimized
 console-cli autostart disable
+console-cli launcher status
+console-cli launcher install
+console-cli launcher remove
 ```
 
 `--repo <path>` works before or after the command. Paths are dotted paths from
@@ -139,11 +162,12 @@ process for little benefit here.
 
 ## Verified
 
-- `cargo test -p console-core`: 61 tests (config paths, atomic save, schedule
+- `cargo test -p console-core`: 75 tests (config paths, atomic save, schedule
   math incl. weekends, run scanning/filtering, latest digest, runs-per-day
   bucketing, news filtering/order, rules JSON validation and safe save,
-  training-pack listing/sorting and command shapes, autostart file content for
-  all three OSes, launcher commands).
+  training-pack listing/sorting and command shapes, launcher/autostart paths,
+  entry rendering and state detection for all three OSes, plus a real Windows
+  `.lnk` round-trip through the shell). `cargo test -p console-cli`: 10 tests.
 - `cargo build --release -p console-app` on Windows (GNU toolchain) and a
   5-second startup smoke test with `--minimized` (process stayed alive, no
   errors).

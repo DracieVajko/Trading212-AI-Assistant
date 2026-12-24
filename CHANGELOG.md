@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- Portfolio Console app launchers: Settings → Install launcher (and
+  `console-cli launcher install|remove|status`) registers a Start menu
+  `.lnk`, Linux XDG `.desktop` entry with icon, or macOS `~/Applications`
+  `.app` bundle, with the repository path embedded so typing the app name in
+  Windows Search / Spotlight / the Linux app menu opens it.
+- Watchdog startup entries on all three platforms via `scripts/startup.py`
+  (Windows `.lnk`, Linux XDG autostart, macOS LaunchAgent); `status` reports
+  installed / outdated / missing.
+
 ### Changed
 - Portfolio Console uses the OpenGL (glow) renderer: measured working set on
   Windows dropped from 274–298 MB (wgpu) to 74–93 MB, threads 28 → 10–13 and
@@ -17,8 +27,11 @@
 - Portfolio Console: a Rust desktop app (egui, no webview) for config editing,
   run-output browsing (filter by kind/path), watchdog scheduling and
   cross-platform autostart with a configurable startup window
-  (normal/minimized/maximized). UI-free core logic is unit-tested headless;
-  `build.ps1` / `build.sh` produce a release binary in `dist/`.
+  (normal/minimized/maximized). Autostart entries embed `--repo <root>`,
+  Windows uses a proper `.lnk` Startup shortcut (old `.cmd` entries migrate),
+  and the Settings tab shows entry state and command. UI-free core logic is
+  unit-tested headless; `build.ps1` / `build.sh` produce a release binary in
+  `dist/`.
 - `configure.py` gained `set demo|live on|off`, dotted-path
   `config get|set|unset` on `portfolio_config.json` and `runs` (recent run
   artifacts). `show` now reports account toggles, caps and both watchlist

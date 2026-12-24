@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
-use console_core::autostart::{AutostartSpec, StartupMode};
+use console_core::autostart::{AutostartSpec, EntryState, StartupMode};
 use console_core::config::{self as core_config, BrokerConfig, RepoPaths};
 use console_core::news;
 use console_core::python::{self, Launcher};
@@ -539,6 +539,8 @@ pub struct ConsoleApp {
 
     new_time: String,
     autostart_enabled: bool,
+    autostart_state: EntryState,
+    launcher_state: EntryState,
     status: String,
 
     news: Vec<RunEntry>,
@@ -567,8 +569,15 @@ impl ConsoleApp {
     ) -> Self {
         crate::theme::install(&cc.egui_ctx);
 
-        let autostart_enabled =
-            AutostartSpec::new(APP_NAME, python::current_exe(), settings.mode()).is_enabled();
+        let root = paths
+            .root()
+            .canonicalize()
+            .unwrap_or_else(|_| paths.root().to_path_buf());
+        let launch_spec =
+            AutostartSpec::new(APP_NAME, python::current_exe(), root, settings.mode());
+        let autostart_enabled = launch_spec.is_enabled();
+        let autostart_state = launch_spec.state();
+        let launcher_state = launch_spec.launcher_state();
 
         let backfill_start = (chrono::Local::now().date_naive() - chrono::Duration::days(30))
             .format("%Y-%m-%d")
@@ -590,6 +599,8 @@ impl ConsoleApp {
             preview_truncated: false,
             new_time: String::from("08:00"),
             autostart_enabled,
+            autostart_state,
+            launcher_state,
             status: String::new(),
             news: Vec::new(),
             packs: Vec::new(),
@@ -736,13 +747,6 @@ impl ConsoleApp {
         }
     }
 
-    fn save_settings(&mut self) {
-        match self.settings.save(&self.paths) {
-            Ok(()) => self.status = "Settings saved".to_string(),
-            Err(exc) => self.status = exc,
-        }
-    }
-
     // ------------------------------------------------------ process control
     fn spawn_watchdog(&mut self, action: &str, wait: bool) {
         let launcher = Launcher::parse(&self.settings.python_launcher);
@@ -876,19 +880,80 @@ impl ConsoleApp {
         }
     }
 
+    fn entry_spec(&self) -> AutostartSpec {
+        let root = self
+            .paths
+            .root()
+            .canonicalize()
+            .unwrap_or_else(|_| self.paths.root().to_path_buf());
+        AutostartSpec::new(APP_NAME, python::current_exe(), root, self.settings.mode())
+    }
+
+    fn refresh_launch_state(&mut self, spec: &AutostartSpec) {
+        self.autostart_enabled = spec.is_enabled();
+        self.autostart_state = spec.state();
+        self.launcher_state = spec.launcher_state();
+    }
+
     fn apply_autostart(&mut self) {
-        let spec = AutostartSpec::new(APP_NAME, python::current_exe(), self.settings.mode());
+        let spec = self.entry_spec();
+        // Persist the startup window too, so the saved setting matches the entry.
+        let saved = self.settings.save(&self.paths);
         let result = if self.autostart_enabled {
             spec.enable()
                 .map(|path| format!("Autostart enabled: {}", path.display()))
         } else {
-            spec.disable().map(|_| "Autostart disabled".to_string())
+            spec.disable().map(|removed| {
+                if removed {
+                    "Autostart disabled".to_string()
+                } else {
+                    "Autostart already disabled".to_string()
+                }
+            })
         };
-        self.status = match result {
-            Ok(message) => message,
+        self.status = match (result, saved) {
+            (Ok(message), Ok(())) => message,
+            (Ok(message), Err(exc)) => format!("{message} (settings not saved: {exc})"),
+            (Err(exc), _) => exc,
+        };
+        self.refresh_launch_state(&spec);
+    }
+
+    fn install_launcher(&mut self) {
+        let spec = self.entry_spec();
+        self.status = match spec.install_launcher() {
+            Ok(path) => {
+                self.refresh_launch_state(&spec);
+                format!(
+                    "Launcher installed: {} (search for \"{}\" to open it)",
+                    path.display(),
+                    spec.app_name
+                )
+            }
             Err(exc) => exc,
         };
-        self.autostart_enabled = spec.is_enabled();
+        self.refresh_launch_state(&spec);
+    }
+
+    fn remove_launcher(&mut self) {
+        let spec = self.entry_spec();
+        self.status = match spec.remove_launcher() {
+            Ok(true) => "Launcher removed".to_string(),
+            Ok(false) => "Launcher was not installed".to_string(),
+            Err(exc) => exc,
+        };
+        self.refresh_launch_state(&spec);
+    }
+
+    fn save_settings(&mut self) {
+        match self.settings.save(&self.paths) {
+            Ok(()) => {
+                self.status = "Settings saved".to_string();
+                let spec = self.entry_spec();
+                self.autostart_state = spec.state();
+            }
+            Err(exc) => self.status = exc,
+        }
     }
 
     fn watchdog_log_tail(&self) -> String {
@@ -1880,41 +1945,126 @@ impl ConsoleApp {
                             }
                         });
                     ui.end_row();
-
-                    ui.label("Autostart at login");
-                    ui.checkbox(&mut self.autostart_enabled, "enabled");
-                    ui.end_row();
                 });
 
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .add(egui::Button::new("Apply autostart").fill(theme::ACCENT_DIM))
-                    .clicked()
-                {
-                    self.apply_autostart();
-                }
-                if ui.button("Save settings").clicked() {
-                    self.save_settings();
-                }
-            });
-
-            let spec = AutostartSpec::new(APP_NAME, python::current_exe(), self.settings.mode());
-            ui.add_space(10.0);
-            theme::kv(ui, "Autostart file", spec.location().display().to_string());
+            if ui
+                .add(egui::Button::new("Save settings").fill(theme::ACCENT_DIM))
+                .clicked()
+            {
+                self.save_settings();
+            }
+            let spec = self.entry_spec();
+            theme::hint(
+                ui,
+                "The startup window is used by the autostart entry below and by --minimized / --maximized.",
+            );
             theme::kv(
                 ui,
-                "Console settings",
+                "Console settings file",
                 self.paths.console_settings().display().to_string(),
             );
+            theme::kv(ui, "Executable", spec.executable.display().to_string());
+        });
+
+        ui.add_space(12.0);
+
+        let spec = self.entry_spec();
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "App launcher & search", Some("per-user, no admin"));
+            ui.horizontal(|ui| {
+                ui.label("Launcher");
+                let (text, color) = entry_badge(self.launcher_state);
+                theme::pill(ui, text, color);
+            });
             theme::kv(
                 ui,
-                "Executable",
-                python::current_exe().display().to_string(),
+                "Launcher file",
+                spec.launcher_location().display().to_string(),
             );
-            theme::hint(ui, "The app starts with --minimized or --maximized according to the startup window setting.");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("Install launcher").fill(theme::ACCENT_DIM))
+                    .clicked()
+                {
+                    self.install_launcher();
+                }
+                if ui
+                    .add_enabled(
+                        self.launcher_state != EntryState::Missing,
+                        egui::Button::new("Remove launcher"),
+                    )
+                    .clicked()
+                {
+                    self.remove_launcher();
+                }
+            });
+            theme::hint(
+                ui,
+                "Registers the app with the operating system so typing its name in Search, Spotlight or the app menu opens it.",
+            );
+        });
+
+        ui.add_space(12.0);
+
+        let spec = self.entry_spec();
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Autostart at login", Some("managed entry"));
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.autostart_enabled, "Start automatically at login");
+                let (text, color) = entry_badge(self.autostart_state);
+                theme::pill(ui, text, color);
+            });
+            theme::kv(ui, "Autostart file", spec.location().display().to_string());
+            theme::kv(ui, "Startup command", spec.command_preview());
+            ui.add_space(4.0);
+            if ui
+                .add(egui::Button::new("Apply autostart").fill(theme::ACCENT_DIM))
+                .clicked()
+            {
+                self.apply_autostart();
+            }
+            theme::hint(
+                ui,
+                "Applies the checkbox and startup window above. Moving the app or changing the window marks the entry outdated until you apply again.",
+            );
+            if let Some(legacy) = spec.legacy_path_for(
+                console_core::autostart::Platform::current(),
+                &autostart_home(),
+                autostart_appdata().as_deref(),
+            ) {
+                if legacy.is_file() {
+                    theme::hint(
+                        ui,
+                        &format!(
+                            "Old .cmd startup entry found at {} - Apply autostart migrates it.",
+                            legacy.display()
+                        ),
+                    );
+                }
+            }
         });
     }
+}
+
+fn entry_badge(state: EntryState) -> (&'static str, egui::Color32) {
+    match state {
+        EntryState::Current => ("installed", crate::theme::OK),
+        EntryState::Outdated => ("update needed", crate::theme::WARN),
+        EntryState::Missing => ("not installed", crate::theme::MUTED),
+    }
+}
+
+fn autostart_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn autostart_appdata() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
 impl eframe::App for ConsoleApp {
