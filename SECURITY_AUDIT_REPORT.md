@@ -119,3 +119,48 @@ web scanning was out of scope. No Docker/Kubernetes/Terraform files exist.
 2. Optional: validate zip member names on import (F-04).
 3. Keep LLM output non-executable and continue validating it against schemas.
 4. Track replacements for the unmaintained Rust GUI dependencies when upstream offers them.
+
+## Re-verification 2026-12-25 (overnight maintenance run)
+
+Scope: `D:\AI\Plugins\PortfolioAI\pc-app` (branch `main`, HEAD `ccfedae` at start, clean tree).
+Static scanners only - no active exploitation; `PUSH=no` (local commit only).
+
+| Tool | Command | Result |
+|---|---|---|
+| Gitleaks | git history (6 hits) + working tree | History: only placeholder/env-var names (`UNSLOTH_API_KEY`, `TRADING212_API_KEY`, `cache_key=`), no real secret. Working tree: placeholders/build artifacts plus the known **F-01** old gitignored `logs/demo/portfolio_2026-11-14_14-30-39.log:116` (Gemini key) - **rotation by owner still pending**; history and tracked sources stay clean. |
+| Semgrep | `--config p/security-audit --config p/secrets`, excluding `target`, `logs`, `reports`, `data`, `runtime`, `history`, `vendor`, `OUTPUTExample`, `training_pack`, `tests`, caches | 0 findings. |
+| OSV-Scanner | v2.7.1 `scan source --lockfile requirements.txt --lockfile requirements-dev.txt --lockfile desktop/portfolio-console/Cargo.lock` | `Cargo.lock`: 5 informational unmaintained advisories - `chrono 0.4.45` (RUSTSEC-2026-0543), `ttf-parser 0.25.1` (RUSTSEC-2026-0192), `zbus_names 4.3.5` (RUSTSEC-2026-0371), `zvariant 5.15.1` (RUSTSEC-2026-0370), `zvariant_derive 5.15.1` (RUSTSEC-2026-0372). `requirements.txt`: `pillow 13.0.0` GHSA-rr9w-vmjp-9cg9 (ImageMath integer div/mod hardware exception on a crafted mode-`I` TIFF; **no fixed release exists yet**, app does not use `ImageMath`). `requirements-dev.txt` hits (`certifi 2026.7.22`, `idna 3.9.0`, `pip 9.0.3`) are minimum-version resolutions of dev-tool transitive deps, not installed versions: `certifi>=2026.10.23` floor, installed `certifi 2026.11.20`, `idna 3.22`, `pip 26.3.1`. |
+| pip-audit | `python -m pip_audit --vulnerability-service osv` (installed env) | 1 finding: `pillow 13.0.0` CVE-2026-137940 (same ImageMath advisory, no fix available). |
+| Trivy | `fs --scanners vuln,secret,misconfig` run from repo root, skipping `desktop/portfolio-console/target`, `logs`, `reports`, `data`, `runtime`, `history`, `vendor`, `OUTPUTExample`, `training_pack`, `tests`, caches | 0 vulnerabilities (`Cargo.lock`, `requirements.txt`), no secrets, no misconfigurations in the scanned source tree. |
+| Pytest | `python -m pytest tests/ -q` | 1626 passed, 2 skipped. |
+| Console tests | `cargo test --workspace --offline`, `cargo fmt --all -- --check` | 10 + 79 passed; fmt clean. Clippy unavailable on this host (clippy 0.1.100 vs rustc 1.99.1, E0514 toolchain mismatch). |
+| Desloppify | `desloppify scan --path . --no-badge` (fresh state) | Objective 88.2/100; strict 22.0 only because the 20 subjective dimensions are unscored (initial review not run). 1041 open objective issues; health: code quality 85.5%, security 96.1%, file health 85.1%, duplication 97.2%, test health 80.2%. Security detector hits are `log_sensitive` on CLI status output that prints key names / `set` / `missing` only (verified, no values) - false positives. |
+
+### Manual review of code added since the previous audit
+
+- `scripts/startup.py`: powershell is invoked with an argument list (no shell string), Linux
+  `.desktop` / macOS plist values are escaped, `remove_entry` only unlinks the fixed per-user
+  entry path.
+- `console-core/src/autostart.rs`: `ps_quote` doubles single quotes and `shell_quote` escapes
+  quotes before building PowerShell/shell commands; paths come from the repo canonical path.
+- `console-app/src/app.rs`: tools/watchdog are spawned with hardcoded argv arrays (no shell
+  interpolation, `CREATE_NO_WINDOW` on Windows).
+- `console-core/src/secrets.rs`: status never exposes values; `update()` now rejects keys
+  containing `=`, CR/LF and values containing CR/LF (prevents forging extra dotenv entries
+  through a pasted value), with regression test `update_rejects_multiline_values_and_bad_keys`.
+  Values are written via temp file + rename with `0600` on POSIX.
+
+### Fixed in this run
+
+- `secrets::update()` input hardening + regression test (see above). No other code changes.
+
+### Not tested / remaining
+
+- F-01 (old Gemini key in gitignored `logs/demo/...` + `reports/run_events.jsonl`) still
+  requires owner rotation and deletion of the old artifacts.
+- `pillow` GHSA-rr9w-vmjp-9cg9: no upstream fix; revisit when a release appears.
+- macOS/Linux startup entries and console tray/autostart are unit-tested/type-checked only on
+  this Windows host; the running tray instance was left untouched and the GUI was not
+  re-rendered headlessly.
+- Clippy could not run on this host (toolchain mismatch); desloppify subjective review was not
+  attempted (needs the batch review runner).

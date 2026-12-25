@@ -125,6 +125,14 @@ pub fn update(path: &Path, pairs: &[(String, String)]) -> Result<usize, String> 
         if value.trim().is_empty() {
             continue;
         }
+        // One key=value per line: a newline or '=' in a key would let a pasted
+        // value forge extra entries in the dotenv file.
+        if key.is_empty() || key.contains(['=', '\n', '\r']) {
+            return Err(format!("invalid key name: {key:?}"));
+        }
+        if value.contains(['\n', '\r']) {
+            return Err(format!("value for {key} must be a single line"));
+        }
         let prefix = format!("{key}=");
         if let Some(line) = lines
             .iter_mut()
@@ -233,6 +241,25 @@ mod tests {
         let changed = update(&file, &[("GROQ_API_KEY".into(), "g".into())]).unwrap();
         assert_eq!(changed, 1);
         assert!(file.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_rejects_multiline_values_and_bad_keys() {
+        let dir = temp_dir("inject");
+        let file = dir.join("api.env");
+        let err = update(
+            &file,
+            &[(
+                "GEMINI_API_KEY".to_string(),
+                "ok\nINJECTED_KEY=evil".to_string(),
+            )],
+        )
+        .unwrap_err();
+        assert!(err.contains("single line"));
+        let err = update(&file, &[("BAD=KEY".to_string(), "x".to_string())]).unwrap_err();
+        assert!(err.contains("invalid key name"));
+        assert!(!file.exists(), "nothing may be written on rejection");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
