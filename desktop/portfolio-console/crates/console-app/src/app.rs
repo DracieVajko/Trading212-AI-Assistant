@@ -2992,6 +2992,10 @@ impl eframe::App for ConsoleApp {
                 StartupMode::Tray => {
                     if self.tray.is_some() {
                         self.hidden = true;
+                        // eframe makes the window visible after its first paint;
+                        // this command is processed after that, keeping tray
+                        // startup hidden until the user opens it.
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                     } else {
                         self.show_window(&ctx);
                         self.status =
