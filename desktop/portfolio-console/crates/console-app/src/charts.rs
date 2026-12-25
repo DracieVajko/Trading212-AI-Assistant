@@ -1,0 +1,476 @@
+//! Charts drawn directly with egui's painter: equity history (live + demo,
+//! range picker, hover readout) and the 14-day run activity histogram.
+
+use chrono::{DateTime, Local};
+use console_core::runs::{self, RunEntry};
+use console_core::snapshots::{EquityPoint, EquityRange, PortfolioSeries, SeriesStats};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+};
+
+use crate::theme;
+
+/// Shared range picker (1D / 1W / 1M / 6M / 1Y / YTD / MAX). Returns true
+/// when the selected range changed.
+pub fn range_picker(ui: &mut egui::Ui, range: &mut EquityRange) -> bool {
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        for option in EquityRange::ALL {
+            let selected = *range == option;
+            if theme::chip(ui, option.label(), selected)
+                .on_hover_text(option.description())
+                .clicked()
+                && !selected
+            {
+                *range = option;
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+/// Two independent equity charts (live and demo each keep their own scale).
+pub fn equity_charts(ui: &mut egui::Ui, series: &PortfolioSeries, range: EquityRange, height: f32) {
+    let now = Local::now();
+    let live = range.filter(&series.live, now);
+    let demo = range.filter(&series.demo, now);
+    if live.is_empty() && demo.is_empty() {
+        theme::hint(
+            ui,
+            "No portfolio snapshots in this range yet - run the assistant once.",
+        );
+        return;
+    }
+
+    if ui.available_width() > 720.0 {
+        ui.columns(2, |columns| {
+            series_chart(
+                &mut columns[0],
+                "equity-live",
+                &live,
+                theme::ACCENT,
+                "Live account",
+                range,
+                height,
+            );
+            series_chart(
+                &mut columns[1],
+                "equity-demo",
+                &demo,
+                theme::WARN,
+                "Demo account",
+                range,
+                height,
+            );
+        });
+    } else {
+        series_chart(
+            ui,
+            "equity-live",
+            &live,
+            theme::ACCENT,
+            "Live account",
+            range,
+            height,
+        );
+        ui.add_space(10.0);
+        series_chart(
+            ui,
+            "equity-demo",
+            &demo,
+            theme::WARN,
+            "Demo account",
+            range,
+            height,
+        );
+    }
+}
+
+/// One labelled equity chart with its own scale, hover readout and stats.
+pub fn series_chart(
+    ui: &mut egui::Ui,
+    _id: &str,
+    points: &[&EquityPoint],
+    color: Color32,
+    label: &str,
+    range: EquityRange,
+    height: f32,
+) {
+    ui.horizontal(|ui| {
+        let (dot, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
+        ui.painter().circle_filled(dot.center(), 4.0, color);
+        ui.label(egui::RichText::new(label).size(12.0).strong().color(color));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(last) = points.last() {
+                ui.label(
+                    egui::RichText::new(theme::euro(last.equity))
+                        .size(17.0)
+                        .strong()
+                        .color(theme::INK),
+                );
+            }
+        });
+    });
+
+    let stats = SeriesStats::from_points(points);
+    if let Some(stats) = &stats {
+        ui.horizontal_wrapped(|ui| {
+            let positive = stats.change > 0.0;
+            let negative = stats.change < 0.0;
+            let delta_color = if positive {
+                theme::OK
+            } else if negative {
+                theme::ERR
+            } else {
+                theme::MUTED
+            };
+            theme::pill(
+                ui,
+                &format!(
+                    "{} · {}{}",
+                    theme::euro_signed(stats.change),
+                    if stats.change_pct > 0.0 { "+" } else { "" },
+                    theme::percent(stats.change_pct)
+                ),
+                delta_color,
+            );
+            if let (Some(first), Some(last)) = (points.first(), points.last()) {
+                let format = if range == EquityRange::Day {
+                    "%H:%M"
+                } else {
+                    "%d %b"
+                };
+                theme::hint(
+                    ui,
+                    &format!(
+                        "{} → {} · {} snapshots",
+                        first.at.format(format),
+                        last.at.format(format),
+                        points.len()
+                    ),
+                );
+            }
+        });
+    }
+
+    if points.is_empty() {
+        theme::hint(ui, "No snapshots in this range.");
+        return;
+    }
+
+    let (response, painter) = ui.allocate_painter(
+        Vec2::new(ui.available_width(), height.max(100.0)),
+        Sense::hover(),
+    );
+    let rect = response.rect;
+    let plot = Rect::from_min_max(
+        egui::pos2(rect.left() + 46.0, rect.top() + 8.0),
+        egui::pos2(rect.right() - 8.0, rect.bottom() - 18.0),
+    );
+
+    let min_t = points.first().map(|p| p.at.timestamp()).unwrap_or(0);
+    let max_t = points.last().map(|p| p.at.timestamp()).unwrap_or(min_t + 1);
+    let min_v = points
+        .iter()
+        .map(|p| p.equity)
+        .fold(f64::INFINITY, f64::min);
+    let max_v = points
+        .iter()
+        .map(|p| p.equity)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let span = (max_v - min_v).max(max_v.abs() * 0.015).max(1.0);
+    let lo = if min_v >= 0.0 {
+        (min_v - span * 0.12).max(0.0)
+    } else {
+        min_v - span * 0.12
+    };
+    let hi = max_v + span * 0.12;
+
+    let x_of = |ts: i64| {
+        if max_t <= min_t {
+            plot.center().x
+        } else {
+            plot.left() + (ts - min_t) as f32 / (max_t - min_t) as f32 * plot.width()
+        }
+    };
+    let y_of = |value: f64| {
+        plot.bottom() - ((value - lo) / (hi - lo).max(f64::EPSILON)) as f32 * plot.height()
+    };
+
+    // Horizontal grid + value labels.
+    for step in 0..=3 {
+        let value = lo + (hi - lo) * step as f64 / 3.0;
+        let y = y_of(value);
+        painter.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            Stroke::new(1.0, theme::BORDER.gamma_multiply(0.75)),
+        );
+        painter.text(
+            egui::pos2(plot.left() - 6.0, y),
+            Align2::RIGHT_CENTER,
+            format!("{value:.0}"),
+            FontId::monospace(9.0),
+            theme::MUTED,
+        );
+    }
+
+    let screen_points: Vec<Pos2> = points
+        .iter()
+        .map(|point| egui::pos2(x_of(point.at.timestamp()), y_of(point.equity)))
+        .collect();
+
+    if screen_points.len() >= 2 {
+        let mut fill = screen_points.clone();
+        fill.push(egui::pos2(screen_points.last().unwrap().x, plot.bottom()));
+        fill.push(egui::pos2(screen_points[0].x, plot.bottom()));
+        painter.add(Shape::convex_polygon(
+            fill,
+            color.gamma_multiply(0.10),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::line(screen_points.clone(), Stroke::new(2.0, color)));
+    }
+
+    // Min and max markers.
+    if let Some((index, point)) = points.iter().enumerate().max_by(|a, b| {
+        a.1.equity
+            .partial_cmp(&b.1.equity)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }) {
+        let pos = screen_points[index];
+        painter.circle_filled(pos, 3.0, color);
+        let label = format!("max {}", theme::euro(point.equity));
+        painter.text(
+            egui::pos2(
+                pos.x.clamp(plot.left() + 46.0, plot.right() - 46.0),
+                (pos.y - 7.0).max(plot.top() + 6.0),
+            ),
+            Align2::CENTER_BOTTOM,
+            label,
+            FontId::monospace(8.5),
+            color.gamma_multiply(0.9),
+        );
+    }
+    if let Some((index, point)) = points.iter().enumerate().min_by(|a, b| {
+        a.1.equity
+            .partial_cmp(&b.1.equity)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }) {
+        let pos = screen_points[index];
+        painter.circle_stroke(pos, 2.8, Stroke::new(1.2, color.gamma_multiply(0.7)));
+        let label = format!("min {}", theme::euro(point.equity));
+        painter.text(
+            egui::pos2(
+                pos.x.clamp(plot.left() + 46.0, plot.right() - 46.0),
+                (pos.y + 6.0).min(plot.bottom() - 4.0),
+            ),
+            Align2::CENTER_TOP,
+            label,
+            FontId::monospace(8.5),
+            theme::MUTED,
+        );
+    }
+
+    if let Some(last) = screen_points.last() {
+        painter.circle_filled(*last, 3.5, color);
+    }
+
+    // X labels: first and last timestamp.
+    let date_format = if range == EquityRange::Day {
+        "%H:%M"
+    } else {
+        "%d %b"
+    };
+    painter.text(
+        egui::pos2(plot.left(), plot.bottom() + 5.0),
+        Align2::LEFT_TOP,
+        DateTime::from_timestamp(min_t, 0)
+            .map(|dt| dt.with_timezone(&Local).format(date_format).to_string())
+            .unwrap_or_default(),
+        FontId::monospace(9.0),
+        theme::MUTED,
+    );
+    painter.text(
+        egui::pos2(plot.right(), plot.bottom() + 5.0),
+        Align2::RIGHT_TOP,
+        DateTime::from_timestamp(max_t, 0)
+            .map(|dt| dt.with_timezone(&Local).format(date_format).to_string())
+            .unwrap_or_default(),
+        FontId::monospace(9.0),
+        theme::MUTED,
+    );
+
+    // Hover: crosshair, dot and tooltip.
+    if let Some(pointer) = response.hover_pos() {
+        if plot.expand2(Vec2::new(0.0, 6.0)).contains(pointer) {
+            let mut nearest = 0usize;
+            let mut best = f32::INFINITY;
+            for (index, pos) in screen_points.iter().enumerate() {
+                let distance = (pos.x - pointer.x).abs();
+                if distance < best {
+                    best = distance;
+                    nearest = index;
+                }
+            }
+            let point = points[nearest];
+            let pos = screen_points[nearest];
+            painter.line_segment(
+                [
+                    egui::pos2(pos.x, plot.top()),
+                    egui::pos2(pos.x, plot.bottom()),
+                ],
+                Stroke::new(1.0, color.gamma_multiply(0.55)),
+            );
+            painter.circle_filled(pos, 4.0, color);
+            painter.circle_stroke(pos, 5.0, Stroke::new(1.5, theme::BG));
+
+            let change = point.equity - points[0].equity;
+            let text = format!(
+                "{}\n{}   {}",
+                point.at.format("%d %b %Y %H:%M"),
+                theme::euro(point.equity),
+                theme::euro_signed(change)
+            );
+            let galley =
+                painter.layout(text, FontId::proportional(11.0), theme::INK, f32::INFINITY);
+            let size = galley.size() + Vec2::new(16.0, 10.0);
+            let mut left = pos.x + 12.0;
+            if left + size.x > rect.right() {
+                left = pos.x - size.x - 12.0;
+            }
+            left = left.max(rect.left() + 2.0);
+            let top = (pointer.y - size.y / 2.0).clamp(rect.top(), rect.bottom() - size.y);
+            let box_rect = Rect::from_min_size(egui::pos2(left, top), size);
+            painter.rect(
+                box_rect,
+                CornerRadius::same(8),
+                Color32::from_rgb(10, 17, 20),
+                Stroke::new(1.0, theme::BORDER_STRONG),
+                StrokeKind::Inside,
+            );
+            painter.galley(box_rect.min + Vec2::new(8.0, 5.0), galley, theme::INK);
+        }
+    }
+
+    if let Some(stats) = stats {
+        theme::hint(
+            ui,
+            &format!(
+                "Min {}  ·  Max {}  ·  range {}",
+                theme::euro(stats.min),
+                theme::euro(stats.max),
+                range.label()
+            ),
+        );
+    }
+}
+
+/// 14-day activity chart: grid, rounded bars, hover readout and a summary.
+pub fn draw_activity_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
+    let today = Local::now().date_naive();
+    let days = runs::runs_per_day(entries, today, 14);
+    let max = days.iter().map(|day| day.count).max().unwrap_or(0).max(1);
+    let width = ui.available_width().min(900.0);
+    let (response, painter) = ui.allocate_painter(Vec2::new(width, 150.0), Sense::hover());
+    let rect = response.rect;
+    let label_height = 18.0;
+    let plot = Rect::from_min_max(
+        egui::pos2(rect.left() + 28.0, rect.top() + 18.0),
+        egui::pos2(rect.right() - 4.0, rect.bottom() - label_height),
+    );
+
+    for (fraction, value) in [(0.0, 0), (0.5, max / 2), (1.0, max)] {
+        let y = plot.bottom() - plot.height() * fraction;
+        painter.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            Stroke::new(1.0, theme::BORDER.gamma_multiply(0.75)),
+        );
+        painter.text(
+            egui::pos2(plot.left() - 6.0, y),
+            Align2::RIGHT_CENTER,
+            value.to_string(),
+            FontId::monospace(9.0),
+            theme::MUTED,
+        );
+    }
+
+    let slot = plot.width() / days.len().max(1) as f32;
+    let hovered = response
+        .hover_pos()
+        .filter(|pos| plot.expand2(Vec2::new(0.0, 6.0)).contains(*pos))
+        .map(|pos| (((pos.x - plot.left()) / slot).floor() as usize).min(days.len() - 1));
+
+    for (index, day) in days.iter().enumerate() {
+        let left = plot.left() + index as f32 * slot + slot * 0.22;
+        let right = plot.left() + (index + 1) as f32 * slot - slot * 0.22;
+        let is_hovered = hovered == Some(index);
+        if day.count > 0 {
+            let height = (day.count as f32 / max as f32) * plot.height();
+            let bar = Rect::from_min_max(
+                egui::pos2(left, plot.bottom() - height),
+                egui::pos2(right, plot.bottom()),
+            );
+            let color = if is_hovered {
+                theme::INK
+            } else if index + 1 == days.len() {
+                theme::ACCENT
+            } else {
+                theme::ACCENT.gamma_multiply(0.55)
+            };
+            painter.rect_filled(
+                bar,
+                CornerRadius {
+                    nw: 3,
+                    ne: 3,
+                    sw: 0,
+                    se: 0,
+                },
+                color,
+            );
+        } else if is_hovered {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    egui::pos2(left, plot.bottom() - 2.0),
+                    egui::pos2(right, plot.bottom()),
+                ),
+                CornerRadius::same(1),
+                theme::BORDER_STRONG,
+            );
+        }
+        if index % 2 == 0 {
+            painter.text(
+                egui::pos2((left + right) / 2.0, plot.bottom() + 3.0),
+                Align2::CENTER_TOP,
+                day.date.format("%d").to_string(),
+                FontId::monospace(9.0),
+                theme::MUTED,
+            );
+        }
+    }
+
+    if let Some(index) = hovered {
+        if let Some(day) = days.get(index) {
+            painter.text(
+                egui::pos2(plot.left(), rect.top()),
+                Align2::LEFT_TOP,
+                format!(
+                    "{}  ·  {} report{}",
+                    day.date.format("%a %d %b"),
+                    day.count,
+                    if day.count == 1 { "" } else { "s" }
+                ),
+                FontId::proportional(11.0),
+                theme::INK,
+            );
+        }
+    }
+
+    let total: usize = days.iter().map(|day| day.count).sum();
+    let active = days.iter().filter(|day| day.count > 0).count();
+    let busiest = days.iter().map(|day| day.count).max().unwrap_or(0);
+    theme::hint(
+        ui,
+        &format!("{total} report files in 14 days · {active} active days · busiest day {busiest}"),
+    );
+}

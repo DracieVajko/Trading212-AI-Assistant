@@ -1,23 +1,29 @@
 # Portfolio Console (Rust desktop app)
 
-A small native app for managing this repo's configuration and watching what
-runs produce. It is a sibling of the Python CLI, not a replacement for it.
+A native Rust desktop app (egui, no webview) to configure, run and watch this
+repository's portfolio assistant. It is a sibling of the Python CLI, not a
+replacement for it.
+
+The look follows the OpenDesign manuscript: a dark slate canvas, a narrow
+navigation rail, emerald accents and rounded cards.
 
 ## What it does
 
 | Tab | Purpose |
 |---|---|
-| Dashboard | Broker/environment, demo/live toggles, watchdog PID, next run, watchdog log tail, 14-day activity chart |
-| Config | Edit broker, environment, demo/live accounts, order caps; raw JSON view |
+| Dashboard | Live/demo summary tiles, draggable widgets, equity charts with range picker and hover readout, watchdog controls, 14-day activity chart, latest digest, log tail |
+| Portfolio | Large live/demo equity charts (1D / 1W / 1M / 6M / 1Y / YTD / MAX, hover P&L/min/max) and snapshot history |
 | Runs | Browse every text artifact under `reports/` (newest first) and preview it |
 | News | Newest news artifacts under `reports/ai_context` and `reports/current`, with preview |
-| Tools | Key status (names only), rules editor, training-pack export/merge, price backfill |
-| Schedule | Edit `watchdog.json` (times, days, command, timeout), start/stop the watchdog |
-| Settings | Python launcher, startup window (normal/minimized/maximized), app launcher, autostart at login |
+| Schedule | Edit `watchdog.json` (times, days, command, timeout, catch-up), start/stop the watchdog |
+| Tools | Key status (names only), rules editor, training-pack export/merge, price backfill, command output |
+| Config | Broker & execution, strategy & assistant fields, watchlist editor, masked API keys, full `portfolio_config.json` tree |
+| System | Startup mode, system tray, app launcher, autostart at login, console settings and paths |
 
-It never touches secrets: keys stay in the secrets file managed by the Python
-side. The Tools tab may run `scripts/secrets_cli.py status`, which prints key
-names and set/missing only - values are never read or shown.
+API keys are typed only into masked fields (Config → **API keys**) and are
+written straight to the owner-only secrets file; values are never read back or
+shown. The Tools tab runs `scripts/secrets_cli.py status`, which prints key
+names and set/missing only.
 
 ## Build and run
 
@@ -49,7 +55,12 @@ Arguments:
 | Flag | Meaning |
 |---|---|
 | `--repo <path>` | Repository root (default: walk up from the working dir looking for `portfolio_config.json`) |
-| `--normal` / `--minimized` / `--maximized` | Startup window mode for this launch |
+| `--normal` / `--minimized` / `--maximized` / `--tray` | Startup window mode for this launch (`--tray` starts hidden with only the tray icon visible) |
+
+Starting a second instance while Portfolio Console is already running brings
+the existing window to the front (even when it is hidden in the tray) and
+exits the new process. Release Windows builds use the GUI subsystem, so no
+console window opens behind the app.
 
 On Windows the Rust toolchain may default to MSVC; if no Visual Studio linker
 is installed, use the GNU toolchain:
@@ -63,7 +74,7 @@ Linux additionally needs the usual GUI dev packages (`libxkbcommon-dev`,
 
 ## Find the app in OS search
 
-Settings → "Install launcher", or `console-cli launcher install`, registers the
+System → **Install launcher**, or `console-cli launcher install`, registers the
 app with the operating system (per user, no admin rights). Every entry embeds
 the absolute executable and repository path, so it opens the right project from
 any working directory.
@@ -77,9 +88,30 @@ any working directory.
 `console-cli launcher status` reports whether it is `up to date`, `outdated`
 (moved binary or different repo) or `not installed`; `remove` deletes it.
 
+## System tray
+
+Windows and macOS get a tray icon (`tray-icon` crate); Linux builds without the
+GTK/AppIndicator dependency run without a tray and `--tray` falls back to a
+minimized taskbar window.
+
+| Action | What it does |
+|---|---|
+| Left-click tray icon | Toggle the main window |
+| Open Portfolio Console | Show and focus the window |
+| Hide window | Hide to the tray |
+| Start watchdog / Stop watchdog | Same process control as the UI |
+| Open reports folder | Open `reports/` in the file manager |
+| Quit Portfolio Console | Allow the close and exit the process |
+
+With **Minimize to tray when closing** enabled (default), the window's close
+button hides the app instead of quitting. **Show tray icon** and both tray
+settings live in `.portfolio-console.json`; System → *System* toggles them and
+shows the live tray state (or the reason it is unavailable).
+
 ## Autostart at login
 
-Settings → "Autostart at login" writes one per-user entry, no admin rights:
+System → **Start with system** plus **Apply startup** writes one per-user
+entry, no admin rights:
 
 | OS | Entry | Format |
 |---|---|---|
@@ -87,28 +119,35 @@ Settings → "Autostart at login" writes one per-user entry, no admin rights:
 | Linux | `~/.config/autostart/portfolio-console.desktop` | XDG autostart entry |
 | macOS | `~/Library/LaunchAgents/com.portfolio-console.app.plist` | LaunchAgent plist |
 
-Every entry starts `<exe> --repo "<repo>"` and adds `--minimized` or
-`--maximized` according to the startup window setting. The settings page shows
-the actual command and an `installed` / `update needed` badge; changing the
-window mode or moving the app marks the entry outdated until you click **Apply
-autostart**. Older `portfolio-console.cmd` entries from previous builds are
-recognised as outdated and removed when you apply the new shortcut.
+Every entry starts `<exe> --repo "<repo>"` and adds the startup-mode flag:
+`--minimized`, `--maximized` or `--tray` (nothing for normal). The System page
+shows the actual command and an `installed` / `update needed` badge; changing
+the startup mode or moving the app marks the entry outdated until you click
+**Apply startup**. Older `portfolio-console.cmd` entries from previous builds
+are recognised as outdated and removed when you apply the new shortcut.
 
-## Measured footprint (release build, Windows, 2026-12-09)
+Console-only settings are stored in the gitignored
+`desktop/portfolio-console/.portfolio-console.json`:
 
-Idle app started with `--minimized`, 4 s after launch, three samples:
+| Key | Default | Meaning |
+|---|---|---|
+| `startup_mode` | `normal` | `normal`, `minimized`, `maximized` or `tray` |
+| `close_to_tray` | `true` | Hide to tray on window close instead of quitting |
+| `show_tray_icon` | `true` | Create the tray icon when the platform supports it |
+| `python_launcher` | `py -3.12` (Windows), `python3` | Command used to run Python scripts |
+| `widgets` | all six | Dashboard widget order / visibility |
+| `equity_range` | `MAX` | Last selected chart range |
 
-| Renderer | Working set | Private | Threads | CPU at startup |
-|---|---|---|---|---|
-| wgpu (eframe default) | 274–298 MB | 454–473 MB | 28 | 1.2–1.7 s |
-| **glow / OpenGL** | **74–93 MB** | **102–115 MB** | 10–13 | 0.6 s |
+## Measured footprint (release build, Windows, 2026-12-25)
 
-Idle CPU with the glow build: **0 s over 10 s** (no continuous repaint).
-The release binary is 11.5 MB.
+Idle app 7 s after launch (sidebar UI + system tray, OpenGL/glow renderer):
+**~116 MB working set, ~132 MB private, 18 threads**, 0 % idle CPU, release
+binary **8.4 MB**. The earlier 2026-12-09 build without the sidebar and tray
+measured 74–93 MB working set; eframe's default wgpu renderer used 274–298 MB
+on this machine, which is why the app pins `Renderer::Glow`.
 
-The app uses `Renderer::Glow` for this reason. It does not embed an AI model:
-inference runs on the Python side, and the console only spawns short-lived
-Python commands when you press Start/Stop.
+The app does not embed an AI model: inference runs on the Python side, and the
+console only spawns short-lived Python commands when you press Start/Stop.
 
 Further options (not done, needs a reason): disabling `accesskit` and unused
 eframe features, or shrinking the default font set. The wins there are small
@@ -123,7 +162,10 @@ crates/console-core   UI-free logic (config JSON, schedule math, run scanning,
                       launcher commands) + unit tests
 crates/console-cli    headless CLI reusing the core (config, watchlist, runs,
                       schedule, autostart)
-crates/console-app    egui/eframe front end (single binary, no webview)
+crates/console-app    egui/eframe front end (single binary, no webview):
+                      app.rs (screens/state), charts.rs (equity/activity
+                      charts), theme.rs (tokens/widgets/icons), tray.rs
+                      (system tray + folder opening)
 ```
 
 `console-core` has no GUI dependencies, so `cargo test -p console-core` runs
@@ -143,7 +185,7 @@ console-cli schedule add 08:00
 console-cli schedule remove 08:00
 console-cli schedule list
 console-cli autostart status
-console-cli autostart enable --mode minimized
+console-cli autostart enable --mode tray
 console-cli autostart disable
 console-cli launcher status
 console-cli launcher install
@@ -162,17 +204,23 @@ process for little benefit here.
 
 ## Verified
 
-- `cargo test -p console-core`: 75 tests (config paths, atomic save, schedule
+- `cargo test -p console-core`: 78 tests (config paths, atomic save, schedule
   math incl. weekends, run scanning/filtering, latest digest, runs-per-day
-  bucketing, news filtering/order, rules JSON validation and safe save,
-  training-pack listing/sorting and command shapes, launcher/autostart paths,
-  entry rendering and state detection for all three OSes, plus a real Windows
-  `.lnk` round-trip through the shell). `cargo test -p console-cli`: 10 tests.
-- `cargo build --release -p console-app` on Windows (GNU toolchain) and a
-  5-second startup smoke test with `--minimized` (process stayed alive, no
-  errors).
-- `cargo check --target x86_64-unknown-linux-gnu` for both crates: type-checks
-  for Linux from this machine (no window is opened).
-- CI: `rust-core` (fmt + core tests) and `rust-app` (`cargo check`) jobs.
-- Not verified: actually running the GUI on Linux/macOS, and interacting with
-  a running watchdog from the app on those systems.
+  bucketing, equity range filtering and stats, news filtering/order, rules
+  JSON validation and safe save, training-pack listing/sorting and command
+  shapes, launcher/autostart paths including the tray startup mode, entry
+  rendering and state detection for all three OSes, plus a real Windows `.lnk`
+  round-trip through the shell). `cargo test -p console-cli`: 10 tests.
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- Release build on Windows (MSVC toolchain) copied to
+  `dist\portfolio-console.exe`.
+- Live Windows smoke test of the release build: window opens with the new
+  sidebar/charts, tray icon active, range picker and hover readout work,
+  close hides to tray (process stays alive), a second launch restores the
+  hidden window and exits 0, and `--tray` starts hidden and restores the same
+  way.
+- Linux/macOS GUI runs and tray interaction were not executed on those OSes;
+  the tray backend is compiled only for Windows/macOS and Linux uses the
+  documented fallback. The `rust-app` CI job still type-checks the app on
+  Linux.

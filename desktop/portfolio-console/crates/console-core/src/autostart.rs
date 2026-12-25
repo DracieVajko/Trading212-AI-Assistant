@@ -26,6 +26,8 @@ pub enum StartupMode {
     Normal,
     Minimized,
     Maximized,
+    /// Start hidden: only the system tray icon is visible.
+    Tray,
 }
 
 impl StartupMode {
@@ -34,6 +36,7 @@ impl StartupMode {
             StartupMode::Normal => "normal",
             StartupMode::Minimized => "minimized",
             StartupMode::Maximized => "maximized",
+            StartupMode::Tray => "tray",
         }
     }
 
@@ -43,6 +46,7 @@ impl StartupMode {
             StartupMode::Normal => None,
             StartupMode::Minimized => Some("--minimized"),
             StartupMode::Maximized => Some("--maximized"),
+            StartupMode::Tray => Some("--tray"),
         }
     }
 
@@ -50,6 +54,7 @@ impl StartupMode {
         match arg {
             "--minimized" => Some(StartupMode::Minimized),
             "--maximized" => Some(StartupMode::Maximized),
+            "--tray" => Some(StartupMode::Tray),
             "--normal" => Some(StartupMode::Normal),
             _ => None,
         }
@@ -60,14 +65,16 @@ impl StartupMode {
             "normal" => Some(StartupMode::Normal),
             "minimized" => Some(StartupMode::Minimized),
             "maximized" => Some(StartupMode::Maximized),
+            "tray" | "tray only" => Some(StartupMode::Tray),
             _ => None,
         }
     }
 
-    pub const ALL: [StartupMode; 3] = [
+    pub const ALL: [StartupMode; 4] = [
         StartupMode::Normal,
         StartupMode::Minimized,
         StartupMode::Maximized,
+        StartupMode::Tray,
     ];
 }
 
@@ -686,10 +693,13 @@ pub fn normalize_path(path: PathBuf) -> PathBuf {
 }
 
 fn mode_from_text(text: &str) -> StartupMode {
-    if text.split_whitespace().any(|part| part == "--minimized") {
+    let has = |flag: &str| text.split_whitespace().any(|part| part == flag);
+    if has("--minimized") {
         StartupMode::Minimized
-    } else if text.split_whitespace().any(|part| part == "--maximized") {
+    } else if has("--maximized") {
         StartupMode::Maximized
+    } else if has("--tray") {
+        StartupMode::Tray
     } else {
         StartupMode::Normal
     }
@@ -1116,6 +1126,22 @@ mod tests {
             StartupMode::Maximized
         );
         assert_eq!(mode_from_text("--repo C:\\repo"), StartupMode::Normal);
+        assert_eq!(mode_from_text("--repo C:\\repo --tray"), StartupMode::Tray);
+    }
+
+    #[test]
+    fn tray_startup_mode_renders_in_autostart_entries() {
+        let s = spec(StartupMode::Tray);
+        assert_eq!(s.args(true).last().map(String::as_str), Some("--tray"));
+        assert!(s.render(Platform::Linux).contains("--tray"));
+        assert!(s
+            .render(Platform::MacOs)
+            .contains("<string>--tray</string>"));
+        assert!(s.windows_arguments(true).contains("--tray"));
+        assert_eq!(
+            StartupMode::from_label("tray only"),
+            Some(StartupMode::Tray)
+        );
     }
 
     #[test]

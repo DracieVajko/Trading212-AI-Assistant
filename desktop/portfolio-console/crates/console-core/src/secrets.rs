@@ -15,12 +15,21 @@ pub const KNOWN_KEYS: &[(&str, &str)] = &[
     ("TRADING212_ACCOUNT_ID", "Trading 212 account id"),
     ("T212_DEMO_API_KEY", "Trading 212 demo API key"),
     ("T212_DEMO_API_SECRET", "Trading 212 demo API secret"),
+    ("ALPACA_API_KEY_ID", "Alpaca API key"),
+    ("ALPACA_API_SECRET_KEY", "Alpaca API secret"),
+    ("IBKR_ACCOUNT_ID", "IBKR account id"),
+    ("IBKR_GATEWAY_TOKEN", "IBKR gateway token"),
+    ("SAXO_ACCESS_TOKEN", "Saxo access token"),
     ("UNSLOTH_API_KEY", "Unsloth Desktop API key"),
     ("OPENROUTER_API_KEY", "OpenRouter API key"),
+    ("OPENROUTER_API_KEY_ALT", "OpenRouter second key"),
     ("GEMINI_API_KEY", "Gemini API key"),
+    ("GEMINI_API_KEY_ALT", "Gemini second key"),
     ("GROQ_API_KEY", "Groq API key"),
     ("OPENCODE_ZEN_API_KEY", "OpenCode Zen API key"),
     ("OMNIROUTE_API_KEY", "OmniRoute API key"),
+    ("OPENFIGI_API_KEY", "OpenFIGI API key"),
+    ("CUSTOM_OPENAI_API_KEY", "Custom OpenAI-compatible key"),
 ];
 
 /// One key's presence, never its value.

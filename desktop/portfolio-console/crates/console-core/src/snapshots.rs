@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Datelike, Duration, Local, TimeZone};
 
 /// One observed portfolio value.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +29,116 @@ impl PortfolioSeries {
 
     pub fn latest_demo(&self) -> Option<&EquityPoint> {
         self.demo.last()
+    }
+}
+
+/// Time range offered by the equity chart picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EquityRange {
+    Day,
+    Week,
+    Month,
+    SixMonths,
+    Year,
+    Ytd,
+    All,
+}
+
+impl EquityRange {
+    pub const ALL: [EquityRange; 7] = [
+        EquityRange::Day,
+        EquityRange::Week,
+        EquityRange::Month,
+        EquityRange::SixMonths,
+        EquityRange::Year,
+        EquityRange::Ytd,
+        EquityRange::All,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EquityRange::Day => "1D",
+            EquityRange::Week => "1W",
+            EquityRange::Month => "1M",
+            EquityRange::SixMonths => "6M",
+            EquityRange::Year => "1Y",
+            EquityRange::Ytd => "YTD",
+            EquityRange::All => "MAX",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            EquityRange::Day => "Last 24 hours",
+            EquityRange::Week => "Last 7 days",
+            EquityRange::Month => "Last 30 days",
+            EquityRange::SixMonths => "Last 6 months",
+            EquityRange::Year => "Last 12 months",
+            EquityRange::Ytd => "Year to date",
+            EquityRange::All => "All snapshots",
+        }
+    }
+
+    /// Start of the selected range, or `None` for everything.
+    pub fn cutoff(self, now: DateTime<Local>) -> Option<DateTime<Local>> {
+        match self {
+            EquityRange::Day => Some(now - Duration::days(1)),
+            EquityRange::Week => Some(now - Duration::days(7)),
+            EquityRange::Month => Some(now - Duration::days(30)),
+            EquityRange::SixMonths => Some(now - Duration::days(182)),
+            EquityRange::Year => Some(now - Duration::days(365)),
+            EquityRange::Ytd => {
+                let start =
+                    chrono::NaiveDate::from_ymd_opt(now.year(), 1, 1)?.and_hms_opt(0, 0, 0)?;
+                Local.from_local_datetime(&start).earliest()
+            }
+            EquityRange::All => None,
+        }
+    }
+
+    pub fn filter(self, points: &[EquityPoint], now: DateTime<Local>) -> Vec<&EquityPoint> {
+        match self.cutoff(now) {
+            Some(cutoff) => points.iter().filter(|point| point.at >= cutoff).collect(),
+            None => points.iter().collect(),
+        }
+    }
+}
+
+/// Summary numbers shown under one equity chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesStats {
+    pub first: f64,
+    pub last: f64,
+    pub min: f64,
+    pub max: f64,
+    pub change: f64,
+    pub change_pct: f64,
+}
+
+impl SeriesStats {
+    pub fn from_points(points: &[&EquityPoint]) -> Option<Self> {
+        let first = points.first()?;
+        let last = points.last()?;
+        let mut min = first.equity;
+        let mut max = first.equity;
+        for point in points {
+            min = min.min(point.equity);
+            max = max.max(point.equity);
+        }
+        let change = last.equity - first.equity;
+        let change_pct = if first.equity.abs() > f64::EPSILON {
+            change / first.equity * 100.0
+        } else {
+            0.0
+        };
+        Some(Self {
+            first: first.equity,
+            last: last.equity,
+            min,
+            max,
+            change,
+            change_pct,
+        })
     }
 }
 
@@ -158,6 +268,59 @@ pub fn parse_money(text: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equity_range_filters_points_relative_to_now() {
+        let now = Local
+            .with_ymd_and_hms(2026, 12, 25, 12, 0, 0)
+            .single()
+            .unwrap();
+        let at = |days_ago: i64| EquityPoint {
+            at: now - Duration::days(days_ago),
+            equity: 1000.0,
+        };
+        let points = vec![at(400), at(300), at(180), at(40), at(10), at(3), at(0)];
+        let count = |range: EquityRange| range.filter(&points, now).len();
+        assert_eq!(count(EquityRange::Day), 1);
+        assert_eq!(count(EquityRange::Week), 2);
+        assert_eq!(count(EquityRange::Month), 3);
+        assert_eq!(count(EquityRange::SixMonths), 5);
+        assert_eq!(count(EquityRange::Year), 6);
+        assert_eq!(count(EquityRange::Ytd), 6);
+        assert_eq!(count(EquityRange::All), 7);
+        assert_eq!(EquityRange::All.label(), "MAX");
+    }
+
+    #[test]
+    fn series_stats_compute_change_min_and_max() {
+        let points = [
+            EquityPoint {
+                at: Local::now(),
+                equity: 100.0,
+            },
+            EquityPoint {
+                at: Local::now(),
+                equity: 140.0,
+            },
+            EquityPoint {
+                at: Local::now(),
+                equity: 80.0,
+            },
+            EquityPoint {
+                at: Local::now(),
+                equity: 120.0,
+            },
+        ];
+        let refs: Vec<&EquityPoint> = points.iter().collect();
+        let stats = SeriesStats::from_points(&refs).unwrap();
+        assert_eq!(stats.first, 100.0);
+        assert_eq!(stats.last, 120.0);
+        assert_eq!(stats.min, 80.0);
+        assert_eq!(stats.max, 140.0);
+        assert_eq!(stats.change, 20.0);
+        assert!((stats.change_pct - 20.0).abs() < 1e-9);
+        assert!(SeriesStats::from_points(&[]).is_none());
+    }
 
     #[test]
     fn money_parses_both_decimal_styles() {

@@ -84,12 +84,20 @@ setting any flag to `0` disables it instantly.
 ## Portfolio Console (desktop app)
 
 Rust/egui desktop front end in `desktop/portfolio-console/` (Windows, macOS, Linux):
-dashboard widgets, API-key editor (masked, values never shown), full `portfolio_config.json`
-editor, demo/live equity charts, and a watchdog scheduler you can start/stop from the UI.
+system tray (Open/Hide, watchdog start/stop, reports folder, Quit), per-user autostart
+with normal / maximized / minimized / tray-only startup, single-instance window
+restore, dashboard widgets, live and demo equity charts with a 1D–MAX range picker
+and hover readout (P&L, min/max, snapshots), structured broker / strategy /
+watchlist editors, a masked API-key editor, the full `portfolio_config.json` tree
+editor, runs/news browser, schedule and tools.
 
 | Dashboard | Config |
 |---|---|
 | ![Console dashboard](docs/showcase/console-dashboard.png) | ![Console config](docs/showcase/console-config.png) |
+
+| System & tray | Portfolio |
+|---|---|
+| ![Console system](docs/showcase/console-system.png) | ![Console portfolio](docs/showcase/console-portfolio.png) |
 
 ## Quick Start
 
@@ -456,12 +464,7 @@ portfolio_ai_assistant/
 ├── desktop/portfolio-console/  # Rust desktop app + headless CLI (egui)
 │   ├── crates/console-core/     # UI-free logic (config, schedule, runs, autostart)
 │   ├── crates/console-cli/      # Headless CLI
-│   └── crates/console-app/      # egui front end
-├── standalone/                 # Rust standalone portfolio assistant (invest-standalone)
-│   ├── crates/invest-cli/       # CLI: analyze, portfolio, market, trade, pie, alerts, ...
-│   ├── crates/invest-core/      # Engine library (market data, signals, risk, reports)
-│   ├── config.example.yaml      # Every engine setting
-│   └── README.md                # Build, commands and tests
+│   └── crates/console-app/      # egui front end (sidebar, charts, system tray)
 ├── examples/                   # Anonymized example outputs
 │   ├── github/                 # Example reports, README
 │   └── test_fixture_config.json # Sample config used by offline checks
@@ -494,25 +497,15 @@ portfolio_ai_assistant/
 - `scripts/` contains offline verification and operator tooling, not runtime
   pipeline code.
 
-### Rust standalone app (`standalone/`)
+### Rust CLI + MCP engine (sibling repository)
 
-`standalone/` is the standalone Rust portfolio assistant (CLI + engine) for
-Windows, Linux and macOS. It shares config and data with the Cindy/MCP plugin
-under `%APPDATA%\invest-connector` (Windows) or `~/.config/invest-connector`
-(Linux/macOS), and its source lives in
+The standalone `invest` CLI, the MCP servers (`invest-mcp`, `invest-mcp-http`),
+the local WebUI and the Cindy plugin live in the sibling repository
 [invest-harness-plugins](https://github.com/DracieVajko/invest-harness-plugins).
-
-```bash
-cd standalone
-cargo build --release
-./target/release/invest init      # config + keys in the user profile
-./target/release/invest health
-cargo test --workspace            # 28 tests
-```
-
-Commands: `analyze`, `health`, `portfolio`, `market`, `signals`, `risk`,
-`earnings`, `trade`, `pie`, `alerts`, `news`, `reports`, `config`, `daemon`,
-`init`. See [`standalone/README.md`](standalone/README.md).
+They share their own `invest-core` engine and the `%APPDATA%\invest-connector`
+(Windows) / `~/.config/invest-connector` (Linux, macOS) config and data folder.
+This repository does not vendor that engine; the Python assistant and the Rust
+Portfolio Console here remain self-contained.
 
 ## Agent tooling (TA snapshots, charts, fundamentals, decision log)
 
@@ -997,39 +990,55 @@ py -3.12 scripts/broker_smoke.py --broker alpaca --out smoke_alpaca.json
 
 ## Portfolio Console (Rust desktop app)
 
-`desktop/portfolio-console/` is a small native desktop app (egui, no webview)
-for managing configs and browsing run outputs, plus a headless CLI
-(`console-cli`) built on the same Rust core. It is a sibling of the Python
-CLI, not a replacement.
+`desktop/portfolio-console/` is the native Rust desktop app (egui, no webview)
+for running, configuring and monitoring the portfolio assistant, plus a
+headless CLI (`console-cli`) built on the same Rust core. It is a sibling of
+the Python CLI, not a replacement.
 
 | Tab | Purpose |
 |---|---|
-| Dashboard | Account summary, watchdog PID/next run/log tail |
-| Config | Broker, environment, demo/live accounts, order caps |
+| Dashboard | Live/demo summary tiles, draggable widgets, equity charts, watchdog, activity, digest, log |
+| Portfolio | Large live/demo equity charts (1D/1W/1M/6M/1Y/YTD/MAX, hover P&L/min/max) and snapshot history |
 | Runs | Every text artifact under `reports/`, newest first, with preview |
-| Schedule | Edit `watchdog.json`, start/stop the watchdog |
-| Settings | Python launcher, startup window, app launcher (OS search), autostart at login |
+| News | News artifacts under `reports/ai_context` and `reports/current`, with preview |
+| Schedule | Edit `watchdog.json` (times, days, command, timeout, catch-up), start/stop the watchdog |
+| Tools | Rules editor, training packs, price backfill, key-status check and command output |
+| Config | Broker & execution, strategy & assistant fields, watchlist editor, masked API keys, full JSON tree |
+| System | Startup mode, system tray, launcher (OS search), autostart at login, console settings and paths |
 
 ```cmd
 cd desktop\portfolio-console
 cargo build --release -p console-app
 ```
 
-Settings → **Install launcher** (or `console-cli launcher install`) adds
-Portfolio Console to Windows Start menu / macOS Applications / the Linux app
-menu so typing its name in system search opens the app with the current
-repository path. Settings → **Autostart at login** writes a managed Windows
-`.lnk` startup shortcut, an XDG `.desktop` file for Linux or a macOS
-LaunchAgent plist, with `--repo <repo>` and `--minimized` / `--maximized`
-according to the startup window setting. The settings page shows the entry
-state (`installed` / `update needed`) and the exact command; old Windows
-`.cmd` entries are migrated. The core logic is UI-free and tested headless
-(`cargo test -p console-core`); details in
+**System tray & single instance.** The app registers a tray icon (Windows,
+macOS) whose menu has *Open Portfolio Console*, *Hide window*, *Start
+watchdog*, *Stop watchdog*, *Open reports folder* and *Quit*. Closing the
+window hides it to the tray instead of exiting; left-clicking the tray icon
+toggles it. Launching the app again brings the running window to the front
+instead of starting a second copy. The release build is a GUI-subsystem
+executable, so no console window flashes on Windows. Linux builds without the
+GTK/AppIndicator dependency run without a tray (`--tray` falls back to a
+minimized taskbar window).
+
+**Launcher and startup.** System → *Install launcher* (or
+`console-cli launcher install`) adds Portfolio Console to Windows Start menu /
+macOS Applications / the Linux app menu so typing its name in system search
+opens the app with the current repository path. System → *Start with system*
+writes a managed Windows `.lnk` startup shortcut, an XDG `.desktop` file for
+Linux or a macOS LaunchAgent plist, with `--repo <repo>` and the selected
+startup mode (`normal`, `--maximized`, `--minimized` or `--tray` for hidden
+tray-only startup). The page shows the entry state (`installed` / `update
+needed`) and the exact command; old Windows `.cmd` entries are migrated. Both
+choices, plus *Minimize to tray when closing* and *Show tray icon*, live in the
+gitignored `.portfolio-console.json`. The core logic is UI-free and tested
+headless (`cargo test -p console-core`); details in
 [`desktop/portfolio-console/README.md`](desktop/portfolio-console/README.md).
 
-Measured release footprint on Windows: **~75 MB working set, 0 % idle CPU**
-(OpenGL renderer; the default wgpu renderer used ~274 MB). The app embeds no
-AI model.
+Measured release footprint on Windows (2026-12-25, sidebar UI + tray):
+**~116 MB working set, ~132 MB private, 0 % idle CPU** (OpenGL renderer; the
+default wgpu renderer used ~274 MB; the earlier pre-tray build measured
+74–93 MB). The app embeds no AI model.
 
 The Python CLI got matching commands (`scripts/configure.py`):
 
