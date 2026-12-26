@@ -29,8 +29,9 @@ overwritten. Values you did not touch, and their order in the file, stay.
 Keys are typed into masked fields and go straight to the owner-only secrets
 file. Saved values are never shown again.
 
-A percentage is left out when the value jumped by more than 15 % between two
-reports: that is a deposit, a withdrawal or a demo reset, not a return.
+The result of a period leaves out the deposits and withdrawals the broker
+reports. A percentage is left out when the value still jumped by more than 15 %
+between two reports, for example after a demo reset.
 
 ## Build from source
 

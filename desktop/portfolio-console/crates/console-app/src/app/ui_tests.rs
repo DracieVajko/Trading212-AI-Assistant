@@ -40,6 +40,7 @@ fn report(value: f64, at: &str) -> Value {
         .collect();
     json!({
         "brief_generated_at": at,
+        "account_performance": {"net_deposits_status": "VERIFIED", "net_deposits_eur": 7900.0, "total_deposits_eur": 8500.0, "total_withdrawals_eur": 600.0},
         "snapshot_markdown": format!("| Metric | Value |\n|---|---:|\n| Broker total equity | €{value:.2} |\n\n## Holdings\n| Ticker | Company | Qty | Market Value | Total P&L | P&L % | Weight | Canonical Signal |\n|---|---|---:|---:|---:|---:|---:|---|\n{rows}"),
         "recent_news": {"SPY": [
             {"title": "Example: chip makers lead a quiet session in Europe", "url": "https://example.com/1", "source": "Example News", "published_dt": "2026-12-24T09:30:00+00:00"},
@@ -81,7 +82,13 @@ fn fixture(name: &str) -> Fixture {
         let demo = 50_000.0 - day as f64 * 12.0 + wave * 6.0;
         write(
             &format!("reports/archive/r{day}/portfolio_analysis.json"),
-            report(live, &at).to_string(),
+            {
+                let mut live = report(live, &at);
+                if day < 25 {
+                    live["account_performance"]["net_deposits_eur"] = json!(7500.0);
+                }
+                live.to_string()
+            },
         );
         write(
             &format!("reports/archive/r{day}-demo/portfolio_analysis.json"),

@@ -1345,7 +1345,7 @@ fn describe_next(next: Option<chrono::NaiveDateTime>, now: chrono::NaiveDateTime
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn snapshots_load(reports_dir: &Path) -> PortfolioSeries {
-    console_core::snapshots::load_series(reports_dir, console_core::snapshots::DEFAULT_LIMIT)
+    console_core::snapshots::load_series(reports_dir)
 }
 
 impl eframe::App for ConsoleApp {

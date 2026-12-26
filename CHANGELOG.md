@@ -2,7 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+- Your own money in the live account: paid in, withdrawn, what is left and the
+  profit or loss, on the dashboard, in Portfolio and as a dashed line in the
+  chart.
+
 ### Fixed
+- The periods 1D to MAX showed a random part of the history once more than 120
+  reports were saved. Now the whole history is read.
+- A period starts with the value the account had at its beginning and ends at the
+  latest report, so 1D and 1W also work while automatic runs are stopped.
+- Deposits and withdrawals no longer count as a result of the period, and a demo
+  account is counted from its last reset.
 - The X button did nothing after the hidden window was opened from the Start
   menu. Closing now always hides the window next to the clock.
 - Closing a minimized window (for example from the taskbar) ended the app even

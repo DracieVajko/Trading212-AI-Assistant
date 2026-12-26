@@ -1,7 +1,7 @@
 //! Dashboard and Portfolio: values, positions, automation state.
 
 use console_core::holdings::Holding;
-use console_core::snapshots::has_jump;
+use console_core::snapshots::{has_jump, since_reset};
 
 use super::*;
 use crate::i18n::{tr, trf};
@@ -23,8 +23,10 @@ impl ConsoleApp {
         } else {
             (&self.series.live, "Live account")
         };
-        let now = chrono::Local::now();
-        let visible = self.equity_range.filter(points, now);
+        let mut visible = self.equity_range.filter(points);
+        if demo {
+            visible = since_reset(visible).0;
+        }
         match (points.last(), SeriesStats::from_points(&visible)) {
             (Some(last), Some(stats)) => Tile {
                 label,
@@ -63,13 +65,32 @@ impl ConsoleApp {
         }
     }
 
+    /// The owner's own money in the live account and what became of it.
+    fn paid_tile(&self) -> Option<Tile> {
+        let last = self.series.latest_live()?;
+        let paid = last.paid?;
+        let result = last.result();
+        Some(Tile {
+            label: "Your own money paid in",
+            value: theme::euro(paid.net),
+            note: result
+                .map(|(euro, pct)| {
+                    let text = format!("{} · {}", theme::euro_signed(euro), theme::percent(pct));
+                    trf("result {}", &[&text])
+                })
+                .unwrap_or_default(),
+            color: theme::change(result.map(|(euro, _)| euro).unwrap_or(0.0)),
+        })
+    }
+
     fn tiles(&self) -> Vec<Tile> {
         let now = chrono::Local::now().naive_local();
         let next = self.watchdog.next_run(now);
         let running = self.automation_running();
         let trading = Trading::read(&self.config);
-        vec![
-            self.account_tile(false),
+        let mut tiles = vec![self.account_tile(false)];
+        tiles.extend(self.paid_tile());
+        tiles.extend([
             self.account_tile(true),
             Tile {
                 label: "Next automatic run",
@@ -94,7 +115,8 @@ impl ConsoleApp {
                     theme::muted()
                 },
             },
-        ]
+        ]);
+        tiles
     }
 
     pub(super) fn dashboard(&mut self, ui: &mut egui::Ui) {
@@ -102,7 +124,8 @@ impl ConsoleApp {
 
         let tiles = self.tiles();
         let columns = match ui.available_width() {
-            w if w > 860.0 => 4,
+            w if w > 1000.0 => tiles.len(),
+            w if w > 720.0 => 3,
             w if w > 460.0 => 2,
             _ => 1,
         };
@@ -327,6 +350,7 @@ impl ConsoleApp {
             ui.add_space(4.0);
             charts::equity_charts(ui, &self.series, self.equity_range, 210.0);
         });
+        self.paid_card(ui);
         ui.add_space(12.0);
         theme::card_fill(ui, |ui| {
             theme::section_header(
@@ -343,6 +367,36 @@ impl ConsoleApp {
         theme::card_fill(ui, |ui| {
             theme::section_header(ui, "History", Some("account value in each report"));
             self.history_table(ui);
+        });
+    }
+
+    fn paid_card(&self, ui: &mut egui::Ui) {
+        let Some((last, paid)) = self
+            .series
+            .latest_live()
+            .and_then(|last| Some((last, last.paid?)))
+        else {
+            return;
+        };
+        ui.add_space(12.0);
+        theme::card_fill(ui, |ui| {
+            theme::section_header(
+                ui,
+                "Your own money",
+                Some("live account since it was opened, from the broker's transactions"),
+            );
+            if let Some(value) = paid.deposits {
+                theme::kv(ui, "Paid in", theme::euro(value));
+            }
+            if let Some(value) = paid.withdrawals {
+                theme::kv(ui, "Withdrawn", theme::euro(value));
+            }
+            theme::kv(ui, "Still in the account", theme::euro(paid.net));
+            theme::kv(ui, "Account value now", theme::euro(last.equity));
+            if let Some((euro, pct)) = last.result() {
+                let text = format!("{} · {}", theme::euro_signed(euro), theme::percent(pct));
+                theme::kv(ui, "Profit or loss", text);
+            }
         });
     }
 

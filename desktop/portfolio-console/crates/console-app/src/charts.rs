@@ -3,7 +3,9 @@
 
 use chrono::{DateTime, Local};
 use console_core::runs::{self, RunEntry};
-use console_core::snapshots::{has_jump, EquityPoint, EquityRange, PortfolioSeries, SeriesStats};
+use console_core::snapshots::{
+    has_jump, since_reset, EquityPoint, EquityRange, PortfolioSeries, SeriesStats,
+};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
@@ -34,12 +36,34 @@ pub fn range_picker(ui: &mut egui::Ui, range: &mut EquityRange) -> bool {
 
 /// Two independent equity charts (live and demo each keep their own scale).
 pub fn equity_charts(ui: &mut egui::Ui, series: &PortfolioSeries, range: EquityRange, height: f32) {
-    let now = Local::now();
-    let live = range.filter(&series.live, now);
-    let demo = range.filter(&series.demo, now);
+    let live = range.filter(&series.live);
+    let (demo, reset) = since_reset(range.filter(&series.demo));
     if live.is_empty() && demo.is_empty() {
-        theme::hint(ui, "No data in this period. Choose a longer one.");
+        theme::hint(ui, "No report yet. Press Run analysis to create one.");
         return;
+    }
+    if let Some(first) = series
+        .live
+        .first()
+        .filter(|_| range.is_longer_than(&series.live))
+    {
+        theme::hint(
+            ui,
+            &trf(
+                "The saved history starts on {}, so longer periods look the same.",
+                &[&first.at.format("%d. %m. %Y").to_string()],
+            ),
+        );
+    }
+
+    if let Some(first) = demo.first().filter(|_| reset) {
+        theme::hint(
+            ui,
+            &trf(
+                "The demo account was reset, so it is counted from {}.",
+                &[&first.at.format("%d. %m. %Y").to_string()],
+            ),
+        );
     }
 
     if ui.available_width() > 720.0 {
@@ -147,9 +171,17 @@ pub fn series_chart(
             if jump {
                 theme::hint(ui, "includes a deposit or an account reset");
             }
+            if let Some(added) = stats.added.filter(|added| added.abs() >= 0.01) {
+                let text = if added > 0.0 {
+                    "without {} paid in"
+                } else {
+                    "without {} withdrawn"
+                };
+                theme::hint(ui, &trf(text, &[&theme::euro(added.abs())]));
+            }
             if let (Some(first), Some(last)) = (points.first(), points.last()) {
                 let format = if range == EquityRange::Day {
-                    "%H:%M"
+                    "%d. %m. %H:%M"
                 } else {
                     "%d. %m."
                 };
@@ -168,8 +200,20 @@ pub fn series_chart(
     }
 
     if points.is_empty() {
-        theme::hint(ui, "No data in this period. Choose a longer one.");
+        theme::hint(ui, "No report yet. Press Run analysis to create one.");
         return;
+    }
+    // The paid-in line would flatten the small moves of a day or a week.
+    let paid: Vec<(i64, f64)> = if matches!(range, EquityRange::Day | EquityRange::Week) {
+        Vec::new()
+    } else {
+        points
+            .iter()
+            .filter_map(|p| Some((p.at.timestamp(), p.paid?.net)))
+            .collect()
+    };
+    if !paid.is_empty() {
+        theme::hint(ui, "Dashed line: your own money paid in");
     }
 
     let (response, painter) = ui.allocate_painter(
@@ -187,10 +231,12 @@ pub fn series_chart(
     let min_v = points
         .iter()
         .map(|p| p.equity)
+        .chain(paid.iter().map(|(_, net)| *net))
         .fold(f64::INFINITY, f64::min);
     let max_v = points
         .iter()
         .map(|p| p.equity)
+        .chain(paid.iter().map(|(_, net)| *net))
         .fold(f64::NEG_INFINITY, f64::max);
     let span = (max_v - min_v).max(max_v.abs() * 0.015).max(1.0);
     let lo = if min_v >= 0.0 {
@@ -255,6 +301,23 @@ pub fn series_chart(
         painter.add(Shape::line(screen_points.clone(), Stroke::new(2.0, color)));
     }
 
+    if paid.len() >= 2 {
+        // Steps: the money arrives at once, not gradually.
+        let mut steps = Vec::with_capacity(paid.len() * 2);
+        for (index, (at, net)) in paid.iter().enumerate() {
+            if index > 0 {
+                steps.push(egui::pos2(x_of(*at), y_of(paid[index - 1].1)));
+            }
+            steps.push(egui::pos2(x_of(*at), y_of(*net)));
+        }
+        painter.extend(Shape::dashed_line(
+            &steps,
+            Stroke::new(1.5, theme::ink_soft()),
+            6.0,
+            4.0,
+        ));
+    }
+
     // Min and max markers.
     if let Some((index, point)) = points.iter().enumerate().max_by(|a, b| {
         a.1.equity
@@ -301,7 +364,7 @@ pub fn series_chart(
 
     // X labels: first and last timestamp.
     let date_format = if range == EquityRange::Day {
-        "%H:%M"
+        "%d. %m. %H:%M"
     } else {
         "%d. %m."
     };
@@ -348,13 +411,19 @@ pub fn series_chart(
             painter.circle_filled(pos, 4.0, color);
             painter.circle_stroke(pos, 5.0, Stroke::new(1.5, theme::bg()));
 
-            let change = point.equity - points[0].equity;
-            let text = format!(
+            // The same result as in the summary, up to this report.
+            let change =
+                point.equity - points[0].equity - point.added_since(points[0]).unwrap_or(0.0);
+            let mut text = format!(
                 "{}\n{}   {}",
                 point.at.format("%d. %m. %Y %H:%M"),
                 theme::euro(point.equity),
                 theme::euro_signed(change)
             );
+            if let Some(paid) = point.paid {
+                text.push('\n');
+                text.push_str(&trf("paid in {}", &[&theme::euro(paid.net)]));
+            }
             let galley = painter.layout(
                 text,
                 FontId::proportional(12.5),
