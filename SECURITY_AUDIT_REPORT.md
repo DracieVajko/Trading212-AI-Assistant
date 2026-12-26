@@ -164,3 +164,19 @@ Static scanners only - no active exploitation; `PUSH=no` (local commit only).
   re-rendered headlessly.
 - Clippy could not run on this host (toolchain mismatch); desloppify subjective review was not
   attempted (needs the batch review runner).
+
+## Re-check 2026-12-26 (version 0.2.0)
+
+| Tool | Scope | Result |
+|---|---|---|
+| Gitleaks | working folder; all 286 commits | no leaks; 6 matches in history, all are setting names (for example the name of a key variable), not values |
+| Semgrep (python, security-audit, github-actions) | 311 files | 0 findings |
+| Trivy | requirements, Cargo.lock, secrets, configuration | 0 findings |
+| OSV-Scanner | requirements.txt, Cargo.lock | no fixable vulnerability; Pillow GHSA-rr9w-vmjp-9cg9 (medium, no fix yet, needs a crafted image and ImageMath, which this project does not use on foreign images); 5 crates marked unmaintained (chrono, ttf-parser, zbus/zvariant) |
+
+New in this version: the app updater (HTTPS only, GitHub release of this
+repository only, SHA-256 check, unsafe paths and links refused; releases are not
+signed) and forced-off live order flags for commands started by a button.
+
+Privacy note: pictures committed before 0.2.0 showed real portfolio values. They
+were replaced with invented data, but older commits still contain them.

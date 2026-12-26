@@ -1,7 +1,7 @@
 # Portfolio AI Assistant
 
 A local-first portfolio monitoring, AI-assisted investment research and guarded
-execution tool for personal accounts. Deterministic Python does every
+execution tool for personal accounts, with a desktop app. Deterministic Python does every
 calculation; a local LLM (Unsloth Desktop / LM Studio / Ollama, with optional
 cloud fallback) writes the interpretation. Broker data comes from the Trading
 212 API.
@@ -83,23 +83,53 @@ setting any flag to `0` disables it instantly.
 
 ## Portfolio Console (desktop app)
 
-Rust/egui desktop front end in `desktop/portfolio-console/` (Windows, macOS, Linux):
-system tray (Open/Hide, watchdog start/stop, reports folder, Quit), per-user autostart
-with normal / maximized / minimized / tray-only startup, single-instance window
-restore, dashboard widgets, live and demo equity charts with a 1D–MAX range picker
-and hover readout (P&L, min/max, snapshots), structured broker / strategy /
-watchlist editors, a masked API-key editor, the full `portfolio_config.json` tree
-editor, runs/news browser, schedule and tools.
+A native app for Windows, macOS and Linux: account value and positions, reports
+as readable text, news, the schedule for automatic runs, order limits and keys.
+English and Slovak, light and dark theme, five accent colours. It can stay next
+to the clock and start when you sign in. Details:
+[`desktop/portfolio-console/README.md`](desktop/portfolio-console/README.md).
 
-| Dashboard | Config |
+The pictures show invented data.
+
+| Dashboard | Settings |
 |---|---|
-| ![Console dashboard](docs/showcase/console-dashboard.png) | ![Console config](docs/showcase/console-config.png) |
+| ![Dashboard](docs/showcase/console-dashboard.png) | ![Settings](docs/showcase/console-config.png) |
 
-| System & tray | Portfolio |
+| Portfolio | App page in Slovak, light theme |
 |---|---|
-| ![Console system](docs/showcase/console-system.png) | ![Console portfolio](docs/showcase/console-portfolio.png) |
+| ![Portfolio](docs/showcase/console-portfolio.png) | ![App page](docs/showcase/console-system.png) |
 
-## Quick Start
+## Install (no building)
+
+1. Install [Python 3.12](https://www.python.org/downloads/). On Windows keep the
+   *py launcher* option ticked.
+2. Download the archive for your system from
+   [Releases](https://github.com/DracieVajko/Trading212-AI-Assistant/releases/latest)
+   and unpack it where you want to keep it. Do not run it from inside the ZIP.
+
+   | System | File | Start |
+   |---|---|---|
+   | Windows 10/11 | `portfolio-ai-windows-x86_64.zip` | `Portfolio Console.exe` |
+   | macOS, Apple chip | `portfolio-ai-macos-aarch64.tar.gz` | `portfolio-console` |
+   | macOS, Intel | `portfolio-ai-macos-x86_64.tar.gz` | `portfolio-console` |
+   | Linux, PC | `portfolio-ai-linux-x86_64.tar.gz` | `./portfolio-console` |
+   | Linux, ARM | `portfolio-ai-linux-aarch64.tar.gz` | `./portfolio-console` |
+
+3. The app shows a short checklist: install the analysis components, create the
+   settings file, add your broker and AI keys. Then press **Run analysis**.
+
+The downloads are not signed. Windows SmartScreen may ask for *More info → Run
+anyway*; on macOS allow the app in *System Settings → Privacy & Security*. Each
+archive has a `.sha256` file to compare with.
+
+**Update:** App → Updates → *Check for updates* → *Update now*. The download is
+checked against its published checksum, and settings, keys, reports and history
+stay. A copy made with `git clone` is updated with `git pull` instead.
+
+**Remove:** turn off *Start when I sign in*, press *Remove from search*, then
+delete the folder. Your keys and reports are inside it.
+
+## Quick Start (command line)
 
 Two entry points (cmd and sh wrappers around the same Python CLIs):
 - `run.bat` / `run.sh` – manual runs; `menu` lists the options (full report, automated pipeline, live, T212 analysis/export)
@@ -988,57 +1018,11 @@ bug, attach the read-only probe output (counts and field names only, no values):
 py -3.12 scripts/broker_smoke.py --broker alpaca --out smoke_alpaca.json
 ```
 
-## Portfolio Console (Rust desktop app)
+## Command line next to the desktop app
 
-`desktop/portfolio-console/` is the native Rust desktop app (egui, no webview)
-for running, configuring and monitoring the portfolio assistant, plus a
-headless CLI (`console-cli`) built on the same Rust core. It is a sibling of
-the Python CLI, not a replacement.
-
-| Tab | Purpose |
-|---|---|
-| Dashboard | Live/demo summary tiles, draggable widgets, equity charts, watchdog, activity, digest, log |
-| Portfolio | Large live/demo equity charts (1D/1W/1M/6M/1Y/YTD/MAX, hover P&L/min/max) and snapshot history |
-| Runs | Every text artifact under `reports/`, newest first, with preview |
-| News | News artifacts under `reports/ai_context` and `reports/current`, with preview |
-| Schedule | Edit `watchdog.json` (times, days, command, timeout, catch-up), start/stop the watchdog |
-| Tools | Rules editor, training packs, price backfill, key-status check and command output |
-| Config | Broker & execution, strategy & assistant fields, watchlist editor, masked API keys, full JSON tree |
-| System | Startup mode, system tray, launcher (OS search), autostart at login, console settings and paths |
-
-```cmd
-cd desktop\portfolio-console
-cargo build --release -p console-app
-```
-
-**System tray & single instance.** The app registers a tray icon (Windows,
-macOS) whose menu has *Open Portfolio Console*, *Hide window*, *Start
-watchdog*, *Stop watchdog*, *Open reports folder* and *Quit*. Closing the
-window hides it to the tray instead of exiting; left-clicking the tray icon
-toggles it. Launching the app again brings the running window to the front
-instead of starting a second copy. The release build is a GUI-subsystem
-executable, so no console window flashes on Windows. Linux builds without the
-GTK/AppIndicator dependency run without a tray (`--tray` falls back to a
-minimized taskbar window).
-
-**Launcher and startup.** System → *Install launcher* (or
-`console-cli launcher install`) adds Portfolio Console to Windows Start menu /
-macOS Applications / the Linux app menu so typing its name in system search
-opens the app with the current repository path. System → *Start with system*
-writes a managed Windows `.lnk` startup shortcut, an XDG `.desktop` file for
-Linux or a macOS LaunchAgent plist, with `--repo <repo>` and the selected
-startup mode (`normal`, `--maximized`, `--minimized` or `--tray` for hidden
-tray-only startup). The page shows the entry state (`installed` / `update
-needed`) and the exact command; old Windows `.cmd` entries are migrated. Both
-choices, plus *Minimize to tray when closing* and *Show tray icon*, live in the
-gitignored `.portfolio-console.json`. The core logic is UI-free and tested
-headless (`cargo test -p console-core`); details in
+The app itself is described in
 [`desktop/portfolio-console/README.md`](desktop/portfolio-console/README.md).
-
-Measured release footprint on Windows (2026-12-25, sidebar UI + tray):
-**~116 MB working set, ~132 MB private, 0 % idle CPU** (OpenGL renderer; the
-default wgpu renderer used ~274 MB; the earlier pre-tray build measured
-74–93 MB). The app embeds no AI model.
+Its core also has a headless CLI (`console-cli`).
 
 The Python CLI got matching commands (`scripts/configure.py`):
 

@@ -157,7 +157,7 @@ def show() -> int:
     print(f"broker: {settings.get('broker', 'alpaca')}")
     print(f"environment: {settings.get('broker_environment', 'paper')}")
     print(f"demo account: {_flag(execution.get('demo_enabled'), True)}")
-    print(f"live account: {_flag(execution.get('live_enabled'), True)}")
+    print(f"live account: {_flag(execution.get('live_enabled'), False)}")
     print(f"max order EUR: {execution.get('max_order_eur', '(default 50)')}")
     print(f"max sell EUR: {execution.get('max_sell_eur', '(default 100)')}")
     print(f"watchlist: {', '.join(_watchlist(settings)) or '(empty)'}")

@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+### Added
+- Ready-to-use downloads for Windows, macOS (Apple, Intel) and Linux (x86_64,
+  ARM) with checksums, and an updater in the app.
+- Portfolio Console: positions table, reports as formatted text, readable
+  headlines, *Run analysis* button, first-run checklist, Slovak and English,
+  light and dark theme, five accent colours, text size, reduced motion.
+- Windows program icon and version details; new app icon.
+
+### Fixed
+- Settings form lost changes on the next frame, so order limits, the live
+  switch, strategy and watchlist could not be saved reliably.
+- Shown defaults now match the engine (live orders off, 2 orders a day, 100 %
+  largest sale). Fields and modes the engine never read were removed.
+- Percentages no longer count deposits or demo resets as profit.
+- Chart area was filled wrongly; saving no longer reorders the settings file.
+- `configure.py show` reported the live account as on when it was not set.
+
+### Changed
+- The app forces live order flags off for everything a button starts.
+- Documentation pictures use invented data.
+
+## [Before 0.2.0]
+
 ### Added
 - Portfolio Console app launchers: Settings → Install launcher (and
   `console-cli launcher install|remove|status`) registers a Start menu

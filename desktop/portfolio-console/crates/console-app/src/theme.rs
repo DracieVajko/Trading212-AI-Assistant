@@ -1,104 +1,264 @@
-//! Design system for the console: colour tokens, spacing and small reusable
-//! widgets so every screen looks and behaves the same.
+//! Design system for the console: themes, spacing and small reusable widgets so
+//! every screen looks and behaves the same.
 //!
-//! The visual language follows the OpenDesign manuscript: deep slate canvas,
-//! a narrow navigation rail, rounded cards, emerald accents and quiet borders.
+//! Colours are looked up at paint time ([`ink`], [`surface`], ...), so changing
+//! the theme or the accent takes effect immediately on every screen.
+
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontId, Margin, RichText, Sense, Stroke, StrokeKind, TextStyle,
-    Vec2,
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, RichText,
+    Sense, Stroke, StrokeKind, TextStyle, Vec2,
 };
 
+use crate::i18n::tr;
+
 // ------------------------------------------------------------- palette ---
-pub const BG: Color32 = Color32::from_rgb(10, 15, 18);
-pub const SIDEBAR_BG: Color32 = Color32::from_rgb(11, 17, 20);
-pub const SURFACE: Color32 = Color32::from_rgb(17, 24, 28);
-pub const SURFACE_ALT: Color32 = Color32::from_rgb(22, 31, 36);
-pub const SURFACE_HOVER: Color32 = Color32::from_rgb(28, 40, 46);
-pub const BORDER: Color32 = Color32::from_rgb(34, 48, 56);
-pub const BORDER_STRONG: Color32 = Color32::from_rgb(46, 64, 73);
-pub const INK: Color32 = Color32::from_rgb(233, 242, 239);
-pub const INK_SOFT: Color32 = Color32::from_rgb(179, 196, 192);
-pub const MUTED: Color32 = Color32::from_rgb(127, 148, 143);
-pub const ACCENT: Color32 = Color32::from_rgb(63, 216, 180);
-pub const ACCENT_DIM: Color32 = Color32::from_rgb(29, 107, 92);
-pub const ACCENT_BG: Color32 = Color32::from_rgb(19, 43, 41);
-pub const OK: Color32 = Color32::from_rgb(95, 211, 191);
-pub const WARN: Color32 = Color32::from_rgb(242, 193, 78);
-pub const ERR: Color32 = Color32::from_rgb(255, 138, 128);
-pub const INPUT_BG: Color32 = Color32::from_rgb(12, 19, 22);
-pub const TERMINAL_BG: Color32 = Color32::from_rgb(8, 13, 15);
-pub const TERMINAL_INK: Color32 = Color32::from_rgb(159, 182, 177);
+static DARK: AtomicBool = AtomicBool::new(true);
+static ACCENT_INDEX: AtomicU8 = AtomicU8::new(0);
+static CALM: AtomicBool = AtomicBool::new(false);
 
-pub const RADIUS_CARD: u8 = 14;
-pub const RADIUS_CTRL: u8 = 8;
-pub const SIDEBAR_WIDTH: f32 = 218.0;
+/// Accent choices: id, label, colour on dark, colour on light. Both variants
+/// keep at least 4.5:1 contrast with their background (checked by a test).
+pub const ACCENTS: &[(&str, &str, [u8; 3], [u8; 3])] = &[
+    ("emerald", "Emerald", [63, 216, 180], [6, 112, 88]),
+    ("blue", "Blue", [122, 170, 255], [29, 91, 200]),
+    ("violet", "Violet", [183, 155, 255], [105, 65, 198]),
+    ("amber", "Amber", [245, 186, 84], [138, 84, 0]),
+    ("rose", "Rose", [255, 143, 171], [181, 36, 84]),
+];
 
-/// Apply the console look (dark, dense but airy) to the whole context.
+/// Select the palette used from now on.
+pub fn select(dark: bool, accent: &str, calm: bool) {
+    let index = ACCENTS.iter().position(|a| a.0 == accent).unwrap_or(0);
+    DARK.store(dark, Ordering::Relaxed);
+    ACCENT_INDEX.store(index as u8, Ordering::Relaxed);
+    CALM.store(calm, Ordering::Relaxed);
+}
+
+pub fn is_dark() -> bool {
+    DARK.load(Ordering::Relaxed)
+}
+
+/// True when the user asked for less motion.
+pub fn calm() -> bool {
+    CALM.load(Ordering::Relaxed)
+}
+
+fn pick(dark: [u8; 3], light: [u8; 3]) -> Color32 {
+    let [r, g, b] = if is_dark() { dark } else { light };
+    Color32::from_rgb(r, g, b)
+}
+
+/// Blend two opaque colours; `t` = 0 gives `a`, 1 gives `b`.
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let one = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(one(a.r(), b.r()), one(a.g(), b.g()), one(a.b(), b.b()))
+}
+
+pub fn bg() -> Color32 {
+    pick([15, 18, 20], [246, 247, 247])
+}
+pub fn sidebar_bg() -> Color32 {
+    pick([19, 23, 26], [237, 240, 240])
+}
+pub fn surface() -> Color32 {
+    pick([24, 29, 32], [255, 255, 255])
+}
+pub fn surface_alt() -> Color32 {
+    pick([32, 38, 42], [241, 244, 244])
+}
+pub fn surface_hover() -> Color32 {
+    pick([41, 49, 54], [230, 235, 235])
+}
+pub fn border() -> Color32 {
+    pick([45, 53, 58], [217, 223, 223])
+}
+pub fn border_strong() -> Color32 {
+    pick([78, 90, 97], [160, 171, 172])
+}
+pub fn ink() -> Color32 {
+    pick([236, 240, 241], [21, 28, 30])
+}
+pub fn ink_soft() -> Color32 {
+    pick([200, 209, 211], [54, 66, 69])
+}
+pub fn muted() -> Color32 {
+    pick([152, 165, 169], [88, 101, 104])
+}
+pub fn accent() -> Color32 {
+    let entry = ACCENTS[ACCENT_INDEX.load(Ordering::Relaxed) as usize % ACCENTS.len()];
+    pick(entry.2, entry.3)
+}
+/// Text and icons drawn on top of [`accent`].
+pub fn on_accent() -> Color32 {
+    pick([10, 18, 18], [255, 255, 255])
+}
+pub fn accent_dim() -> Color32 {
+    mix(surface(), accent(), 0.45)
+}
+pub fn accent_bg() -> Color32 {
+    mix(surface(), accent(), 0.14)
+}
+pub fn ok() -> Color32 {
+    pick([92, 211, 143], [16, 116, 62])
+}
+pub fn warn() -> Color32 {
+    pick([242, 193, 78], [139, 86, 0])
+}
+pub fn err() -> Color32 {
+    pick([255, 138, 128], [186, 40, 34])
+}
+pub fn input_bg() -> Color32 {
+    pick([18, 22, 25], [255, 255, 255])
+}
+pub fn terminal_bg() -> Color32 {
+    pick([12, 15, 17], [247, 249, 249])
+}
+pub fn terminal_ink() -> Color32 {
+    pick([184, 199, 203], [48, 60, 63])
+}
+
+/// Colour of a change: profit, loss or neither.
+pub fn change(value: f64) -> Color32 {
+    if value > 0.0 {
+        ok()
+    } else if value < 0.0 {
+        err()
+    } else {
+        muted()
+    }
+}
+
+pub const RADIUS_CARD: u8 = 12;
+pub const RADIUS_CTRL: u8 = 7;
+pub const SIDEBAR_WIDTH: f32 = 212.0;
+
+/// Semi-bold face for headings and figures.
+pub fn semibold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
+/// Large figure or page title.
+pub fn title(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text)
+        .font(FontId::new(size, semibold()))
+        .color(ink())
+}
+
+/// Use the operating system's interface font when it exists; the built-in font
+/// stays as the fallback for missing glyphs and for systems without it.
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let candidates: [(&str, &[&str]); 2] = [
+        (
+            "ui-regular",
+            &[
+                "C:\\Windows\\Fonts\\segoeui.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/System/Library/Fonts/Supplemental/Arial.ttf",
+            ],
+        ),
+        (
+            "ui-semibold",
+            &[
+                "C:\\Windows\\Fonts\\seguisb.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-SemiBold.ttf",
+                "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            ],
+        ),
+    ];
+    let mut semibold_chain = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (name, paths) in candidates {
+        let Some(bytes) = paths.iter().find_map(|path| std::fs::read(path).ok()) else {
+            continue;
+        };
+        fonts
+            .font_data
+            .insert(name.to_string(), FontData::from_owned(bytes).into());
+        if name == "ui-regular" {
+            fonts
+                .families
+                .entry(FontFamily::Proportional)
+                .or_default()
+                .insert(0, name.to_string());
+        }
+        semibold_chain.insert(0, name.to_string());
+    }
+    fonts.families.insert(semibold(), semibold_chain);
+    ctx.set_fonts(fonts);
+}
+
+/// Load fonts once at start; [`apply`] handles everything that can change.
 pub fn install(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = BG;
-    visuals.window_fill = SURFACE;
-    visuals.extreme_bg_color = TERMINAL_BG;
-    visuals.faint_bg_color = SURFACE_ALT;
-    visuals.override_text_color = Some(INK);
-    visuals.hyperlink_color = ACCENT;
-    visuals.window_stroke = Stroke::new(1.0, BORDER);
+    install_fonts(ctx);
+    apply(ctx);
+}
+
+/// Push the current palette into egui's own widgets.
+pub fn apply(ctx: &egui::Context) {
+    let mut visuals = if is_dark() {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.panel_fill = bg();
+    visuals.window_fill = surface();
+    visuals.extreme_bg_color = input_bg();
+    visuals.faint_bg_color = surface_alt();
+    visuals.override_text_color = Some(ink());
+    visuals.hyperlink_color = accent();
+    visuals.window_stroke = Stroke::new(1.0, border());
     visuals.window_corner_radius = CornerRadius::same(RADIUS_CARD);
     visuals.menu_corner_radius = CornerRadius::same(10);
 
-    visuals.widgets.noninteractive.bg_fill = SURFACE;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, INK);
-
-    visuals.widgets.inactive.bg_fill = SURFACE_ALT;
-    visuals.widgets.inactive.weak_bg_fill = SURFACE_ALT;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, INK_SOFT);
-
-    visuals.widgets.hovered.bg_fill = SURFACE_HOVER;
-    visuals.widgets.hovered.weak_bg_fill = SURFACE_HOVER;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, INK);
-
-    visuals.widgets.active.bg_fill = ACCENT_DIM;
-    visuals.widgets.active.weak_bg_fill = ACCENT_DIM;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
-
-    visuals.selection.bg_fill = ACCENT_BG;
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
-
-    for widget in [
-        &mut visuals.widgets.inactive,
-        &mut visuals.widgets.hovered,
-        &mut visuals.widgets.active,
-        &mut visuals.widgets.open,
-        &mut visuals.widgets.noninteractive,
+    let widgets = &mut visuals.widgets;
+    for (state, fill, edge, text) in [
+        (&mut widgets.noninteractive, surface(), border(), ink()),
+        (&mut widgets.inactive, surface_alt(), border(), ink_soft()),
+        (
+            &mut widgets.hovered,
+            surface_hover(),
+            border_strong(),
+            ink(),
+        ),
+        (&mut widgets.active, accent_dim(), accent(), ink()),
+        (&mut widgets.open, surface_hover(), border_strong(), ink()),
     ] {
-        widget.corner_radius = CornerRadius::same(RADIUS_CTRL);
+        state.bg_fill = fill;
+        state.weak_bg_fill = fill;
+        state.bg_stroke = Stroke::new(1.0, edge);
+        state.fg_stroke = Stroke::new(1.2, text);
+        state.corner_radius = CornerRadius::same(RADIUS_CTRL);
+        state.expansion = 0.0;
     }
-    ctx.set_visuals(visuals.clone());
+    visuals.selection.bg_fill = mix(surface(), accent(), 0.28);
+    visuals.selection.stroke = Stroke::new(1.5, accent());
 
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style.spacing.item_spacing = Vec2::new(10.0, 8.0);
-    style.spacing.button_padding = Vec2::new(11.0, 5.0);
-    style.spacing.interact_size.y = 26.0;
-    style
-        .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(18.0));
-    style
-        .text_styles
-        .insert(TextStyle::Body, FontId::proportional(13.0));
-    style
-        .text_styles
-        .insert(TextStyle::Button, FontId::proportional(12.5));
-    style
-        .text_styles
-        .insert(TextStyle::Monospace, FontId::monospace(11.5));
-    style
-        .text_styles
-        .insert(TextStyle::Small, FontId::proportional(11.0));
+    style.spacing.button_padding = Vec2::new(12.0, 6.0);
+    style.spacing.interact_size.y = 30.0;
+    style.spacing.scroll = egui::style::ScrollStyle::solid();
+    style.spacing.scroll.bar_width = 8.0;
+    style.animation_time = if calm() { 0.0 } else { 0.16 };
+    for (kind, font) in [
+        (TextStyle::Heading, FontId::new(20.0, semibold())),
+        (TextStyle::Body, FontId::proportional(14.0)),
+        (TextStyle::Button, FontId::proportional(13.5)),
+        (TextStyle::Monospace, FontId::monospace(12.5)),
+        (TextStyle::Small, FontId::proportional(12.0)),
+    ] {
+        style.text_styles.insert(kind, font);
+    }
     style.visuals = visuals;
     ctx.set_style_of(egui::Theme::Dark, style.clone());
     ctx.set_style_of(egui::Theme::Light, style);
@@ -118,31 +278,9 @@ pub fn card_with_margin<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     egui::Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
+        .fill(surface())
+        .stroke(Stroke::new(1.0, border()))
         .corner_radius(CornerRadius::same(RADIUS_CARD))
-        .inner_margin(Margin::same(margin))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            add(ui)
-        })
-        .inner
-}
-
-/// Quiet card used for previews and secondary blocks.
-pub fn panel<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    panel_with_margin(ui, 11, add)
-}
-
-pub fn panel_with_margin<R>(
-    ui: &mut egui::Ui,
-    margin: i8,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    egui::Frame::new()
-        .fill(SURFACE_ALT)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(RADIUS_CTRL))
         .inner_margin(Margin::same(margin))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -154,29 +292,12 @@ pub fn panel_with_margin<R>(
 /// Section title with an optional muted caption, used at the top of every card.
 pub fn section_header(ui: &mut egui::Ui, title: &str, caption: Option<&str>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).size(14.0).strong().color(INK));
+        ui.label(self::title(tr(title), 16.0));
         if let Some(caption) = caption {
-            ui.label(RichText::new(caption).size(11.0).color(MUTED));
+            ui.label(RichText::new(tr(caption)).size(12.5).color(muted()));
         }
     });
     ui.add_space(4.0);
-}
-
-/// Small uppercase label for a value shown below it.
-pub fn stat(ui: &mut egui::Ui, label: &str, value: impl Into<String>, hint: Option<&str>) {
-    let value: String = value.into();
-    ui.vertical(|ui| {
-        ui.label(
-            RichText::new(label.to_uppercase())
-                .size(10.0)
-                .color(MUTED)
-                .strong(),
-        );
-        ui.label(RichText::new(value).size(18.0).strong().color(INK));
-        if let Some(hint) = hint {
-            ui.label(RichText::new(hint).size(10.5).color(MUTED));
-        }
-    });
 }
 
 /// A compact coloured status chip.
@@ -187,7 +308,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
         .corner_radius(CornerRadius::same(99))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(10.5).strong().color(color));
+            ui.label(RichText::new(tr(text)).size(12.0).color(color));
         });
 }
 
@@ -202,7 +323,7 @@ pub fn pill_dot(ui: &mut egui::Ui, text: &str, color: Color32) {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(6.0, 6.0), Sense::hover());
                 ui.painter().circle_filled(rect.center(), 3.0, color);
-                ui.label(RichText::new(text).size(10.5).strong().color(color));
+                ui.label(RichText::new(tr(text)).size(12.0).color(color));
             });
         });
 }
@@ -212,16 +333,16 @@ pub fn pill_dot(ui: &mut egui::Ui, text: &str, color: Color32) {
 pub fn kv(ui: &mut egui::Ui, key: &str, value: impl Into<String>) {
     let value: String = value.into();
     if value.chars().count() > 42 {
-        ui.label(RichText::new(key).size(11.0).color(MUTED));
+        ui.label(RichText::new(tr(key)).size(12.5).color(muted()));
         ui.add(
-            egui::Label::new(RichText::new(&value).size(11.5).color(INK_SOFT))
+            egui::Label::new(RichText::new(&value).size(13.0).color(ink_soft()))
                 .wrap_mode(egui::TextWrapMode::Wrap),
         );
     } else {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(key).size(11.5).color(MUTED));
+            ui.label(RichText::new(tr(key)).size(13.0).color(muted()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(value).size(12.0).color(INK_SOFT));
+                ui.label(RichText::new(value).size(13.5).color(ink_soft()));
             });
         });
     }
@@ -230,30 +351,24 @@ pub fn kv(ui: &mut egui::Ui, key: &str, value: impl Into<String>) {
 
 /// Muted helper line.
 pub fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(11.0).color(MUTED));
+    ui.add(
+        egui::Label::new(RichText::new(tr(text)).size(12.5).color(muted()))
+            .wrap_mode(egui::TextWrapMode::Wrap),
+    );
 }
 
-/// Thin dashed divider that reads as quiet as the design's hairline rows.
+/// Thin divider between rows.
 pub fn separator(ui: &mut egui::Ui) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 5.0), Sense::hover());
-    let y = rect.center().y;
-    let mut x = rect.left();
-    let right = rect.right();
-    let stroke = Stroke::new(1.0, BORDER.gamma_multiply(0.7));
-    while x < right {
-        let end = (x + 4.0).min(right);
-        ui.painter()
-            .line_segment([egui::pos2(x, y), egui::pos2(end, y)], stroke);
-        x += 7.0;
-    }
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
+    ui.painter()
+        .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, border()));
 }
 
 /// Monospace preview block with a fixed height.
 pub fn preview(ui: &mut egui::Ui, id: &str, text: &str, height: f32) {
     egui::Frame::new()
-        .fill(TERMINAL_BG)
-        .stroke(Stroke::new(1.0, BORDER))
+        .fill(terminal_bg())
+        .stroke(Stroke::new(1.0, border()))
         .corner_radius(CornerRadius::same(RADIUS_CTRL))
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
@@ -266,8 +381,8 @@ pub fn preview(ui: &mut egui::Ui, id: &str, text: &str, height: f32) {
                         egui::Label::new(
                             RichText::new(text)
                                 .monospace()
-                                .size(11.0)
-                                .color(TERMINAL_INK),
+                                .size(12.5)
+                                .color(terminal_ink()),
                         )
                         .wrap_mode(egui::TextWrapMode::Extend),
                     );
@@ -279,22 +394,26 @@ pub fn preview(ui: &mut egui::Ui, id: &str, text: &str, height: f32) {
 pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
         egui::Button::new(
-            RichText::new(label)
-                .size(12.0)
-                .strong()
-                .color(Color32::from_rgb(4, 18, 15)),
+            RichText::new(tr(label))
+                .font(FontId::new(13.5, semibold()))
+                .color(on_accent()),
         )
-        .fill(ACCENT)
-        .stroke(Stroke::new(1.0, ACCENT)),
+        .fill(accent())
+        .stroke(Stroke::new(1.0, accent())),
     )
 }
 
 /// Secondary button (surface with a visible border).
 pub fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(label).size(12.0).strong().color(INK_SOFT))
-            .fill(SURFACE_ALT)
-            .stroke(Stroke::new(1.0, BORDER)),
+        egui::Button::new(
+            RichText::new(tr(label))
+                .size(13.5)
+                .strong()
+                .color(ink_soft()),
+        )
+        .fill(surface_alt())
+        .stroke(Stroke::new(1.0, border())),
     )
 }
 
@@ -302,15 +421,15 @@ pub fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
     let (fill, stroke, color) = if selected {
         (
-            ACCENT_BG,
-            Stroke::new(1.0, ACCENT.gamma_multiply(0.45)),
-            ACCENT,
+            accent_bg(),
+            Stroke::new(1.0, accent().gamma_multiply(0.45)),
+            accent(),
         )
     } else {
-        (SURFACE_ALT, Stroke::new(1.0, BORDER), MUTED)
+        (surface_alt(), Stroke::new(1.0, border()), muted())
     };
     ui.add(
-        egui::Button::new(RichText::new(label).size(10.5).strong().color(color))
+        egui::Button::new(RichText::new(tr(label)).size(12.0).strong().color(color))
             .fill(fill)
             .stroke(stroke)
             .min_size(Vec2::new(0.0, 22.0)),
@@ -324,17 +443,15 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         *on = !*on;
         response.mark_changed();
     }
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, ""));
     let t = ui.ctx().animate_bool_responsive(response.id, *on);
     if ui.is_rect_visible(rect) {
-        let bg = if *on {
-            ACCENT.gamma_multiply(0.22)
+        let bg = mix(surface_hover(), accent(), t);
+        let border = if response.has_focus() {
+            ink()
         } else {
-            Color32::from_rgb(37, 52, 59)
-        };
-        let border = if *on {
-            ACCENT.gamma_multiply(0.55)
-        } else {
-            BORDER_STRONG
+            mix(border_strong(), accent(), t)
         };
         let radius = rect.height() / 2.0;
         ui.painter().rect(
@@ -348,31 +465,241 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         let left = rect.left() + 3.0 + knob_radius;
         let right = rect.right() - 3.0 - knob_radius;
         let center = egui::pos2(egui::lerp(left..=right, t), rect.center().y);
-        let knob = if *on { ACCENT } else { INK_SOFT };
+        let knob = mix(ink_soft(), on_accent(), t);
         ui.painter().circle_filled(center, knob_radius, knob);
     }
     response
 }
 
-/// Label + description on the left, switch on the right.
+/// Label + description on the left, switch on the right. The whole row is
+/// named after the label for screen readers.
 pub fn toggle_row(ui: &mut egui::Ui, title: &str, description: &str, on: &mut bool) -> bool {
     let mut changed = false;
+    let text_width = (ui.available_width() - 56.0).max(80.0);
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(RichText::new(title).size(12.5).strong().color(INK_SOFT));
-            ui.label(RichText::new(description).size(10.5).color(MUTED));
-        });
+        let text = ui
+            .allocate_ui_with_layout(
+                Vec2::new(text_width, 20.0),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    let label = egui::Label::new(tr(title)).wrap_mode(egui::TextWrapMode::Wrap);
+                    let label = ui.add(label);
+                    if !description.is_empty() {
+                        hint(ui, description);
+                    }
+                    label
+                },
+            )
+            .inner;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            changed = switch(ui, on).changed();
+            changed = switch(ui, on).labelled_by(text.id).changed();
         });
     });
-    separator(ui);
+    ui.add_space(6.0);
     changed
+}
+
+/// Label above a control.
+pub fn field(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(tr(text)).size(13.0).color(muted()));
+}
+
+pub fn error(ui: &mut egui::Ui, text: &str) {
+    ui.add(
+        egui::Label::new(RichText::new(tr(text)).size(13.0).color(err()))
+            .wrap_mode(egui::TextWrapMode::Wrap),
+    );
+}
+
+/// Button for actions that can cost money or data.
+pub fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let text = RichText::new(tr(label))
+        .font(FontId::new(13.5, semibold()))
+        .color(if is_dark() {
+            Color32::from_rgb(40, 8, 6)
+        } else {
+            Color32::WHITE
+        });
+    ui.add(egui::Button::new(text).fill(err()))
+}
+
+/// Square button with a drawn icon; `name` is its tooltip and spoken name.
+pub fn icon_button(ui: &mut egui::Ui, kind: IconKind, name: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(name)));
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id, response.hovered() || response.has_focus());
+    if hover > 0.0 {
+        ui.painter()
+            .rect_filled(rect, 7.0, surface_hover().gamma_multiply(hover));
+    }
+    let color = mix(muted(), ink(), hover);
+    paint_icon(ui.painter(), rect.shrink(7.0), kind, color);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr(name))
+}
+
+/// One choice out of a few, shown as joined buttons.
+pub fn segmented(ui: &mut egui::Ui, value: &mut String, options: &[(&str, &str)]) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (id, label) in options {
+            if chip(ui, label, value == id).clicked() {
+                *value = (*id).to_string();
+            }
+        }
+    });
+}
+
+/// Round colour sample for the accent picker.
+pub fn swatch(ui: &mut egui::Ui, id: &str, name: &str, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, tr(name))
+    });
+    if let Some(entry) = ACCENTS.iter().find(|entry| entry.0 == id) {
+        ui.painter()
+            .circle_filled(rect.center(), 10.0, pick(entry.2, entry.3));
+    }
+    if selected || response.hovered() || response.has_focus() {
+        let edge = if selected { ink() } else { border_strong() };
+        ui.painter()
+            .circle_stroke(rect.center(), 13.5, Stroke::new(2.0, edge));
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr(name))
+}
+
+/// Two-line selectable row used in lists.
+pub fn list_item(ui: &mut egui::Ui, title: &str, note: &str, selected: bool) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, title));
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    if selected {
+        ui.painter().rect_filled(rect, 7.0, accent_bg());
+    } else if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 7.0, surface_hover());
+    }
+    let clip = ui
+        .painter()
+        .with_clip_rect(rect.shrink2(Vec2::new(8.0, 0.0)));
+    let left = rect.left() + 10.0;
+    clip.text(
+        egui::pos2(left, rect.top() + 6.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        FontId::proportional(14.0),
+        ink(),
+    );
+    clip.text(
+        egui::pos2(left, rect.bottom() - 6.0),
+        egui::Align2::LEFT_BOTTOM,
+        note,
+        FontId::proportional(12.0),
+        muted(),
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Six dots that mark a draggable panel.
+pub fn drag_handle(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(12.0, 22.0), Sense::hover());
+    for column in 0..2 {
+        for row in 0..3 {
+            let at = rect.center() + Vec2::new(column as f32 * 5.0 - 2.5, row as f32 * 5.0 - 5.0);
+            ui.painter().circle_filled(at, 1.4, muted());
+        }
+    }
+}
+
+/// Done / to do marker.
+pub fn check_mark(ui: &mut egui::Ui, done: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(22.0, 30.0), Sense::hover());
+    let c = rect.center();
+    if done {
+        ui.painter().circle_filled(c, 9.0, ok());
+        let line = Stroke::new(2.0, surface());
+        let mid = c + Vec2::new(-1.0, 3.0);
+        ui.painter()
+            .line_segment([c + Vec2::new(-4.0, 0.0), mid], line);
+        ui.painter()
+            .line_segment([mid, c + Vec2::new(4.5, -3.5)], line);
+    } else {
+        ui.painter()
+            .circle_stroke(c, 8.5, Stroke::new(1.5, border_strong()));
+    }
+}
+
+/// The app's sign: a rising line on the accent colour.
+pub fn app_mark(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+    ui.painter().rect_filled(rect, 9.0, accent());
+    let at = |x: f32, y: f32| rect.left_top() + Vec2::new(x, y) * 34.0;
+    let points = vec![at(0.2, 0.68), at(0.42, 0.46), at(0.56, 0.58), at(0.8, 0.3)];
+    ui.painter()
+        .add(egui::Shape::line(points, Stroke::new(2.6, on_accent())));
+}
+
+/// Table with a muted header; `right` lists right-aligned columns.
+pub fn table(
+    ui: &mut egui::Ui,
+    id: &str,
+    heads: &[&str],
+    right: &[usize],
+    rows: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Grid::new(id)
+        .num_columns(heads.len())
+        .striped(true)
+        .spacing([24.0, 9.0])
+        .show(ui, |ui| {
+            for (index, head) in heads.iter().enumerate() {
+                if right.contains(&index) {
+                    number_cell(ui, tr(head), muted());
+                } else {
+                    cell(ui, tr(head), muted());
+                }
+            }
+            ui.end_row();
+            rows(ui);
+        });
+}
+
+pub fn cell(ui: &mut egui::Ui, text: &str, color: Color32) {
+    ui.label(RichText::new(text).size(13.5).color(color));
+}
+
+pub fn number_cell(ui: &mut egui::Ui, text: &str, color: Color32) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        cell(ui, text, color);
+    });
+}
+
+/// Portfolio share: a small bar and the percentage.
+pub fn share_cell(ui: &mut egui::Ui, percent_value: f64, fill: f32) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        cell(ui, &format!("{percent_value:.1} %"), ink());
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(64.0, 6.0), Sense::hover());
+        ui.painter().rect_filled(rect, 3.0, surface_hover());
+        let mut bar = rect;
+        bar.set_width(rect.width() * fill.clamp(0.0, 1.0));
+        ui.painter().rect_filled(bar, 3.0, accent());
+    });
 }
 
 /// Small labelled icon in the navigation rail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IconKind {
+    Close,
+    Refresh,
     Dashboard,
     Portfolio,
     Runs,
@@ -391,6 +718,24 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, col
     let x1 = rect.right() - 1.0;
     let y1 = rect.bottom() - 1.0;
     match kind {
+        IconKind::Close => {
+            let r = rect.shrink(4.0);
+            painter.line_segment([r.left_top(), r.right_bottom()], stroke);
+            painter.line_segment([r.right_top(), r.left_bottom()], stroke);
+        }
+        IconKind::Refresh => {
+            let c = rect.center();
+            let points: Vec<egui::Pos2> = (0..=20)
+                .map(|i| {
+                    let angle = 0.6 + i as f32 / 20.0 * 5.0;
+                    c + Vec2::angled(angle) * 6.0
+                })
+                .collect();
+            let tip = points[20];
+            painter.add(egui::Shape::line(points, stroke));
+            painter.line_segment([tip, tip + Vec2::new(-4.0, -0.5)], stroke);
+            painter.line_segment([tip, tip + Vec2::new(0.8, -4.0)], stroke);
+        }
         IconKind::Dashboard => {
             let w = (x1 - x0 - 2.0) / 2.0;
             let h = (y1 - y0 - 2.0) / 2.0;
@@ -471,7 +816,7 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, kind: IconKind, col
                 let y = y0 + 2.0 + i as f32 * 7.0;
                 painter.line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], stroke);
                 let kx = x0 + (x1 - x0) * knob;
-                painter.circle_filled(egui::pos2(kx, y), 2.1, SURFACE);
+                painter.circle_filled(egui::pos2(kx, y), 2.1, surface());
                 painter.circle_stroke(egui::pos2(kx, y), 2.1, stroke);
             }
         }
@@ -530,7 +875,7 @@ pub fn euro_signed(value: f64) -> String {
     }
 }
 
-/// Percentage change label without the sign, e.g. `2.43%`.
+/// Signed percentage, e.g. `+2.43 %`.
 pub fn percent(value: f64) -> String {
-    format!("{:.2}%", value)
+    format!("{}{value:.2} %", if value > 0.0 { "+" } else { "" })
 }

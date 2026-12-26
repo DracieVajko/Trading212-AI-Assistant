@@ -10,6 +10,8 @@
 
 mod app;
 mod charts;
+mod i18n;
+mod markdown;
 mod theme;
 mod tray;
 
@@ -26,7 +28,10 @@ fn find_root(explicit: Option<PathBuf>) -> PathBuf {
         Some(root) => root,
         None => {
             let start = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            find_repo_root(&start).unwrap_or(start)
+            // Started by double click: the app sits inside the program folder.
+            find_repo_root(&start)
+                .or_else(|| find_repo_root(console_core::python::current_exe().parent()?))
+                .unwrap_or(start)
         }
     };
     // Launchers and autostart entries need an absolute path.
@@ -90,7 +95,10 @@ fn main() -> eframe::Result<()> {
 
     // A second launch (for example from the launcher or autostart) focuses
     // the window that is already running instead of duplicating the app.
-    if activate_existing_window() {
+    // After an update the old window is still closing, so it is not looked for.
+    if args.iter().any(|arg| arg == "--after-update") {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    } else if activate_existing_window() {
         return Ok(());
     }
 
@@ -111,8 +119,8 @@ fn main() -> eframe::Result<()> {
         .with_title("Portfolio Console")
         .with_app_id("portfolio-console")
         .with_icon(window_icon())
-        .with_inner_size([1180.0, 760.0])
-        .with_min_inner_size([880.0, 540.0]);
+        .with_inner_size([1220.0, 800.0])
+        .with_min_inner_size([640.0, 480.0]);
     if effective_mode == StartupMode::Maximized {
         viewport = viewport.with_maximized(true);
     }

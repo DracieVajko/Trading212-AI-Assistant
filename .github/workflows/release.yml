@@ -1,0 +1,100 @@
+name: Release
+
+# A tag such as v0.2.0 builds ready-to-use archives for every system. Without a
+# tag ("Run workflow") the same archives are built but nothing is published.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x86_64 }
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x86_64 }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-aarch64 }
+          - { runner: macos-15, target: aarch64-apple-darwin, name: macos-aarch64 }
+          - { runner: macos-15-intel, target: x86_64-apple-darwin, name: macos-x86_64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/portfolio-console/Cargo.toml | head -1)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, app $version"; exit 1; }
+
+      - name: Test
+        working-directory: desktop/portfolio-console
+        run: cargo test --locked --workspace
+
+      - name: Build
+        working-directory: desktop/portfolio-console
+        env:
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=app
+        run: cargo build --locked --release -p console-app --target ${{ matrix.target }}
+
+      - name: Pack
+        env:
+          NAME: portfolio-ai-${{ matrix.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir dist
+          # Only files from the repository, without tests and development notes.
+          git archive --prefix=PortfolioAI/ HEAD -- . \
+            ':!tests' ':!desktop' ':!.github' ':!docs/superpowers' ':!docs/archive' | tar -x -C dist
+          sed -n 's/^version = "\(.*\)"/\1/p' desktop/portfolio-console/Cargo.toml | head -1 > dist/PortfolioAI/RELEASE_VERSION
+          release=desktop/portfolio-console/target/$TARGET/release
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "../$release/console-app.exe" "PortfolioAI/Portfolio Console.exe"
+            7z a -tzip "$NAME.zip" PortfolioAI > /dev/null
+            file="$NAME.zip"
+          else
+            cp "../$release/console-app" PortfolioAI/portfolio-console
+            chmod +x PortfolioAI/portfolio-console PortfolioAI/*.sh
+            tar -czf "$NAME.tar.gz" PortfolioAI
+            file="$NAME.tar.gz"
+          fi
+          if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > "$file.sha256"
+          cat "$file.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/portfolio-ai-*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

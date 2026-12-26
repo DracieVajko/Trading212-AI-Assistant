@@ -73,6 +73,62 @@ pub fn scan_news(reports_dir: &Path, limit: usize) -> Vec<RunEntry> {
     newest_news(entries, limit)
 }
 
+/// One headline from the latest report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Headline {
+    pub title: String,
+    pub url: String,
+    pub source: String,
+    pub published: String,
+    /// Bucket the assistant filed it under (a ticker, `SLOVAK`, ...).
+    pub topic: String,
+}
+
+/// Headlines saved in `current/portfolio_analysis.json`, newest first.
+pub fn load_headlines(reports_dir: &Path) -> Vec<Headline> {
+    std::fs::read_to_string(reports_dir.join("current").join("portfolio_analysis.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .map(|value| parse_headlines(&value))
+        .unwrap_or_default()
+}
+
+/// Read `recent_news`. Only http(s) links are kept: the text comes from public
+/// feeds, so other schemes must never reach the system's link handler.
+pub fn parse_headlines(report: &serde_json::Value) -> Vec<Headline> {
+    let Some(buckets) = report.get("recent_news").and_then(|v| v.as_object()) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut items = Vec::new();
+    for (topic, list) in buckets {
+        for item in list.as_array().into_iter().flatten() {
+            let text = |key: &str| {
+                item.get(key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            };
+            let title = text("title");
+            if title.is_empty() || !seen.insert(title.clone()) {
+                continue;
+            }
+            let url = text("url");
+            let safe = url.starts_with("https://") || url.starts_with("http://");
+            items.push(Headline {
+                title,
+                url: if safe { url } else { String::new() },
+                source: text("source"),
+                published: text("published_dt"),
+                topic: topic.replace('_', " "),
+            });
+        }
+    }
+    items.sort_by(|a, b| b.published.cmp(&a.published));
+    items
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +195,24 @@ mod tests {
     #[test]
     fn scan_news_missing_dirs_is_empty() {
         assert!(scan_news(Path::new("no-such-reports-dir"), 10).is_empty());
+    }
+
+    #[test]
+    fn headlines_are_deduplicated_sorted_and_links_checked() {
+        let report = serde_json::json!({"recent_news": {
+            "SPY": [
+                {"title": "Old", "url": "https://a.example/1", "source": "A", "published_dt": "2026-12-01T08:00:00+00:00"},
+                {"title": "Bad link", "url": "file:///etc/passwd", "source": "A", "published_dt": "2026-12-03T08:00:00+00:00"}
+            ],
+            "RSS_FALLBACK": [
+                {"title": "Old", "url": "https://b.example/1", "source": "B", "published_dt": "2026-12-02T08:00:00+00:00"},
+                {"title": ""}
+            ]
+        }});
+        let items = parse_headlines(&report);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].title, "Bad link");
+        assert_eq!(items[0].url, "");
+        assert_eq!(items[1].url, "https://a.example/1");
     }
 }

@@ -142,6 +142,16 @@ impl SeriesStats {
     }
 }
 
+/// True when two neighbouring reports differ by more than 15 %. A diversified
+/// account does not move that much between runs, so it is a deposit, a
+/// withdrawal or a demo reset, and a percentage over it is not a return.
+pub fn has_jump(points: &[&EquityPoint]) -> bool {
+    points.windows(2).any(|pair| {
+        let (a, b) = (pair[0].equity, pair[1].equity);
+        a > 0.0 && ((b - a) / a).abs() > 0.15
+    })
+}
+
 /// How many archived runs to read at most (newest ones).
 pub const DEFAULT_LIMIT: usize = 120;
 
@@ -373,5 +383,17 @@ mod tests {
         assert_eq!(series.latest_demo().unwrap().equity, 2000.0);
         assert_eq!(series.latest_live().unwrap().equity, 1200.0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deposits_are_recognised_as_jumps() {
+        let point = |equity: f64| EquityPoint {
+            at: Local::now(),
+            equity,
+        };
+        let (a, b, c) = (point(5000.0), point(5200.0), point(50_000.0));
+        assert!(!has_jump(&[&a, &b]));
+        assert!(has_jump(&[&a, &b, &c]));
+        assert!(!has_jump(&[]));
     }
 }

@@ -6,6 +6,10 @@ param(
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
 
+# Keep local folder and user names out of the program file.
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+$env:RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo --remap-path-prefix=$PSScriptRoot=app"
+
 function Invoke-Cargo([string]$prefix) {
     if ($prefix) {
         cargo "+$prefix" build --release -p console-app

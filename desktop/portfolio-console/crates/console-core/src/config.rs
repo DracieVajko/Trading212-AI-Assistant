@@ -293,7 +293,7 @@ impl BrokerConfig {
         match self.live_enabled {
             Some(true) => "on",
             Some(false) => "off",
-            None => "on (default)",
+            None => "off (default)",
         }
     }
 }
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(cfg.broker, "alpaca");
         assert_eq!(cfg.environment, "paper");
         assert_eq!(cfg.demo_label(), "on (default)");
-        assert_eq!(cfg.live_label(), "on (default)");
+        assert_eq!(cfg.live_label(), "off (default)");
     }
 
     #[test]

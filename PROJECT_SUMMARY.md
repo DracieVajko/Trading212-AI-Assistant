@@ -208,8 +208,8 @@ localhost) come from `api.env`; no private endpoints are committed.
     under reports/), `autostart` (Windows Startup .cmd, Linux .desktop, macOS
     LaunchAgent; startup mode normal/minimized/maximized), `python` (launcher
     commands, pid file, log tail). 42 unit tests, `cargo test -p console-core`.
-  - `console-app` (egui/eframe 0.38): Dashboard, Config, Runs, Schedule,
-    Settings tabs; `--repo`, `--normal|--minimized|--maximized`.
+  - `console-app` (egui/eframe 0.38): Dashboard, Portfolio, Reports, News,
+    Schedule, Tools, Settings and App pages (current state: its README).
 - Framework choice: egui over Tauri (technical dashboard, no webview, no Node,
   low idle memory, one binary). See `desktop/portfolio-console/README.md`.
 - Rust toolchain note: this PC has only the GNU toolchain linker; use

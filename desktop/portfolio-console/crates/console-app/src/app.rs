@@ -2,18 +2,26 @@
 //! charts, runs/news browser, configuration, schedule, tools and system
 //! settings (tray, startup, launcher).
 
+mod overview;
+mod reports;
+mod settings;
+mod system;
+#[cfg(test)]
+mod ui_tests;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use console_core::autostart::{AutostartSpec, EntryState, StartupMode};
-use console_core::config::{self as core_config, BrokerConfig, RepoPaths};
-use console_core::news;
+use console_core::config::{self as core_config, RepoPaths};
+use console_core::holdings::{self, Holding};
+use console_core::news::{self, Headline};
 use console_core::python::{self, Launcher};
 use console_core::rules;
 use console_core::runs::{self, RunEntry, RunKind};
-use console_core::schedule::{self, WatchdogConfig, DAY_KEYS};
+use console_core::schedule::{WatchdogConfig, DAY_KEYS};
 use console_core::secrets::{self, KeyStatus};
 use console_core::snapshots::{EquityRange, PortfolioSeries, SeriesStats};
 use console_core::training::{self, TrainingPack};
@@ -22,8 +30,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::charts;
+use crate::i18n::{tr, trf};
+use crate::markdown;
 use crate::theme;
 use crate::tray::{self, Tray, TrayAction};
+use settings::Trading;
+use system::{PythonState, UpdateState};
 
 pub const APP_NAME: &str = "Portfolio Console";
 const PREVIEW_LIMIT_BYTES: u64 = 400_000;
@@ -32,15 +44,18 @@ const TOOL_OUTPUT_LIMIT: usize = 120_000;
 /// Dashboard widgets: id and label. Order/visibility live in the settings file.
 pub const WIDGETS: &[(&str, &str)] = &[
     ("equity", "Portfolio value"),
-    ("account", "Account & limits"),
-    ("watchdog", "Watchdog"),
-    ("activity", "Run activity"),
-    ("digest", "Latest digest"),
-    ("log", "Watchdog log"),
+    ("holdings", "Largest positions"),
+    ("digest", "Latest summary"),
+    ("watchdog", "Automatic runs"),
+    ("account", "Order limits"),
+    ("activity", "Reports per day"),
+    ("log", "Automatic run log"),
 ];
 
 pub fn default_widgets() -> Vec<String> {
-    WIDGETS.iter().map(|(id, _)| (*id).to_string()).collect()
+    ["equity", "holdings", "digest", "watchdog"]
+        .map(str::to_string)
+        .to_vec()
 }
 
 fn widget_label(id: &str) -> &'static str {
@@ -48,7 +63,7 @@ fn widget_label(id: &str) -> &'static str {
         .iter()
         .find(|(known, _)| *known == id)
         .map(|(_, label)| *label)
-        .unwrap_or("Widget")
+        .unwrap_or("Panel")
 }
 
 fn default_launcher() -> String {
@@ -57,10 +72,6 @@ fn default_launcher() -> String {
 
 fn default_mode_label() -> String {
     StartupMode::Normal.label().to_string()
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_range() -> String {
@@ -75,35 +86,38 @@ fn range_from_label(label: &str) -> EquityRange {
         .unwrap_or(EquityRange::All)
 }
 
-fn mode_description(mode: StartupMode) -> &'static str {
-    match mode {
-        StartupMode::Normal => "Open the main window",
-        StartupMode::Maximized => "Open full screen",
-        StartupMode::Minimized => "Taskbar button only",
-        StartupMode::Tray => "Hidden, tray icon visible",
-    }
-}
-
 /// Machine-local settings for the console itself (gitignored file).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
-    #[serde(default = "default_launcher")]
     pub python_launcher: String,
-    #[serde(default = "default_mode_label")]
     pub startup_mode: String,
     /// Dashboard widget order; hidden widgets are simply absent.
-    #[serde(default = "default_widgets")]
     pub widgets: Vec<String>,
     /// Hide the window to the tray instead of quitting on close.
-    #[serde(default = "default_true")]
     pub close_to_tray: bool,
     /// Show the system tray icon (takes effect when supported).
-    #[serde(default = "default_true")]
     pub show_tray_icon: bool,
     /// Last selected equity-chart range (1D / 1W / 1M / 6M / 1Y / YTD / MAX).
-    #[serde(default = "default_range")]
     pub equity_range: String,
+    /// `system`, `light` or `dark`.
+    pub theme: String,
+    /// Id from [`theme::ACCENTS`].
+    pub accent: String,
+    /// `system`, `en` or `sk`.
+    pub language: String,
+    /// Interface size in percent.
+    pub scale: String,
+    pub reduce_motion: bool,
+    /// Look for a new version once a day.
+    pub auto_update_check: bool,
+    /// Day of the last check, `YYYY-MM-DD`.
+    pub last_update_check: String,
+    /// Raised when stored settings need a one-time change.
+    pub revision: u32,
 }
+
+const SETTINGS_REVISION: u32 = 2;
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -114,6 +128,14 @@ impl Default for AppSettings {
             close_to_tray: true,
             show_tray_icon: true,
             equity_range: default_range(),
+            theme: "system".to_string(),
+            accent: "emerald".to_string(),
+            language: "system".to_string(),
+            scale: "100".to_string(),
+            reduce_motion: false,
+            auto_update_check: false,
+            last_update_check: String::new(),
+            revision: 0,
         }
     }
 }
@@ -132,150 +154,22 @@ impl AppSettings {
         let Ok(value) = core_config::load_json(&path) else {
             return Self::default();
         };
-        serde_json::from_value(value).unwrap_or_default()
+        let mut settings: Self = serde_json::from_value(value).unwrap_or_default();
+        if settings.revision < SETTINGS_REVISION {
+            // Older layouts do not know the positions panel yet.
+            if !settings.widgets.iter().any(|w| w == "holdings") {
+                let at = settings.widgets.len().min(1);
+                settings.widgets.insert(at, "holdings".to_string());
+            }
+            settings.revision = SETTINGS_REVISION;
+        }
+        settings
     }
 
     pub fn save(&self, paths: &RepoPaths) -> Result<(), String> {
         let value = serde_json::to_value(self).map_err(|exc| exc.to_string())?;
         core_config::save_json(&paths.console_settings(), &value)
     }
-}
-
-/// Recursive editor for a JSON tree. Returns true when a value changed.
-fn json_editor(ui: &mut egui::Ui, value: &mut Value, path: &str, depth: usize) -> bool {
-    let mut changed = false;
-    match value {
-        Value::Bool(flag) => {
-            ui.horizontal(|ui| {
-                changed |= theme::switch(ui, flag).changed();
-                ui.label(leaf_label(path));
-            });
-        }
-        Value::Number(number) => {
-            ui.horizontal(|ui| {
-                ui.label(leaf_label(path));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(int) = number.as_i64() {
-                        let mut edited = int;
-                        if ui
-                            .add(egui::DragValue::new(&mut edited).speed(1.0))
-                            .changed()
-                        {
-                            *number = edited.into();
-                            changed = true;
-                        }
-                    } else if let Some(float) = number.as_f64() {
-                        let mut edited = float;
-                        if ui
-                            .add(egui::DragValue::new(&mut edited).speed(0.1))
-                            .changed()
-                        {
-                            if let Some(new_number) = serde_json::Number::from_f64(edited) {
-                                *number = new_number;
-                            }
-                            changed = true;
-                        }
-                    }
-                });
-            });
-        }
-        Value::String(text) => {
-            ui.horizontal(|ui| {
-                ui.label(leaf_label(path));
-                let mut edit = egui::TextEdit::singleline(text)
-                    .desired_width(220.0)
-                    .background_color(theme::INPUT_BG);
-                if looks_secret(path) {
-                    edit = edit.password(true);
-                }
-                changed |= ui.add(edit).changed();
-            });
-        }
-        Value::Array(items) => {
-            if items.iter().all(|item| item.is_string()) {
-                ui.horizontal(|ui| {
-                    ui.label(leaf_label(path));
-                    let mut joined: String = items
-                        .iter()
-                        .filter_map(|item| item.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut joined)
-                                .desired_width(220.0)
-                                .background_color(theme::INPUT_BG),
-                        )
-                        .changed()
-                    {
-                        *items = joined
-                            .split(',')
-                            .map(str::trim)
-                            .filter(|part| !part.is_empty())
-                            .map(|part| Value::String(part.to_string()))
-                            .collect();
-                        changed = true;
-                    }
-                });
-            } else {
-                ui.label(leaf_label(path));
-                let mut text = serde_json::to_string_pretty(&items).unwrap_or_default();
-                let response = ui.add(
-                    egui::TextEdit::multiline(&mut text)
-                        .code_editor()
-                        .desired_rows(5)
-                        .desired_width(f32::INFINITY),
-                );
-                if response.changed() {
-                    if let Ok(Value::Array(parsed)) = serde_json::from_str::<Value>(&text) {
-                        *items = parsed;
-                        changed = true;
-                    }
-                }
-            }
-        }
-        Value::Object(map) => {
-            egui::CollapsingHeader::new(leaf_label(path))
-                .id_salt(path)
-                .default_open(depth < 2)
-                .show(ui, |ui| {
-                    for (key, child) in map.iter_mut() {
-                        let child_label = if depth == 0 {
-                            key.clone()
-                        } else {
-                            format!("{path}.{key}")
-                        };
-                        changed |= json_editor(ui, child, &child_label, depth + 1);
-                    }
-                });
-        }
-        Value::Null => {
-            ui.label(
-                RichText::new(format!("{}: null", leaf_label(path)))
-                    .size(11.0)
-                    .color(theme::MUTED),
-            );
-        }
-    }
-    changed
-}
-
-fn leaf_label(path: &str) -> String {
-    let last = path.rsplit('.').next().unwrap_or(path).replace('_', " ");
-    let mut chars = last.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => last,
-    }
-}
-
-fn looks_secret(path: &str) -> bool {
-    let last = path.rsplit('.').next().unwrap_or(path).to_lowercase();
-    last.contains("secret")
-        || last.contains("password")
-        || last.contains("token")
-        || last.ends_with("_key")
-        || last == "key"
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,25 +189,25 @@ impl Tab {
         match self {
             Tab::Dashboard => "Dashboard",
             Tab::Portfolio => "Portfolio",
-            Tab::Runs => "Runs",
+            Tab::Runs => "Reports",
             Tab::News => "News",
             Tab::Schedule => "Schedule",
             Tab::Tools => "Tools",
-            Tab::Config => "Config",
-            Tab::System => "System",
+            Tab::Config => "Settings",
+            Tab::System => "App",
         }
     }
 
     fn subtitle(self) -> &'static str {
         match self {
-            Tab::Dashboard => "Portfolio health, watchdog and latest runs at a glance",
-            Tab::Portfolio => "Equity history for live and demo accounts",
-            Tab::Runs => "Browse and preview every report artifact",
-            Tab::News => "News context artifacts from the latest runs",
-            Tab::Schedule => "Watchdog runs, active days and timing",
-            Tab::Tools => "Rules, training packs, data backfill and command output",
-            Tab::Config => "Broker, execution, strategy, API keys and every setting",
-            Tab::System => "Startup, system tray, launcher and console paths",
+            Tab::Dashboard => "Your money and what the app is doing",
+            Tab::Portfolio => "Value over time and open positions",
+            Tab::Runs => "Everything the analysis has written",
+            Tab::News => "Headlines used in the latest analysis",
+            Tab::Schedule => "When the analysis runs by itself",
+            Tab::Tools => "Rules, training data and price history",
+            Tab::Config => "Orders, analysis, watchlist and keys",
+            Tab::System => "Appearance, updates, startup and files",
         }
     }
 
@@ -335,13 +229,26 @@ impl Tab {
 struct ToolJob {
     label: String,
     rx: Receiver<Result<String, String>>,
+    started: std::time::Instant,
 }
 
-struct SummaryStat {
-    label: &'static str,
-    value: String,
-    sub: String,
-    sub_color: Color32,
+/// Name of a background command in messages.
+fn job_title(label: &str) -> &'static str {
+    match label {
+        "analysis" => "Analysis",
+        "install" => "Installation",
+        "backfill prices" => "Price history",
+        _ => "Training data",
+    }
+}
+
+/// What is shown while a background command runs.
+fn job_name(label: &str) -> &'static str {
+    match label {
+        "analysis" => "Analysing",
+        "install" => "Installing",
+        _ => "Working",
+    }
 }
 
 pub struct ConsoleApp {
@@ -371,10 +278,10 @@ pub struct ConsoleApp {
     launcher_state: EntryState,
     status: String,
 
-    news: Vec<RunEntry>,
     packs: Vec<TrainingPack>,
     rules_editor: String,
     rules_status: String,
+    rules_ok: bool,
     tool_output: String,
     tool_job: Option<ToolJob>,
     backfill_start: String,
@@ -388,6 +295,20 @@ pub struct ConsoleApp {
     config_dirty: bool,
     new_ticker: String,
     equity_range: EquityRange,
+
+    holdings: Vec<Holding>,
+    headlines: Vec<Headline>,
+    news_query: String,
+    /// Set while the settings file cannot be read; saving is locked then.
+    config_error: Option<String>,
+    /// Setting waiting for the "real money" confirmation.
+    confirm_live: Option<String>,
+    look_dark: bool,
+    schedule_dirty: bool,
+    python: PythonState,
+    python_rx: Option<Receiver<PythonState>>,
+    update: UpdateState,
+    restart_needed: bool,
 }
 
 impl ConsoleApp {
@@ -449,10 +370,10 @@ impl ConsoleApp {
             autostart_state,
             launcher_state,
             status: String::new(),
-            news: Vec::new(),
             packs: Vec::new(),
             rules_editor: String::new(),
             rules_status: String::new(),
+            rules_ok: true,
             tool_output: String::new(),
             tool_job: None,
             backfill_start,
@@ -466,7 +387,19 @@ impl ConsoleApp {
             config_dirty: false,
             new_ticker: String::new(),
             equity_range,
+            holdings: Vec::new(),
+            headlines: Vec::new(),
+            news_query: String::new(),
+            config_error: None,
+            confirm_live: None,
+            look_dark: true,
+            schedule_dirty: false,
+            python: PythonState::Checking,
+            python_rx: None,
+            update: UpdateState::Idle,
+            restart_needed: false,
         };
+        app.apply_look(&cc.egui_ctx);
         app.secrets_path = secrets::secrets_path(app.paths.root());
         app.secret_inputs = secrets::KNOWN_KEYS
             .iter()
@@ -480,7 +413,15 @@ impl ConsoleApp {
         app.reload_packs();
         app.reload_news();
         app.reload_rules();
-        app.status = format!("Repository: {}", app.paths.root().display());
+        // Screen tests render fixed states; they must not start processes.
+        if !cfg!(test) {
+            console_core::update::clean_old(&python::current_exe());
+            app.recheck_python();
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            if app.settings.auto_update_check && app.settings.last_update_check != today {
+                app.check_for_update();
+            }
+        }
         app
     }
 
@@ -490,8 +431,9 @@ impl ConsoleApp {
             Ok(value) => {
                 self.config = value;
                 self.config_dirty = false;
+                self.config_error = None;
             }
-            Err(exc) => self.status = exc,
+            Err(exc) => self.config_error = Some(exc),
         }
     }
 
@@ -519,7 +461,11 @@ impl ConsoleApp {
     }
 
     fn reload_news(&mut self) {
-        self.news = news::scan_news(&self.paths.reports_dir(), 200);
+        self.headlines = news::load_headlines(&self.paths.reports_dir());
+        self.holdings = holdings::load(&self.paths.reports_dir(), false);
+        if self.holdings.is_empty() {
+            self.holdings = holdings::load(&self.paths.reports_dir(), true);
+        }
     }
 
     fn reload_rules(&mut self) {
@@ -528,7 +474,10 @@ impl ConsoleApp {
                 self.rules_editor = text;
                 self.rules_status.clear();
             }
-            Err(exc) => self.rules_status = exc,
+            Err(exc) => {
+                self.rules_ok = false;
+                self.rules_status = exc;
+            }
         }
     }
 
@@ -562,69 +511,9 @@ impl ConsoleApp {
         self.config_dirty = true;
     }
 
-    fn save_config(&mut self, broker: &BrokerConfig) {
-        let mut value = self.config.clone();
-        core_config::set_path(
-            &mut value,
-            "settings.broker",
-            Value::String(broker.broker.clone()),
-        );
-        core_config::set_path(
-            &mut value,
-            "settings.broker_environment",
-            Value::String(broker.environment.clone()),
-        );
-        if let Some(flag) = broker.demo_enabled {
-            core_config::set_path(
-                &mut value,
-                "settings.day_trader.execution.demo_enabled",
-                Value::Bool(flag),
-            );
-        }
-        if let Some(flag) = broker.live_enabled {
-            core_config::set_path(
-                &mut value,
-                "settings.day_trader.execution.live_enabled",
-                Value::Bool(flag),
-            );
-        }
-        if let Some(cap) = broker.max_order_eur {
-            core_config::set_path(
-                &mut value,
-                "settings.day_trader.execution.max_order_eur",
-                serde_json::json!(cap),
-            );
-        }
-        if let Some(cap) = broker.max_sell_eur {
-            core_config::set_path(
-                &mut value,
-                "settings.day_trader.execution.max_sell_eur",
-                serde_json::json!(cap),
-            );
-        }
-        // Keep any extra execution edits made in the structured card.
-        for path in [
-            "settings.day_trader.execution.min_order_eur",
-            "settings.day_trader.execution.max_daily_orders",
-            "settings.day_trader.execution.max_sell_pct_of_position",
-        ] {
-            if let Some(extra) = core_config::get_path(&self.config, path).cloned() {
-                core_config::set_path(&mut value, path, extra);
-            }
-        }
-        match core_config::save_json(&self.paths.config_file(), &value) {
-            Ok(()) => {
-                self.config = value;
-                self.config_dirty = false;
-                self.status = "Config saved".to_string();
-            }
-            Err(exc) => self.status = exc,
-        }
-    }
-
     fn save_watchdog(&mut self) {
         match self.watchdog.save(&self.paths.watchdog_file()) {
-            Ok(()) => self.status = "Schedule saved".to_string(),
+            Ok(()) => self.status = tr("Schedule saved").to_string(),
             Err(exc) => self.status = exc,
         }
     }
@@ -634,14 +523,8 @@ impl ConsoleApp {
         let launcher = Launcher::parse(&self.settings.python_launcher);
         let command = launcher.watchdog_command(&self.paths.watchdog_script(), action);
         let (program, args) = command.split_first().expect("launcher command");
-        let mut process = Command::new(program);
+        let mut process = hidden_command(program);
         process.args(args).current_dir(self.paths.root());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            process.creation_flags(CREATE_NO_WINDOW);
-        }
         if wait {
             match process.output() {
                 Ok(output) => {
@@ -679,13 +562,12 @@ impl ConsoleApp {
         let thread_shown = shown.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut process = Command::new(program);
+            let mut process = hidden_command(program);
             process.args(args).current_dir(root);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                process.creation_flags(CREATE_NO_WINDOW);
+            // Nothing started by a button may place real orders, whatever the
+            // environment or api.env says. Automatic runs are started elsewhere.
+            for broker in ["T212", "ALPACA", "IBKR", "SAXO"] {
+                process.env(format!("{broker}_LIVE_ORDER_ENABLED"), "0");
             }
             let result = match process.output() {
                 Ok(output) => {
@@ -713,10 +595,11 @@ impl ConsoleApp {
             let _ = tx.send(result);
         });
         self.push_tool_output(&format!("$ {shown}"));
-        self.status = format!("{label}: running");
+
         self.tool_job = Some(ToolJob {
             label: label.to_string(),
             rx,
+            started: std::time::Instant::now(),
         });
     }
 
@@ -734,14 +617,28 @@ impl ConsoleApp {
             }
             Err(TryRecvError::Disconnected) => Err("(command ended without output)".to_string()),
         };
+        let failed = match &result {
+            Ok(text) => text.contains("\n[exit code "),
+            Err(_) => true,
+        };
         match result {
             Ok(text) => self.push_tool_output(&text),
             Err(exc) => self.push_tool_output(&exc),
         }
         self.push_tool_output(&format!("[{} finished]", job.label));
-        self.status = format!("{} finished", job.label);
+        self.status = trf(
+            if failed {
+                "{}: failed, see Tools"
+            } else {
+                "{}: done"
+            },
+            &[tr(job_title(&job.label))],
+        );
         self.reload_packs();
-        self.reload_runs();
+        self.reload_all();
+        if job.label == "install" {
+            self.recheck_python();
+        }
     }
 
     /// Append text to the shared tool output, keeping the newest part.
@@ -922,203 +819,155 @@ impl ConsoleApp {
     }
 
     // ------------------------------------------------------------------ UI
-    fn summary_stats(&self) -> Vec<SummaryStat> {
-        let live_refs: Vec<_> = self.series.live.iter().collect();
-        let demo_refs: Vec<_> = self.series.demo.iter().collect();
-        let live_stats = SeriesStats::from_points(&live_refs);
-        let demo_stats = SeriesStats::from_points(&demo_refs);
-        let cfg = BrokerConfig::from_value(&self.config);
-        let now = chrono::Local::now().naive_local();
-        let next = self.watchdog.next_run(now);
+    fn reload_all(&mut self) {
+        if !self.config_dirty {
+            self.reload_config();
+        }
+        self.reload_watchdog();
+        self.reload_runs();
+        self.reload_series();
+        self.reload_news();
+        self.reload_secrets();
+    }
 
-        let mut stats = Vec::new();
-        stats.push(SummaryStat {
-            label: "Live portfolio",
-            value: live_stats
-                .as_ref()
-                .map(|s| theme::euro(s.last))
-                .unwrap_or_else(|| "—".to_string()),
-            sub: match &live_stats {
-                Some(s) => format!(
-                    "{} · {} all time",
-                    theme::euro_signed(s.change),
-                    theme::percent(s.change_pct)
-                ),
-                None => "No live snapshots yet".to_string(),
-            },
-            sub_color: match &live_stats {
-                Some(s) if s.change > 0.0 => theme::OK,
-                Some(s) if s.change < 0.0 => theme::ERR,
-                _ => theme::MUTED,
-            },
-        });
-        stats.push(SummaryStat {
-            label: "Demo portfolio",
-            value: demo_stats
-                .as_ref()
-                .map(|s| theme::euro(s.last))
-                .unwrap_or_else(|| "—".to_string()),
-            sub: match &demo_stats {
-                Some(s) => format!(
-                    "{} · {} all time",
-                    theme::euro_signed(s.change),
-                    theme::percent(s.change_pct)
-                ),
-                None => "No demo snapshots yet".to_string(),
-            },
-            sub_color: match &demo_stats {
-                Some(s) if s.change > 0.0 => theme::OK,
-                Some(s) if s.change < 0.0 => theme::ERR,
-                _ => theme::MUTED,
-            },
-        });
-        stats.push(SummaryStat {
-            label: "Next run",
-            value: next
-                .map(|n| n.format("%H:%M").to_string())
-                .unwrap_or_else(|| "—".to_string()),
-            sub: schedule::describe_next(next, now),
-            sub_color: theme::MUTED,
-        });
-        stats.push(SummaryStat {
-            label: "Broker environment",
-            value: format!("{} · {}", cfg.environment, cfg.broker),
-            sub: format!(
-                "Max order {}",
-                cfg.max_order_eur
-                    .map(|v| format!("€{v:.0}"))
-                    .unwrap_or_else(|| "default".into())
-            ),
-            sub_color: theme::MUTED,
-        });
-        stats
+    fn automation_running(&self) -> bool {
+        python::read_pid(&self.paths.watchdog_pid_file()).is_some()
+    }
+
+    fn open_reports_folder(&mut self) {
+        if let Err(exc) = tray::open_folder(&self.paths.reports_dir()) {
+            self.status = exc;
+        }
+    }
+
+    /// Full analysis without the order-placing part of the automatic run.
+    fn run_analysis(&mut self) {
+        let script = self.paths.scripts_dir().join("run_cli.py");
+        let command =
+            Launcher::parse(&self.settings.python_launcher).script_command(&script, &["full"]);
+        self.start_tool("analysis", command);
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 10.0, theme::ACCENT);
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                "P",
-                FontId::proportional(17.0),
-                Color32::from_rgb(4, 18, 15),
-            );
+            theme::app_mark(ui);
             ui.vertical(|ui| {
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new("Portfolio Console")
-                        .size(13.0)
-                        .strong()
-                        .color(theme::INK),
-                );
-                ui.label(
-                    RichText::new("Trading212 AI Assistant")
-                        .size(9.5)
-                        .color(theme::MUTED),
-                );
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(theme::title("Portfolio", 15.0));
+                ui.label(RichText::new("Console").size(12.5).color(theme::muted()));
             });
         });
-        ui.add_space(12.0);
-
-        let groups: [(&str, &[Tab]); 3] = [
-            (
-                "Overview",
-                &[Tab::Dashboard, Tab::Portfolio, Tab::Runs, Tab::News],
-            ),
-            ("Automation", &[Tab::Schedule, Tab::Tools]),
-            ("Configuration", &[Tab::Config, Tab::System]),
-        ];
-        for (label, tabs) in groups {
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(label.to_uppercase())
-                    .size(9.0)
-                    .strong()
-                    .color(Color32::from_rgb(95, 116, 111)),
-            );
-            ui.add_space(2.0);
-            for tab in tabs {
+        ui.add_space(14.0);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        for (index, group) in [
+            &[Tab::Dashboard, Tab::Portfolio, Tab::Runs, Tab::News][..],
+            &[Tab::Schedule, Tab::Tools][..],
+            &[Tab::Config, Tab::System][..],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if index > 0 {
+                ui.add_space(14.0);
+            }
+            for tab in group {
                 if self.nav_item(ui, *tab) {
                     self.tab = *tab;
                 }
             }
         }
-
-        // Bottom status card pinned to the bottom of the rail.
-        let remaining = ui.available_height();
-        if remaining > 120.0 {
-            ui.add_space(remaining - 110.0);
-        }
-        let pid = python::read_pid(&self.paths.watchdog_pid_file());
-        let now = chrono::Local::now().naive_local();
-        let next = schedule::describe_next(self.watchdog.next_run(now), now);
-        let runs_count = self.watchdog.sorted_runs().len();
-        let days = self.watchdog.active_days().len();
-        theme::card_with_margin(ui, 10, |ui| {
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+            let now = chrono::Local::now().naive_local();
+            let running = self.automation_running();
+            let note = if running {
+                describe_next(self.watchdog.next_run(now), now)
+            } else {
+                tr("Start them on the Schedule page").to_string()
+            };
+            theme::hint(ui, &note);
+            let (color, text) = if running {
+                (theme::ok(), "Automatic runs are on")
+            } else {
+                (theme::muted(), "Automatic runs are off")
+            };
             ui.horizontal(|ui| {
-                let (color, text) = if pid.is_some() {
-                    (theme::OK, "Watchdog running")
-                } else {
-                    (theme::MUTED, "Watchdog stopped")
-                };
-                let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
-                ui.painter().circle_filled(dot.center(), 3.5, color);
-                ui.label(
-                    RichText::new(text)
-                        .size(11.0)
-                        .strong()
-                        .color(theme::INK_SOFT),
-                );
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 18.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, color);
+                ui.label(RichText::new(tr(text)).size(13.0));
             });
-            theme::hint(
-                ui,
-                &format!(
-                    "PID {} · {}\n{} runs · {} active days",
-                    pid.map(|p| p.to_string()).unwrap_or_else(|| "none".into()),
-                    next,
-                    runs_count,
-                    days
-                ),
-            );
         });
-        ui.add_space(8.0);
-        ui.vertical_centered(|ui| {
-            theme::hint(
-                ui,
-                &format!(
-                    "Portfolio Console {} · native Rust",
-                    env!("CARGO_PKG_VERSION")
-                ),
-            );
+    }
+
+    fn topbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(theme::title(tr(self.tab.label()), 22.0));
+                theme::hint(ui, self.tab.subtitle());
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(job) = &self.tool_job {
+                    let seconds = job.started.elapsed().as_secs();
+                    let clock = format!("{}:{:02}", seconds / 60, seconds % 60);
+                    theme::pill(
+                        ui,
+                        &format!("{} {clock}", tr(job_name(&job.label))),
+                        theme::accent(),
+                    );
+                    ui.spinner();
+                } else {
+                    let ready = self.python != PythonState::Missing
+                        && self.python != PythonState::NoPackages
+                        && self.paths.config_file().is_file();
+                    ui.add_enabled_ui(ready, |ui| {
+                        let run = theme::primary_button(ui, "Run analysis").on_hover_text(tr(
+                            "Reads your account and writes a new report. It never places orders.",
+                        ));
+                        if run.clicked() {
+                            self.run_analysis();
+                        }
+                    });
+                }
+                if theme::icon_button(ui, theme::IconKind::Refresh, "Load the newest data")
+                    .clicked()
+                {
+                    self.reload_all();
+                    self.status = tr("Up to date").to_string();
+                }
+            });
         });
+        if self.config_dirty {
+            ui.add_space(6.0);
+            self.unsaved_bar(ui);
+        }
     }
 
     fn nav_item(&mut self, ui: &mut egui::Ui, tab: Tab) -> bool {
         let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, self.tab == tab, tr(tab.label()))
+        });
         let selected = self.tab == tab;
-        let hovered = response.hovered();
+        let hovered = response.hovered() || response.has_focus();
+        let lit = ui.ctx().animate_bool(response.id, selected);
         let painter = ui.painter();
-        if selected {
-            painter.rect(
-                rect,
-                9.0,
-                theme::ACCENT_BG,
-                egui::Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.30)),
-                egui::StrokeKind::Inside,
+        if lit > 0.0 {
+            let fill = theme::mix(theme::sidebar_bg(), theme::accent_bg(), lit);
+            painter.rect_filled(rect, 8.0, fill);
+            let bar = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 2.0, rect.center().y),
+                egui::vec2(3.0, 18.0 * lit),
             );
+            painter.rect_filled(bar, 2.0, theme::accent());
         } else if hovered {
-            painter.rect_filled(rect, 9.0, theme::SURFACE_ALT);
+            painter.rect_filled(rect, 8.0, theme::surface_hover());
         }
-        let color = if selected {
-            theme::ACCENT
-        } else if hovered {
-            theme::INK
+        let color = if selected || hovered {
+            theme::ink()
         } else {
-            theme::INK_SOFT
+            theme::ink_soft()
         };
         let icon_rect = egui::Rect::from_min_size(
             egui::pos2(rect.left() + 10.0, rect.center().y - 8.0),
@@ -1128,8 +977,8 @@ impl ConsoleApp {
         painter.text(
             egui::pos2(rect.left() + 38.0, rect.center().y),
             Align2::LEFT_CENTER,
-            tab.label(),
-            FontId::proportional(12.5),
+            tr(tab.label()),
+            FontId::proportional(13.5),
             color,
         );
         response
@@ -1137,1294 +986,109 @@ impl ConsoleApp {
             .clicked()
     }
 
-    fn topbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(self.tab.label())
-                        .size(18.0)
-                        .strong()
-                        .color(theme::INK),
-                );
-                ui.label(
-                    RichText::new(self.tab.subtitle())
-                        .size(11.0)
-                        .color(theme::MUTED),
-                );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::secondary_button(ui, "Refresh").clicked() {
-                    self.reload_config();
-                    self.reload_watchdog();
-                    self.reload_runs();
-                    self.reload_series();
-                    self.reload_news();
-                    self.reload_secrets();
-                    self.status = "Refreshed".to_string();
-                }
-                let pid = python::read_pid(&self.paths.watchdog_pid_file());
-                if pid.is_some() {
-                    theme::pill_dot(ui, "Watchdog running", theme::OK);
-                    if theme::secondary_button(ui, "Stop").clicked() {
-                        self.spawn_watchdog("stop", true);
-                    }
-                } else {
-                    theme::pill_dot(ui, "Watchdog stopped", theme::MUTED);
-                    if theme::secondary_button(ui, "Start").clicked() {
-                        self.spawn_watchdog("start", false);
-                    }
-                }
-            });
-        });
-    }
-
-    fn dashboard(&mut self, ui: &mut egui::Ui) {
-        if !self.paths.looks_like_repo() {
-            theme::card_fill(ui, |ui| {
-                ui.colored_label(
-                    theme::ERR,
-                    format!(
-                        "Repository not found at {}. Start the app with --repo <path>.",
-                        self.paths.root().display()
-                    ),
-                );
-            });
-            ui.add_space(10.0);
-        }
-
-        // Top summary strip.
-        let stats = self.summary_stats();
-        let columns = if ui.available_width() > 900.0 {
-            4
-        } else if ui.available_width() > 560.0 {
-            2
-        } else {
-            1
-        };
-        for row in stats.chunks(columns) {
-            ui.columns(columns, |cols| {
-                for (index, stat) in row.iter().enumerate() {
-                    theme::card_with_margin(&mut cols[index], 12, |ui| {
-                        ui.set_min_height(68.0);
-                        ui.label(
-                            RichText::new(stat.label.to_uppercase())
-                                .size(9.5)
-                                .strong()
-                                .color(theme::MUTED),
-                        );
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(&stat.value)
-                                .size(19.0)
-                                .strong()
-                                .color(theme::INK),
-                        );
-                        ui.label(RichText::new(&stat.sub).size(10.5).color(stat.sub_color));
-                    });
-                }
-            });
-            ui.add_space(10.0);
-        }
-
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("OVERVIEW WIDGETS")
-                    .size(9.5)
-                    .strong()
-                    .color(theme::MUTED),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("Widgets", |ui| {
-                    for (id, label) in WIDGETS {
-                        let mut shown = self.settings.widgets.iter().any(|w| w == id);
-                        if ui.checkbox(&mut shown, *label).changed() {
-                            if shown {
-                                self.settings.widgets.push((*id).to_string());
-                            } else {
-                                self.settings.widgets.retain(|w| w != id);
-                            }
-                            self.save_settings();
-                        }
-                    }
-                    ui.separator();
-                    if ui.button("Reset layout").clicked() {
-                        self.settings.widgets = default_widgets();
-                        self.save_settings();
-                    }
-                });
-                theme::hint(ui, "Drag ⠿ to reorder · × hides a widget");
-            });
-        });
-        ui.add_space(6.0);
-
-        let widgets = self.settings.widgets.clone();
-        for (index, id) in widgets.iter().enumerate() {
-            let (_, dropped) = ui.dnd_drop_zone::<String, _>(egui::Frame::new(), |ui| {
-                self.widget_card(ui, id);
-            });
-            if let Some(payload) = dropped {
-                self.move_widget(&payload, index);
-            }
-            ui.add_space(10.0);
-        }
-    }
-
-    /// Move a dragged widget to `target` and persist the order.
-    fn move_widget(&mut self, dragged: &str, target: usize) {
-        let Some(from) = self.settings.widgets.iter().position(|w| w == dragged) else {
-            return;
-        };
-        if from == target {
-            return;
-        }
-        let item = self.settings.widgets.remove(from);
-        let to = target.min(self.settings.widgets.len());
-        self.settings.widgets.insert(to, item);
-        self.save_settings();
-    }
-
-    fn widget_card(&mut self, ui: &mut egui::Ui, id: &str) {
-        let title = widget_label(id);
-        theme::card_fill(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.dnd_drag_source(
-                    egui::Id::unique(("widget-drag", id)),
-                    id.to_string(),
-                    |ui| {
-                        ui.label(RichText::new("⠿").size(14.0).color(theme::MUTED));
-                    },
-                );
-                ui.label(RichText::new(title).size(13.5).strong().color(theme::INK));
-                if id == "equity" {
-                    theme::hint(ui, "hover for details");
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button("×")
-                        .on_hover_text("Hide widget (bring it back from the Widgets menu)")
-                        .clicked()
-                    {
-                        self.settings.widgets.retain(|w| w != id);
-                        self.save_settings();
-                    }
-                    if id == "equity" {
-                        let mut range = self.equity_range;
-                        if charts::range_picker(ui, &mut range) {
-                            self.equity_range = range;
-                            self.settings.equity_range = range.label().to_string();
-                            self.save_settings();
-                        }
-                    }
-                });
-            });
-            ui.add_space(4.0);
-            match id {
-                "equity" => {
-                    charts::equity_charts(ui, &self.series, self.equity_range, 150.0);
-                }
-                "account" => self.widget_account(ui),
-                "activity" => charts::draw_activity_chart(ui, &self.runs),
-                "watchdog" => self.widget_watchdog(ui),
-                "digest" => self.widget_digest(ui),
-                "log" => theme::preview(ui, "watchdog-log", &self.watchdog_log_tail(), 170.0),
-                _ => theme::hint(ui, "Unknown widget."),
-            }
-        });
-    }
-
-    fn widget_account(&mut self, ui: &mut egui::Ui) {
-        let cfg = BrokerConfig::from_value(&self.config);
-        let pid = python::read_pid(&self.paths.watchdog_pid_file());
-        let now = chrono::Local::now().naive_local();
-        let next_label = schedule::describe_next(self.watchdog.next_run(now), now);
-        let tiles: [(&str, String, Option<String>); 6] = [
-            ("Broker", cfg.broker.clone(), Some(cfg.environment.clone())),
-            ("Demo account", cfg.demo_label().to_string(), None),
-            ("Live account", cfg.live_label().to_string(), None),
-            (
-                "Max order",
-                format!(
-                    "{} EUR",
-                    cfg.max_order_eur
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| "50 default".into())
-                ),
-                None,
-            ),
-            (
-                "Max sell",
-                format!(
-                    "{} EUR",
-                    cfg.max_sell_eur
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| "100 default".into())
-                ),
-                None,
-            ),
-            (
-                "Watchdog",
-                if pid.is_some() { "running" } else { "stopped" }.to_string(),
-                Some(next_label),
-            ),
-        ];
-        let columns = if ui.available_width() > 850.0 {
-            3
-        } else if ui.available_width() > 540.0 {
-            2
-        } else {
-            1
-        };
-        for row in tiles.chunks(columns) {
-            ui.columns(columns, |cols| {
-                for (index, (label, value, hint)) in row.iter().enumerate() {
-                    theme::panel(&mut cols[index], |ui| {
-                        theme::stat(ui, label, value, hint.as_deref());
-                    });
-                }
-            });
-            ui.add_space(6.0);
-        }
-        if theme::secondary_button(ui, "Edit in Config →").clicked() {
-            self.tab = Tab::Config;
-        }
-    }
-
-    fn widget_watchdog(&mut self, ui: &mut egui::Ui) {
-        let pid = python::read_pid(&self.paths.watchdog_pid_file());
-        let now = chrono::Local::now().naive_local();
-        ui.horizontal(|ui| {
-            let (text, color) = match pid {
-                Some(_) => ("running", theme::OK),
-                None => ("stopped", theme::MUTED),
-            };
-            theme::pill(ui, text, color);
-            theme::hint(
-                ui,
-                &format!(
-                    "PID {}",
-                    pid.map(|p| p.to_string()).unwrap_or_else(|| "none".into())
-                ),
-            );
-        });
-        ui.add_space(4.0);
-        theme::kv(
-            ui,
-            "Next run",
-            schedule::describe_next(self.watchdog.next_run(now), now),
-        );
-        theme::kv(
-            ui,
-            "Schedule",
-            format!(
-                "{} run times · {} active days",
-                self.watchdog.sorted_runs().len(),
-                self.watchdog.active_days().len()
-            ),
-        );
-        theme::kv(ui, "Command", &self.watchdog.command);
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if theme::primary_button(ui, "Start").clicked() {
-                self.spawn_watchdog("start", false);
-            }
-            if theme::secondary_button(ui, "Stop").clicked() {
-                self.spawn_watchdog("stop", true);
-            }
-            if theme::secondary_button(ui, "Status").clicked() {
-                self.spawn_watchdog("status", true);
-            }
-        });
-    }
-
-    fn widget_digest(&mut self, ui: &mut egui::Ui) {
-        match runs::latest_digest(&self.paths.reports_dir()) {
-            Some(path) => {
-                theme::hint(
-                    ui,
-                    &path
-                        .strip_prefix(self.paths.reports_dir())
-                        .unwrap_or(&path)
-                        .display()
-                        .to_string(),
-                );
-                match runs::preview(&path, 8_000) {
-                    Ok((text, truncated)) => {
-                        let head: String = text.lines().take(16).collect::<Vec<_>>().join("\n");
-                        theme::preview(ui, "digest-preview", &head, 180.0);
-                        if truncated {
-                            theme::hint(ui, "(truncated - open the Runs tab for the full file)");
-                        }
-                    }
-                    Err(exc) => {
-                        ui.colored_label(theme::ERR, exc);
-                    }
-                }
-            }
-            None => theme::hint(ui, "No digest yet."),
-        }
-    }
-
     // --------------------------------------------------------------- portfolio
-    fn portfolio_tab(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Portfolio value")
-                        .size(13.5)
-                        .strong()
-                        .color(theme::INK),
-                );
-                theme::hint(ui, "hover for details");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut range = self.equity_range;
-                    if charts::range_picker(ui, &mut range) {
-                        self.equity_range = range;
-                        self.settings.equity_range = range.label().to_string();
-                        self.save_settings();
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            charts::equity_charts(ui, &self.series, self.equity_range, 190.0);
-        });
-
-        ui.add_space(12.0);
-        theme::card_fill(ui, |ui| {
-            theme::section_header(
-                ui,
-                "Snapshot history",
-                Some(&format!(
-                    "{} live · {} demo snapshots (newest first)",
-                    self.series.live.len(),
-                    self.series.demo.len()
-                )),
-            );
-            let mut rows: std::collections::BTreeMap<i64, (Option<f64>, Option<f64>)> =
-                std::collections::BTreeMap::new();
-            for point in &self.series.live {
-                let key = point.at.timestamp() / 60;
-                rows.entry(key).or_default().0 = Some(point.equity);
-            }
-            for point in &self.series.demo {
-                let key = point.at.timestamp() / 60;
-                rows.entry(key).or_default().1 = Some(point.equity);
-            }
-            if rows.is_empty() {
-                theme::hint(
-                    ui,
-                    "No portfolio snapshots yet - run the assistant to record one.",
-                );
-            } else {
-                egui::ScrollArea::vertical()
-                    .id_salt("snapshot-history")
-                    .max_height(280.0)
-                    .show(ui, |ui| {
-                        for (key, (live, demo)) in rows.iter().rev().take(60) {
-                            let at = chrono::DateTime::from_timestamp(key * 60, 0)
-                                .map(|dt| dt.with_timezone(&chrono::Local))
-                                .map(|dt| dt.format("%d %b %Y %H:%M").to_string())
-                                .unwrap_or_default();
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(at).size(11.5).color(theme::MUTED));
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if let Some(value) = demo {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "Demo {}",
-                                                    theme::euro(*value)
-                                                ))
-                                                .size(11.5)
-                                                .color(theme::WARN),
-                                            );
-                                        }
-                                        if let Some(value) = live {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "Live {}",
-                                                    theme::euro(*value)
-                                                ))
-                                                .size(11.5)
-                                                .strong()
-                                                .color(theme::OK),
-                                            );
-                                        }
-                                    },
-                                );
-                            });
-                            theme::separator(ui);
-                        }
-                    });
-            }
-        });
-    }
 
     // ------------------------------------------------------------------ config
-    fn config_tab(&mut self, ui: &mut egui::Ui) {
-        let wide = ui.available_width() > 860.0;
-        if wide {
-            ui.columns(2, |cols| {
-                self.broker_card(&mut cols[0]);
-                self.strategy_card(&mut cols[1]);
-            });
-        } else {
-            self.broker_card(ui);
-            ui.add_space(12.0);
-            self.strategy_card(ui);
-        }
-        ui.add_space(12.0);
-        self.api_keys_card(ui);
-        ui.add_space(12.0);
-        self.all_settings_card(ui);
-    }
-
-    fn broker_card(&mut self, ui: &mut egui::Ui) {
-        let mut cfg = BrokerConfig::from_value(&self.config);
-        let mut min_order = self.path_f64("settings.day_trader.execution.min_order_eur", 5.0);
-        let mut max_daily = self.path_f64("settings.day_trader.execution.max_daily_orders", 1000.0);
-        let mut max_sell_pct = self.path_f64(
-            "settings.day_trader.execution.max_sell_pct_of_position",
-            50.0,
-        );
-        let mut unfiltered_changed = false;
-
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Broker & execution", Some("portfolio_config.json"));
-            egui::Grid::new("broker-grid")
-                .num_columns(2)
-                .spacing([18.0, 10.0])
-                .show(ui, |ui| {
-                    ui.label(RichText::new("Broker").size(11.5).color(theme::MUTED));
-                    unfiltered_changed |= ui
-                        .add(
-                            egui::TextEdit::singleline(&mut cfg.broker)
-                                .desired_width(f32::INFINITY)
-                                .background_color(theme::INPUT_BG),
-                        )
-                        .changed();
-                    ui.end_row();
-
-                    ui.label(RichText::new("Environment").size(11.5).color(theme::MUTED));
-                    egui::ComboBox::from_id_salt("env-select")
-                        .selected_text(&cfg.environment)
-                        .show_ui(ui, |ui| {
-                            for env in ["paper", "live"] {
-                                unfiltered_changed |= ui
-                                    .selectable_value(&mut cfg.environment, env.to_string(), env)
-                                    .changed();
-                            }
-                        });
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Max order EUR")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    let mut cap = cfg.max_order_eur.unwrap_or(50.0);
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut cap)
-                                .range(0.0..=10_000_000.0)
-                                .speed(5.0),
-                        )
-                        .changed()
-                    {
-                        cfg.max_order_eur = Some(cap);
-                        unfiltered_changed = true;
-                    }
-                    ui.end_row();
-
-                    ui.label(RichText::new("Max sell EUR").size(11.5).color(theme::MUTED));
-                    let mut cap = cfg.max_sell_eur.unwrap_or(100.0);
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut cap)
-                                .range(0.0..=10_000_000.0)
-                                .speed(5.0),
-                        )
-                        .changed()
-                    {
-                        cfg.max_sell_eur = Some(cap);
-                        unfiltered_changed = true;
-                    }
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Min order EUR")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut min_order)
-                            .range(0.0..=100_000.0)
-                            .speed(1.0),
-                    );
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Max daily orders")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut max_daily)
-                            .range(0..=100_000)
-                            .speed(1.0),
-                    );
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Max sell % of position")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut max_sell_pct)
-                            .range(0.0..=100.0)
-                            .speed(1.0),
-                    );
-                    ui.end_row();
-                });
-
-            ui.add_space(6.0);
-            let mut demo = cfg.demo_enabled.unwrap_or(true);
-            if theme::toggle_row(
-                ui,
-                "Demo account enabled",
-                "Paper branch runs and places demo orders",
-                &mut demo,
-            ) {
-                cfg.demo_enabled = Some(demo);
-                unfiltered_changed = true;
-            }
-            let mut live = cfg.live_enabled.unwrap_or(true);
-            if theme::toggle_row(
-                ui,
-                "Live account enabled",
-                "Opt-in live branch with its own caps",
-                &mut live,
-            ) {
-                cfg.live_enabled = Some(live);
-                unfiltered_changed = true;
-            }
-
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, "Save broker").clicked() {
-                    self.set_value(
-                        "settings.day_trader.execution.min_order_eur",
-                        serde_json::json!(min_order),
-                    );
-                    self.set_value(
-                        "settings.day_trader.execution.max_daily_orders",
-                        serde_json::json!(max_daily),
-                    );
-                    self.set_value(
-                        "settings.day_trader.execution.max_sell_pct_of_position",
-                        serde_json::json!(max_sell_pct),
-                    );
-                    self.save_config(&cfg);
-                }
-                if theme::secondary_button(ui, "Reload").clicked() {
-                    self.reload_config();
-                }
-                if unfiltered_changed {
-                    ui.colored_label(theme::WARN, "unsaved changes");
-                }
-            });
-        });
-    }
-
-    fn strategy_card(&mut self, ui: &mut egui::Ui) {
-        let mut execution_mode = self.path_string("settings.execution_mode");
-        if execution_mode.is_empty() {
-            execution_mode = "auto".to_string();
-        }
-        let mut provider = self.path_string("settings.provider");
-        if provider.is_empty() {
-            provider = "auto".to_string();
-        }
-        let mut model = self.path_string("settings.model");
-        let mut fallback = self.path_string("settings.fallback_model");
-        let mut model_for_finance = self.path_string("settings.finance_model");
-        let mut language = self.path_string("settings.language");
-        if language.is_empty() {
-            language = "en".to_string();
-        }
-        let mut aggressiveness = self.path_string("settings.ai_aggressiveness");
-        if aggressiveness.is_empty() {
-            aggressiveness = "balanced".to_string();
-        }
-        let mut buy_threshold = self.path_f64("settings.buy_probability_threshold", 40.0);
-        let mut sell_threshold = self.path_f64("settings.sell_probability_threshold", 65.0);
-        let mut max_news_age = self.path_f64("settings.max_news_age_days", 2.0);
-        let mut tickers = core_config::watchlist(&self.config);
-        let mut remove_ticker: Option<String> = None;
-
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Strategy & assistant", Some("frequently changed"));
-            egui::Grid::new("strategy-grid")
-                .num_columns(2)
-                .spacing([18.0, 10.0])
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("Execution mode")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    egui::ComboBox::from_id_salt("exec-mode")
-                        .selected_text(if execution_mode.is_empty() {
-                            "auto"
-                        } else {
-                            execution_mode.as_str()
-                        })
-                        .show_ui(ui, |ui| {
-                            for option in ["auto", "manual", "advisory"] {
-                                ui.selectable_value(
-                                    &mut execution_mode,
-                                    option.to_string(),
-                                    option,
-                                );
-                            }
-                        });
-                    ui.end_row();
-
-                    ui.label(RichText::new("Provider").size(11.5).color(theme::MUTED));
-                    egui::ComboBox::from_id_salt("provider-select")
-                        .selected_text(if provider.is_empty() {
-                            "auto"
-                        } else {
-                            provider.as_str()
-                        })
-                        .show_ui(ui, |ui| {
-                            for option in [
-                                "auto",
-                                "lmstudio",
-                                "ollama",
-                                "unsloth",
-                                "openrouter",
-                                "gemini",
-                                "groq",
-                            ] {
-                                ui.selectable_value(&mut provider, option.to_string(), option);
-                            }
-                        });
-                    ui.end_row();
-
-                    ui.label(RichText::new("AI model").size(11.5).color(theme::MUTED));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut model)
-                            .desired_width(f32::INFINITY)
-                            .background_color(theme::INPUT_BG),
-                    );
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Fallback model")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut fallback)
-                            .desired_width(f32::INFINITY)
-                            .background_color(theme::INPUT_BG),
-                    );
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Finance model")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut model_for_finance)
-                            .desired_width(f32::INFINITY)
-                            .background_color(theme::INPUT_BG),
-                    );
-                    ui.end_row();
-
-                    ui.label(RichText::new("Language").size(11.5).color(theme::MUTED));
-                    egui::ComboBox::from_id_salt("language-select")
-                        .selected_text(if language.is_empty() {
-                            "en"
-                        } else {
-                            language.as_str()
-                        })
-                        .show_ui(ui, |ui| {
-                            for option in ["en", "sk"] {
-                                ui.selectable_value(&mut language, option.to_string(), option);
-                            }
-                        });
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("AI aggressiveness")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    egui::ComboBox::from_id_salt("aggr-select")
-                        .selected_text(if aggressiveness.is_empty() {
-                            "balanced"
-                        } else {
-                            aggressiveness.as_str()
-                        })
-                        .show_ui(ui, |ui| {
-                            for option in ["conservative", "balanced", "aggressive"] {
-                                ui.selectable_value(
-                                    &mut aggressiveness,
-                                    option.to_string(),
-                                    option,
-                                );
-                            }
-                        });
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Buy probability threshold")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(egui::DragValue::new(&mut buy_threshold).range(0.0..=100.0));
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Sell probability threshold")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(egui::DragValue::new(&mut sell_threshold).range(0.0..=100.0));
-                    ui.end_row();
-
-                    ui.label(
-                        RichText::new("Max news age (days)")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(egui::DragValue::new(&mut max_news_age).range(1.0..=30.0));
-                    ui.end_row();
-                });
-
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new("Watchlist")
-                    .size(11.5)
-                    .strong()
-                    .color(theme::MUTED),
-            );
-            ui.horizontal_wrapped(|ui| {
-                for ticker in &tickers {
-                    if ui.button(format!("{ticker} ×")).clicked() {
-                        remove_ticker = Some(ticker.clone());
-                    }
-                }
-                if tickers.is_empty() {
-                    theme::hint(ui, "(empty)");
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_ticker)
-                        .hint_text("Add ticker (e.g. AAPL)")
-                        .desired_width(170.0)
-                        .background_color(theme::INPUT_BG),
-                );
-                if theme::secondary_button(ui, "Add").clicked() {
-                    let ticker = self.new_ticker.trim().to_uppercase();
-                    if !ticker.is_empty() && !tickers.contains(&ticker) {
-                        tickers.push(ticker);
-                        self.new_ticker.clear();
-                    }
-                }
-            });
-            if let Some(ticker) = remove_ticker {
-                tickers.retain(|item| item != &ticker);
-            }
-
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, "Save strategy").clicked() {
-                    self.set_value(
-                        "settings.execution_mode",
-                        Value::String(execution_mode.clone()),
-                    );
-                    self.set_value("settings.provider", Value::String(provider.clone()));
-                    self.set_value("settings.model", Value::String(model.clone()));
-                    self.set_value("settings.fallback_model", Value::String(fallback.clone()));
-                    self.set_value(
-                        "settings.finance_model",
-                        Value::String(model_for_finance.clone()),
-                    );
-                    self.set_value("settings.language", Value::String(language.clone()));
-                    self.set_value(
-                        "settings.ai_aggressiveness",
-                        Value::String(aggressiveness.clone()),
-                    );
-                    self.set_value(
-                        "settings.buy_probability_threshold",
-                        serde_json::json!(buy_threshold),
-                    );
-                    self.set_value(
-                        "settings.sell_probability_threshold",
-                        serde_json::json!(sell_threshold),
-                    );
-                    self.set_value(
-                        "settings.max_news_age_days",
-                        serde_json::json!(max_news_age),
-                    );
-                    core_config::set_watchlist(&mut self.config, &tickers);
-                    self.save_full_config();
-                }
-                if theme::secondary_button(ui, "Reload").clicked() {
-                    self.reload_config();
-                }
-            });
-        });
-    }
-
-    fn api_keys_card(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            theme::section_header(
-                ui,
-                "API keys",
-                Some("secrets file · values are never shown"),
-            );
-            theme::hint(ui, &format!("File: {}", self.secrets_path.display()));
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical()
-                .id_salt("secrets-scroll")
-                .max_height(310.0)
-                .show(ui, |ui| {
-                    for entry in self.secrets_status.clone() {
-                        ui.horizontal(|ui| {
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(240.0, 36.0),
-                                egui::Layout::top_down(egui::Align::LEFT),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(&entry.label)
-                                            .size(12.0)
-                                            .color(theme::INK_SOFT),
-                                    );
-                                    ui.label(
-                                        RichText::new(&entry.key).size(10.0).color(theme::MUTED),
-                                    );
-                                },
-                            );
-                            if entry.is_set {
-                                theme::pill(ui, "set", theme::OK);
-                            } else {
-                                theme::pill(ui, "not set", theme::MUTED);
-                            }
-                            let input = self.secret_inputs.entry(entry.key.clone()).or_default();
-                            ui.add(
-                                egui::TextEdit::singleline(input)
-                                    .password(true)
-                                    .desired_width(240.0)
-                                    .background_color(theme::INPUT_BG)
-                                    .hint_text(if entry.is_set {
-                                        "new value to replace"
-                                    } else {
-                                        "enter value"
-                                    }),
-                            );
-                        });
-                        theme::separator(ui);
-                    }
-                });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, "Save keys").clicked() {
-                    self.save_secrets();
-                }
-                if theme::secondary_button(ui, "Clear fields").clicked() {
-                    for value in self.secret_inputs.values_mut() {
-                        value.clear();
-                    }
-                }
-                theme::hint(
-                    ui,
-                    "Only non-empty fields are written; existing values stay otherwise.",
-                );
-            });
-        });
-    }
-
-    fn all_settings_card(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            theme::section_header(
-                ui,
-                "All settings",
-                Some("portfolio_config.json · searchable tree"),
-            );
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.config_filter)
-                        .hint_text("Filter settings")
-                        .desired_width(220.0)
-                        .background_color(theme::INPUT_BG),
-                );
-                if theme::primary_button(ui, "Save").clicked() {
-                    self.save_full_config();
-                }
-                if theme::secondary_button(ui, "Reload").clicked() {
-                    self.reload_config();
-                }
-                if self.config_dirty {
-                    ui.colored_label(theme::WARN, "unsaved changes");
-                }
-            });
-            ui.add_space(6.0);
-            let filter = self.config_filter.trim().to_lowercase();
-            let mut changed = false;
-            if let Some(map) = self.config.as_object_mut() {
-                let keys: Vec<String> = map.keys().cloned().collect();
-                for key in keys {
-                    if !filter.is_empty() {
-                        let section = map.get(&key).cloned().unwrap_or(serde_json::Value::Null);
-                        let haystack = format!("{} {}", key, section).to_lowercase();
-                        if !haystack.contains(&filter) {
-                            continue;
-                        }
-                    }
-                    if let Some(value) = map.get_mut(&key) {
-                        changed |= json_editor(ui, value, &key, 0);
-                    }
-                }
-            }
-            if changed {
-                self.config_dirty = true;
-            }
-        });
-    }
-
-    /// Persist keys typed into the secrets form (values never leave this call).
-    fn save_secrets(&mut self) {
-        let pairs: Vec<(String, String)> = self
-            .secret_inputs
-            .iter()
-            .filter(|(_, value)| !value.trim().is_empty())
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        if pairs.is_empty() {
-            self.status = "No new key values entered".to_string();
-            return;
-        }
-        match secrets::update(&self.secrets_path, &pairs) {
-            Ok(count) => {
-                self.status = format!("Saved {count} API key(s)");
-                for value in self.secret_inputs.values_mut() {
-                    value.clear();
-                }
-                self.reload_secrets();
-            }
-            Err(exc) => self.status = format!("Saving keys failed: {exc}"),
-        }
-    }
-
-    /// Validate and write the whole portfolio_config.json.
-    fn save_full_config(&mut self) {
-        match core_config::save_json(&self.paths.config_file(), &self.config) {
-            Ok(()) => {
-                self.config_dirty = false;
-                self.status = "portfolio_config.json saved".to_string();
-            }
-            Err(exc) => self.status = format!("Saving config failed: {exc}"),
-        }
-    }
-
-    fn runs_tab(&mut self, ui: &mut egui::Ui) {
-        let mut clicked: Option<PathBuf> = None;
-        theme::card_fill(ui, |ui| {
-            ui.horizontal(|ui| {
-                if theme::secondary_button(ui, "Refresh").clicked() {
-                    self.reload_runs();
-                }
-                egui::ComboBox::from_id_salt("run-kind-filter")
-                    .selected_text(self.kind_filter.map(RunKind::label).unwrap_or("all kinds"))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.kind_filter, None, "all kinds");
-                        for kind in RunKind::ALL {
-                            ui.selectable_value(&mut self.kind_filter, Some(kind), kind.label());
-                        }
-                    });
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.run_query)
-                        .hint_text("Search path")
-                        .desired_width(220.0)
-                        .background_color(theme::INPUT_BG),
-                );
-                let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
-                theme::pill(
-                    ui,
-                    &format!("{} / {} artifacts", filtered.len(), self.runs.len()),
-                    theme::ACCENT,
-                );
-            });
-        });
-
-        ui.add_space(10.0);
-
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Artifacts", Some("newest first"));
-            let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
-            egui::ScrollArea::vertical()
-                .id_salt("runs-list")
-                .max_height(240.0)
-                .show(ui, |ui| {
-                    if filtered.is_empty() {
-                        theme::hint(ui, "No artifacts match the filter.");
-                    }
-                    for entry in &filtered {
-                        let rel = entry.relative(&self.paths.reports_dir());
-                        let label = format!(
-                            "[{}]  {}  ({})",
-                            entry.kind.label(),
-                            rel,
-                            entry.size_label()
-                        );
-                        let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
-                        if ui.selectable_label(selected, label).clicked() {
-                            clicked = Some(entry.path.clone());
-                        }
-                    }
-                });
-        });
-
-        if let Some(path) = clicked {
-            self.open_preview(path);
-        }
-        self.preview_panel(ui);
-    }
-
-    /// Shared preview area for the Runs and News tabs.
-    fn preview_panel(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(10.0);
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Preview", None);
-            if self.preview.is_empty() {
-                theme::hint(ui, "Select an artifact to preview it.");
-                return;
-            }
-            if let Some(path) = &self.selected_run {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(
-                            path.strip_prefix(self.paths.reports_dir())
-                                .unwrap_or(path)
-                                .display()
-                                .to_string(),
-                        )
-                        .size(11.5)
-                        .strong()
-                        .color(theme::INK),
-                    );
-                    if self.preview_truncated {
-                        theme::pill(ui, "truncated", theme::WARN);
-                    }
-                });
-                ui.add_space(4.0);
-            }
-            theme::panel(ui, |ui| {
-                theme::preview(ui, "preview", &self.preview, 320.0);
-            });
-        });
-    }
-
-    fn news_tab(&mut self, ui: &mut egui::Ui) {
-        let mut clicked: Option<PathBuf> = None;
-        theme::card_fill(ui, |ui| {
-            ui.horizontal(|ui| {
-                if theme::secondary_button(ui, "Refresh").clicked() {
-                    self.reload_news();
-                }
-                theme::pill(
-                    ui,
-                    &format!("{} news artifacts", self.news.len()),
-                    theme::ACCENT,
-                );
-                theme::hint(ui, "newest first");
-            });
-        });
-
-        ui.add_space(10.0);
-
-        theme::card_fill(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("news-list")
-                .max_height(240.0)
-                .show(ui, |ui| {
-                    if self.news.is_empty() {
-                        theme::hint(
-                            ui,
-                            "No news artifacts under reports/ai_context or reports/current.",
-                        );
-                    }
-                    for entry in &self.news {
-                        let relative = entry.relative(&self.paths.reports_dir());
-                        let label = format!("{}  ({})", relative, entry.size_label());
-                        let selected = self.selected_run.as_deref() == Some(entry.path.as_path());
-                        if ui.selectable_label(selected, label).clicked() {
-                            clicked = Some(entry.path.clone());
-                        }
-                    }
-                });
-        });
-
-        if let Some(path) = clicked {
-            self.open_preview(path);
-        }
-        self.preview_panel(ui);
-    }
 
     fn tools_tab(&mut self, ui: &mut egui::Ui) {
-        let sections_height = (ui.available_height() - 190.0).max(160.0);
-        egui::ScrollArea::vertical()
-            .id_salt("tools-sections")
-            .max_height(sections_height)
-            .show(ui, |ui| {
-                theme::card_fill(ui, |ui| self.rules_section(ui));
-                ui.add_space(10.0);
-                theme::card_fill(ui, |ui| self.training_section(ui));
-                ui.add_space(10.0);
-                theme::card_fill(ui, |ui| self.update_data_section(ui));
-                ui.add_space(10.0);
-                theme::card_fill(ui, |ui| self.key_status_section(ui));
-            });
-        ui.add_space(10.0);
-        self.tool_output_section(ui);
-    }
-
-    fn key_status_section(&mut self, ui: &mut egui::Ui) {
-        theme::section_header(
-            ui,
-            "API keys",
-            Some("presence only - values are never shown"),
-        );
-        theme::hint(
-            ui,
-            "Add or replace keys in Config → API keys (masked fields, owner-only secrets file).",
-        );
-        if theme::secondary_button(ui, "Check key status").clicked() {
-            let launcher = Launcher::parse(&self.settings.python_launcher);
-            let script = self.paths.scripts_dir().join("secrets_cli.py");
-            let command = launcher.script_command(&script, &["status"]);
-            self.start_tool("key status", command);
+        if !self.tool_output.is_empty() {
+            self.tool_output_section(ui);
+            ui.add_space(12.0);
         }
+        theme::card_fill(ui, |ui| self.update_data_section(ui));
+        ui.add_space(12.0);
+        theme::card_fill(ui, |ui| self.training_section(ui));
+        ui.add_space(12.0);
+        theme::card_fill(ui, |ui| self.rules_section(ui));
     }
 
     fn rules_section(&mut self, ui: &mut egui::Ui) {
-        theme::section_header(
-            ui,
-            "Rules",
-            Some("custom_rules.json · validated before write"),
-        );
-        ui.horizontal(|ui| {
-            if theme::secondary_button(ui, "Reload").clicked() {
-                self.reload_rules();
-            }
-            if theme::secondary_button(ui, "Validate JSON").clicked() {
-                self.rules_status = match rules::validate(&self.rules_editor) {
-                    Ok(_) => "JSON is valid".to_string(),
-                    Err(exc) => exc,
-                };
-            }
-            if theme::primary_button(ui, "Save").clicked() {
-                self.rules_status =
-                    match rules::save_text(&self.paths.custom_rules_file(), &self.rules_editor) {
-                        Ok(()) => "Saved custom_rules.json".to_string(),
-                        Err(exc) => exc,
-                    };
-            }
-        });
-        if !self.rules_status.is_empty() {
-            let ok = self.rules_status.starts_with("JSON is valid")
-                || self.rules_status.starts_with("Saved");
-            let color = if ok { theme::OK } else { theme::ERR };
-            ui.colored_label(color, &self.rules_status);
-        }
+        theme::section_header(ui, "Own rules", Some("custom_rules.json"));
         ui.add(
             egui::TextEdit::multiline(&mut self.rules_editor)
                 .code_editor()
                 .desired_rows(9)
                 .desired_width(f32::INFINITY),
         );
+        ui.horizontal(|ui| {
+            if theme::primary_button(ui, "Save").clicked() {
+                let file = self.paths.custom_rules_file();
+                let saved = rules::save_text(&file, &self.rules_editor);
+                self.rules_ok = saved.is_ok();
+                self.rules_status = saved.err().unwrap_or("Rules saved.".to_string());
+            }
+            if theme::secondary_button(ui, "Check").clicked() {
+                let checked = rules::validate(&self.rules_editor);
+                self.rules_ok = checked.is_ok();
+                self.rules_status = checked.err().unwrap_or("The rules are valid.".to_string());
+            }
+            if theme::secondary_button(ui, "Reload").clicked() {
+                self.reload_rules();
+            }
+        });
+        if self.rules_ok {
+            theme::hint(ui, &self.rules_status);
+        } else if !self.rules_status.is_empty() {
+            theme::error(ui, &self.rules_status);
+        }
     }
 
     fn training_section(&mut self, ui: &mut egui::Ui) {
-        theme::section_header(
-            ui,
-            "Training data",
-            Some("local packs · never leaves this PC"),
-        );
-        theme::hint(
-            ui,
-            &format!("Local packs in training_pack/ ({}):", self.packs.len()),
-        );
+        theme::section_header(ui, "Training data", Some("stays on this computer"));
         let mut merge: Option<PathBuf> = None;
         for pack in &self.packs {
             ui.horizontal(|ui| {
-                ui.monospace(pack.label());
-                if ui.button("Merge into DB").clicked() {
+                ui.label(pack.label());
+                if theme::secondary_button(ui, "Add to database").clicked() {
                     merge = Some(pack.path.clone());
                 }
             });
         }
         if self.packs.is_empty() {
-            theme::hint(ui, "(no packs yet - export one below)");
+            theme::hint(ui, "No packs yet.");
         }
+        let launcher = Launcher::parse(&self.settings.python_launcher);
         if let Some(path) = merge {
-            let launcher = Launcher::parse(&self.settings.python_launcher);
             let script = self.paths.scripts_dir().join("import_training_pack.py");
             let command = training::import_command(&launcher, &script, &path);
             self.start_tool("merge training pack", command);
         }
-        ui.horizontal(|ui| {
-            if theme::secondary_button(ui, "Export pack").clicked() {
-                let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-                let launcher = Launcher::parse(&self.settings.python_launcher);
-                let script = self.paths.scripts_dir().join("export_training_pack.py");
-                let out = format!("training_pack/v{today}");
-                let command = training::export_command(&launcher, &script, Path::new(&out), &today);
-                self.start_tool("export training pack", command);
-            }
-            theme::hint(ui, "Exports today's pack (v<today> folder + zip).");
-        });
+        if theme::secondary_button(ui, "Export today's data").clicked() {
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let script = self.paths.scripts_dir().join("export_training_pack.py");
+            let out = format!("training_pack/v{today}");
+            let command = training::export_command(&launcher, &script, Path::new(&out), &today);
+            self.start_tool("export training pack", command);
+        }
     }
 
     fn update_data_section(&mut self, ui: &mut egui::Ui) {
         theme::section_header(
             ui,
-            "Update data",
-            Some("backfill daily bars · never places orders"),
+            "Price history",
+            Some("downloads daily prices, never places orders"),
         );
-        egui::Grid::new("backfill-grid")
-            .num_columns(2)
-            .spacing([16.0, 8.0])
-            .show(ui, |ui| {
-                ui.label(RichText::new("Start date").size(11.5).color(theme::MUTED));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.backfill_start)
-                        .desired_width(110.0)
-                        .background_color(theme::INPUT_BG)
-                        .hint_text("YYYY-MM-DD"),
-                );
-                ui.end_row();
-                ui.label(RichText::new("Symbols").size(11.5).color(theme::MUTED));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.backfill_symbols)
-                        .desired_width(240.0)
-                        .background_color(theme::INPUT_BG)
-                        .hint_text("AAPL MSFT (optional)"),
-                );
-                ui.end_row();
-                ui.label(RichText::new("Universe").size(11.5).color(theme::MUTED));
-                ui.checkbox(&mut self.backfill_universe, "tracked universe");
-                ui.end_row();
-            });
-        ui.add_space(6.0);
-        if theme::primary_button(ui, "Backfill prices").clicked() {
+        theme::field(ui, "From");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.backfill_start)
+                .desired_width(120.0)
+                .background_color(theme::input_bg())
+                .hint_text("2026-01-31"),
+        );
+        theme::field(ui, "Symbols");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.backfill_symbols)
+                .desired_width(280.0)
+                .background_color(theme::input_bg())
+                .hint_text(tr("AAPL MSFT (optional)")),
+        );
+        theme::toggle_row(
+            ui,
+            "Include all tracked symbols",
+            "",
+            &mut self.backfill_universe,
+        );
+        if theme::primary_button(ui, "Download prices").clicked() {
             self.start_backfill();
         }
     }
@@ -2432,9 +1096,7 @@ impl ConsoleApp {
     fn start_backfill(&mut self) {
         let start = self.backfill_start.trim().to_string();
         if chrono::NaiveDate::parse_from_str(&start, "%Y-%m-%d").is_err() {
-            self.push_tool_output(&format!(
-                "backfill: start date must be YYYY-MM-DD, got {start:?}"
-            ));
+            self.status = tr("Enter the date as YYYY-MM-DD.").to_string();
             return;
         }
         let symbols: Vec<String> = self
@@ -2443,7 +1105,7 @@ impl ConsoleApp {
             .map(str::to_string)
             .collect();
         if symbols.is_empty() && !self.backfill_universe {
-            self.push_tool_output("backfill: enter symbols or enable the tracked universe");
+            self.status = tr("Enter symbols or include all tracked ones.").to_string();
             return;
         }
         let mut args: Vec<String> = vec!["--start".to_string(), start];
@@ -2464,18 +1126,15 @@ impl ConsoleApp {
         theme::card_fill(ui, |ui| {
             ui.horizontal(|ui| {
                 theme::section_header(ui, "Output", None);
-                if let Some(job) = &self.tool_job {
-                    theme::pill(ui, &format!("running: {}", job.label), theme::WARN);
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Clear").clicked() {
+                    if theme::secondary_button(ui, "Clear").clicked() {
                         self.tool_output.clear();
                     }
                 });
             });
             egui::Frame::new()
-                .fill(theme::TERMINAL_BG)
-                .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                .fill(theme::terminal_bg())
+                .stroke(egui::Stroke::new(1.0, theme::border()))
                 .corner_radius(egui::CornerRadius::same(theme::RADIUS_CTRL))
                 .inner_margin(egui::Margin::same(11))
                 .show(ui, |ui| {
@@ -2487,16 +1146,16 @@ impl ConsoleApp {
                             if self.tool_output.is_empty() {
                                 ui.label(
                                     RichText::new("Command output appears here.")
-                                        .size(11.0)
-                                        .color(theme::MUTED),
+                                        .size(12.5)
+                                        .color(theme::muted()),
                                 );
                             } else {
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(&self.tool_output)
                                             .monospace()
-                                            .size(11.0)
-                                            .color(theme::TERMINAL_INK),
+                                            .size(12.5)
+                                            .color(theme::terminal_ink()),
                                     )
                                     .wrap_mode(egui::TextWrapMode::Extend),
                                 );
@@ -2507,473 +1166,158 @@ impl ConsoleApp {
     }
 
     fn schedule_tab(&mut self, ui: &mut egui::Ui) {
+        let now = chrono::Local::now().naive_local();
+        let running = self.automation_running();
+        let trading = Trading::read(&self.config);
         theme::card_fill(ui, |ui| {
-            theme::section_header(
-                ui,
-                "Watchdog schedule",
-                Some("automatic runs while you are logged in"),
-            );
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Add time (HH:MM)")
-                        .size(11.5)
-                        .color(theme::MUTED),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_time)
-                        .desired_width(72.0)
-                        .background_color(theme::INPUT_BG),
-                );
-                if theme::primary_button(ui, "Add").clicked() {
-                    match self.watchdog.add_run(&self.new_time) {
-                        Ok(time) => {
-                            self.status = format!("added {time}");
-                            self.new_time.clear();
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(theme::title(
+                        tr(if running {
+                            "Automatic runs are on"
+                        } else {
+                            "Automatic runs are off"
+                        }),
+                        16.0,
+                    ));
+                    let next = describe_next(self.watchdog.next_run(now), now);
+                    theme::hint(ui, &trf("Next: {}", &[&next]));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if running {
+                        if theme::secondary_button(ui, "Stop").clicked() {
+                            self.spawn_watchdog("stop", true);
                         }
-                        Err(exc) => self.status = exc,
+                    } else if theme::primary_button(ui, "Start").clicked() {
+                        self.spawn_watchdog("start", false);
                     }
-                }
+                });
             });
-            ui.add_space(6.0);
+            if trading.live() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    theme::pill_dot(ui, "Real money", theme::warn());
+                    theme::hint(ui, "Automatic runs may buy and sell on your live account.");
+                });
+            }
+        });
+        ui.add_space(12.0);
+
+        let before = self.watchdog.clone();
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Times", Some("click a time to remove it"));
             ui.horizontal_wrapped(|ui| {
-                let times = self.watchdog.sorted_runs();
-                for time in times {
-                    if ui.button(format!("{time}  ×")).clicked() {
+                for time in self.watchdog.sorted_runs() {
+                    if ui
+                        .button(format!("{time}  ×"))
+                        .on_hover_text(tr("Remove"))
+                        .clicked()
+                    {
                         self.watchdog.remove_run(&time);
                     }
                 }
-                if self.watchdog.sorted_runs().is_empty() {
-                    theme::hint(ui, "(no runs configured)");
-                }
-            });
-
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Days").size(11.5).color(theme::MUTED));
-                let labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-                for (key, label) in DAY_KEYS.iter().zip(labels) {
-                    let mut on = self.watchdog.day_enabled(key);
-                    if theme::chip(ui, label, on).clicked() {
-                        on = !on;
-                        self.watchdog.set_day(key, on);
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut self.new_time)
+                        .desired_width(64.0)
+                        .hint_text("08:00")
+                        .background_color(theme::input_bg()),
+                );
+                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (theme::secondary_button(ui, "Add").clicked() || enter)
+                    && !self.new_time.trim().is_empty()
+                {
+                    match self.watchdog.add_run(&self.new_time) {
+                        Ok(_) => self.new_time.clear(),
+                        Err(_) => {
+                            self.status = tr("Enter a time such as 08:00.").to_string();
+                        }
                     }
                 }
             });
-
             ui.add_space(8.0);
-            egui::Grid::new("schedule-grid")
-                .num_columns(2)
-                .spacing([24.0, 8.0])
+            theme::field(ui, "Days");
+            ui.horizontal_wrapped(|ui| {
+                for (key, label) in DAY_KEYS.iter().zip(WEEKDAYS) {
+                    let on = self.watchdog.day_enabled(key);
+                    if theme::chip(ui, label, on).clicked() {
+                        self.watchdog.set_day(key, !on);
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            theme::toggle_row(
+                ui,
+                "Catch up a missed run",
+                "Runs once after sign-in when the computer was off at the set time",
+                &mut self.watchdog.catch_up,
+            );
+            egui::CollapsingHeader::new(tr("Advanced"))
+                .id_salt("schedule-advanced")
                 .show(ui, |ui| {
-                    ui.label(RichText::new("Command").size(11.5).color(theme::MUTED));
+                    theme::field(ui, "Command");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.watchdog.command)
                             .desired_width(360.0)
-                            .background_color(theme::INPUT_BG),
+                            .background_color(theme::input_bg()),
                     );
-                    ui.end_row();
-                    ui.label(
-                        RichText::new("Run timeout (s)")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
+                    theme::field(ui, "Longest run (seconds)");
                     ui.add(
                         egui::DragValue::new(&mut self.watchdog.run_timeout_seconds)
                             .range(30..=86_400),
                     );
-                    ui.end_row();
-                    ui.label(RichText::new("Timezone").size(11.5).color(theme::MUTED));
+                    theme::field(ui, "Time zone");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.watchdog.timezone)
                             .desired_width(200.0)
-                            .background_color(theme::INPUT_BG),
+                            .background_color(theme::input_bg()),
                     );
-                    ui.end_row();
                 });
-
-            let mut catch_up = self.watchdog.catch_up;
-            if theme::toggle_row(
-                ui,
-                "Catch up missed runs",
-                "Run once at login if a scheduled slot was missed",
-                &mut catch_up,
-            ) {
-                self.watchdog.catch_up = catch_up;
-            }
-
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, "Save schedule").clicked() {
-                    self.save_watchdog();
-                }
-                if theme::secondary_button(ui, "Reload").clicked() {
-                    self.reload_watchdog();
-                }
-                if theme::secondary_button(ui, "Start watchdog").clicked() {
-                    self.spawn_watchdog("start", false);
-                }
-                if theme::secondary_button(ui, "Stop watchdog").clicked() {
-                    self.spawn_watchdog("stop", true);
-                }
-            });
-
-            let now = chrono::Local::now().naive_local();
-            ui.add_space(10.0);
-            theme::kv(
-                ui,
-                "Next run",
-                schedule::describe_next(self.watchdog.next_run(now), now),
-            );
-            theme::kv(
-                ui,
-                "Schedule file",
-                self.paths.watchdog_file().display().to_string(),
-            );
         });
+        // Text fields save when they lose focus, everything else at once.
+        self.schedule_dirty |= self.watchdog != before;
+        if self.schedule_dirty && ui.memory(|m| m.focused().is_none()) {
+            self.schedule_dirty = false;
+            self.save_watchdog();
+        }
     }
 
     // ----------------------------------------------------------------- system
-    fn system_tab(&mut self, ui: &mut egui::Ui) {
-        self.tray_banner(ui);
-        ui.add_space(10.0);
-
-        let wide = ui.available_width() > 860.0;
-        if wide {
-            ui.columns(2, |cols| {
-                self.startup_card(&mut cols[0]);
-                self.launcher_card(&mut cols[1]);
-            });
-        } else {
-            self.startup_card(ui);
-            ui.add_space(12.0);
-            self.launcher_card(ui);
-        }
-        ui.add_space(12.0);
-        self.console_card(ui);
-    }
-
-    fn tray_banner(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (color, text) = if self.tray.is_some() {
-                    (theme::ACCENT, "Tray active")
-                } else if !tray::supported() {
-                    (theme::MUTED, "Tray unavailable")
-                } else {
-                    (theme::WARN, "Tray off")
-                };
-                theme::pill_dot(ui, text, color);
-                if self.tray.is_some() {
-                    theme::hint(
-                        ui,
-                        "Closing the window keeps Portfolio Console in the system tray",
-                    );
-                }
-            });
-            ui.add_space(4.0);
-            if let Some(error) = &self.tray_error {
-                theme::hint(ui, error);
-            }
-            let pid = python::read_pid(&self.paths.watchdog_pid_file());
-            let now = chrono::Local::now().naive_local();
-            theme::hint(
-                ui,
-                &format!(
-                    "Tray menu: Open · Hide · Start/Stop watchdog · Open reports · Quit.  Watchdog: {} · next {}",
-                    if pid.is_some() { "running" } else { "stopped" },
-                    schedule::describe_next(self.watchdog.next_run(now), now)
-                ),
-            );
-            if self.tray.is_some() {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if theme::secondary_button(ui, "Hide to tray").clicked() {
-                        self.hidden = true;
-                        ui.ctx()
-                            .send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                    }
-                    if theme::secondary_button(ui, "Open reports folder").clicked() {
-                        match tray::open_folder(&self.paths.reports_dir()) {
-                            Ok(()) => self.status = "Opened reports folder".to_string(),
-                            Err(exc) => self.status = exc,
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    fn startup_card(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Startup", Some("per-user · no admin"));
-            ui.label(
-                RichText::new("When the app starts")
-                    .size(11.0)
-                    .color(theme::MUTED),
-            );
-            ui.add_space(4.0);
-            let current = self.settings.mode();
-            let modes = StartupMode::ALL;
-            for row in modes.chunks(2) {
-                ui.columns(2, |cols| {
-                    for (index, mode) in row.iter().enumerate() {
-                        let selected = current == *mode;
-                        let label = format!("{}\n{}", mode.label_title(), mode_description(*mode));
-                        let text_color = if selected {
-                            theme::ACCENT
-                        } else {
-                            theme::INK_SOFT
-                        };
-                        let fill = if selected {
-                            theme::ACCENT_BG
-                        } else {
-                            theme::SURFACE_ALT
-                        };
-                        let stroke = if selected {
-                            egui::Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.5))
-                        } else {
-                            egui::Stroke::new(1.0, theme::BORDER)
-                        };
-                        let button = egui::Button::new(
-                            RichText::new(label).size(11.0).color(text_color).strong(),
-                        )
-                        .fill(fill)
-                        .stroke(stroke)
-                        .min_size(egui::vec2(cols[index].available_width(), 54.0));
-                        if cols[index].add(button).clicked() && !selected {
-                            self.settings.startup_mode = mode.label().to_string();
-                            self.startup_mode = *mode;
-                            self.save_settings();
-                        }
-                    }
-                });
-                ui.add_space(4.0);
-            }
-
-            ui.add_space(6.0);
-            let mut close_to_tray = self.settings.close_to_tray;
-            if theme::toggle_row(
-                ui,
-                "Minimize to tray when closing",
-                "Window hides instead of quitting; Quit from the tray menu",
-                &mut close_to_tray,
-            ) {
-                self.settings.close_to_tray = close_to_tray;
-                self.save_settings();
-            }
-            let mut show_tray = self.settings.show_tray_icon;
-            let tray_toggle = theme::toggle_row(
-                ui,
-                "Show tray icon",
-                if tray::supported() {
-                    "Tray menu: Open, Watchdog, Reports, Quit"
-                } else {
-                    "Not available in this platform build"
-                },
-                &mut show_tray,
-            );
-            if tray_toggle && tray::supported() {
-                self.settings.show_tray_icon = show_tray;
-                self.save_settings();
-                self.sync_tray(ui.ctx());
-            }
-            if !tray::supported() && self.settings.startup_mode == StartupMode::Tray.label() {
-                theme::hint(
-                    ui,
-                    "Tray-only startup falls back to a minimized taskbar window on this platform.",
-                );
-            }
-
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Start with system")
-                        .size(12.0)
-                        .strong()
-                        .color(theme::INK_SOFT),
-                );
-                let (text, color) = entry_badge(self.autostart_state);
-                theme::pill(ui, text, color);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut self.autostart_enabled, "enabled");
-                });
-            });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, "Apply startup").clicked() {
-                    self.apply_autostart();
-                }
-                theme::hint(
-                    ui,
-                    "Saves the mode and installs or removes the login entry.",
-                );
-            });
-            ui.add_space(4.0);
-            let spec = self.entry_spec();
-            theme::kv(ui, "Entry file", spec.location().display().to_string());
-            theme::kv(ui, "Startup command", spec.command_preview());
-            if let Some(legacy) = spec.legacy_path_for(
-                console_core::autostart::Platform::current(),
-                &autostart_home(),
-                autostart_appdata().as_deref(),
-            ) {
-                if legacy.is_file() {
-                    theme::hint(
-                        ui,
-                        &format!(
-                            "Old .cmd startup entry found at {} - Apply startup migrates it.",
-                            legacy.display()
-                        ),
-                    );
-                }
-            }
-        });
-    }
-
-    fn launcher_card(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            let spec = self.entry_spec();
-            ui.horizontal(|ui| {
-                theme::section_header(ui, "App launcher & search", Some("per-user, no admin"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (text, color) = entry_badge(self.launcher_state);
-                    theme::pill(ui, text, color);
-                });
-            });
-            theme::kv(
-                ui,
-                "Launcher file",
-                spec.launcher_location().display().to_string(),
-            );
-            theme::kv(ui, "Executable", spec.executable.display().to_string());
-            theme::kv(ui, "Search for", spec.app_name.clone());
-            theme::hint(
-                ui,
-                "Registers the app with the operating system so typing its name in Search, Spotlight or the app menu opens it.",
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, "Install launcher").clicked() {
-                    self.install_launcher();
-                }
-                if ui
-                    .add_enabled(
-                        self.launcher_state != EntryState::Missing,
-                        egui::Button::new(
-                            RichText::new("Remove launcher")
-                                .size(12.0)
-                                .strong()
-                                .color(theme::INK_SOFT),
-                        )
-                        .fill(theme::SURFACE_ALT)
-                        .stroke(egui::Stroke::new(1.0, theme::BORDER)),
-                    )
-                    .clicked()
-                {
-                    self.remove_launcher();
-                }
-                if theme::secondary_button(ui, "Open repo folder").clicked() {
-                    match tray::open_folder(self.paths.root()) {
-                        Ok(()) => self.status = "Opened repository folder".to_string(),
-                        Err(exc) => self.status = exc,
-                    }
-                }
-            });
-        });
-    }
-
-    fn console_card(&mut self, ui: &mut egui::Ui) {
-        theme::card_fill(ui, |ui| {
-            theme::section_header(ui, "Console settings", Some("local, gitignored"));
-            egui::Grid::new("console-grid")
-                .num_columns(2)
-                .spacing([20.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("Python launcher")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.settings.python_launcher)
-                            .desired_width(240.0)
-                            .background_color(theme::INPUT_BG),
-                    );
-                    ui.end_row();
-                    ui.label(
-                        RichText::new("Repository root")
-                            .size(11.5)
-                            .color(theme::MUTED),
-                    );
-                    ui.label(
-                        RichText::new(self.paths.root().display().to_string())
-                            .size(11.5)
-                            .color(theme::INK_SOFT),
-                    );
-                    ui.end_row();
-                });
-            ui.add_space(6.0);
-            if theme::primary_button(ui, "Save settings").clicked() {
-                self.save_settings();
-            }
-            ui.add_space(8.0);
-            theme::kv(ui, "Config", self.paths.config_file().display().to_string());
-            theme::kv(
-                ui,
-                "Schedule",
-                self.paths.watchdog_file().display().to_string(),
-            );
-            theme::kv(ui, "Secrets", self.secrets_path.display().to_string());
-            theme::kv(
-                ui,
-                "Console settings",
-                self.paths.console_settings().display().to_string(),
-            );
-            theme::kv(
-                ui,
-                "Training packs",
-                self.paths.training_pack_dir().display().to_string(),
-            );
-        });
-    }
 }
 
-fn entry_badge(state: EntryState) -> (&'static str, egui::Color32) {
-    match state {
-        EntryState::Current => ("installed", theme::OK),
-        EntryState::Outdated => ("update needed", theme::WARN),
-        EntryState::Missing => ("not installed", theme::MUTED),
+/// A child process without a console window.
+fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut process = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        process.creation_flags(CREATE_NO_WINDOW);
     }
+    process
 }
 
-fn autostart_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+/// Next run in words, e.g. `Mon 28. 12. 09:00 (in 1 h 5 min)`.
+fn describe_next(next: Option<chrono::NaiveDateTime>, now: chrono::NaiveDateTime) -> String {
+    use chrono::Datelike;
+    let Some(next) = next else {
+        return tr("No times are set").to_string();
+    };
+    let day = WEEKDAYS[next.weekday().num_days_from_monday() as usize];
+    let minutes = (next - now).num_minutes().max(0);
+    let wait = match (minutes / 1440, minutes / 60 % 24, minutes % 60) {
+        (0, 0, m) => format!("{m} min"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (d, h, _) => format!("{d} d {h} h"),
+    };
+    let date = format!("{} {}", tr(day), next.format("%d. %m. %H:%M"));
+    trf("{} (in {})", &[&date, &wait])
 }
 
-fn autostart_appdata() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(PathBuf::from)
-}
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn snapshots_load(reports_dir: &Path) -> PortfolioSeries {
     console_core::snapshots::load_series(reports_dir, console_core::snapshots::DEFAULT_LIMIT)
-}
-
-trait StartupModeExt {
-    fn label_title(self) -> &'static str;
-}
-
-impl StartupModeExt for StartupMode {
-    fn label_title(self) -> &'static str {
-        match self {
-            StartupMode::Normal => "Normal",
-            StartupMode::Maximized => "Maximized",
-            StartupMode::Minimized => "Minimized",
-            StartupMode::Tray => "Tray only",
-        }
-    }
 }
 
 impl eframe::App for ConsoleApp {
@@ -2981,6 +1325,18 @@ impl eframe::App for ConsoleApp {
         let ctx = ui.ctx().clone();
         self.poll_tool(&ctx);
         self.poll_tray(&ctx);
+        self.poll_update(&ctx);
+        self.follow_system_theme(&ctx);
+        if let Some(rx) = &self.python_rx {
+            match rx.try_recv() {
+                Ok(state) => {
+                    self.python = state;
+                    self.python_rx = None;
+                }
+                Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(200)),
+                Err(TryRecvError::Disconnected) => self.python_rx = None,
+            }
+        }
 
         if self.first_frame {
             self.first_frame = false;
@@ -3025,7 +1381,7 @@ impl eframe::App for ConsoleApp {
             .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::SIDEBAR_BG)
+                    .fill(theme::sidebar_bg())
                     .inner_margin(egui::Margin::symmetric(12, 12)),
             )
             .show(ui, |ui| self.sidebar(ui));
@@ -3033,47 +1389,46 @@ impl eframe::App for ConsoleApp {
         egui::Panel::top("topbar")
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG)
+                    .fill(theme::bg())
                     .inner_margin(egui::Margin::symmetric(24, 14)),
             )
             .show(ui, |ui| self.topbar(ui));
 
-        egui::Panel::bottom("statusbar")
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::BG)
-                    .inner_margin(egui::Margin::symmetric(24, 6)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(if self.status.is_empty() {
-                            "Ready"
-                        } else {
-                            &self.status
-                        })
-                        .size(10.5)
-                        .color(theme::INK_SOFT),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(self.paths.root().display().to_string())
-                                .size(10.0)
-                                .color(theme::MUTED),
-                        );
+        if !self.status.is_empty() {
+            egui::Panel::bottom("statusbar")
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::surface())
+                        .inner_margin(egui::Margin::symmetric(24, 6)),
+                )
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let close =
+                                theme::icon_button(ui, theme::IconKind::Close, "Hide this message");
+                            if close.clicked() {
+                                self.status.clear();
+                            }
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    theme::hint(ui, &self.status);
+                                },
+                            );
+                        });
                     });
                 });
-            });
+        }
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG)
+                    .fill(theme::bg())
                     .inner_margin(egui::Margin::symmetric(24, 18)),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
-                    .id_salt(self.tab.label())
+                    .id_salt(("page", self.tab.label()))
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.tab {
                         Tab::Dashboard => self.dashboard(ui),
