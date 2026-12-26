@@ -14,11 +14,15 @@ mod i18n;
 mod markdown;
 mod theme;
 mod tray;
+mod window;
 
 use std::path::PathBuf;
 
 use console_core::autostart::{normalize_path, StartupMode};
 use console_core::config::{find_repo_root, RepoPaths};
+
+/// Window title; a second launch finds the running window by it.
+const TITLE: &str = "Portfolio Console";
 
 const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../../../assets/icon-256.rgba");
 
@@ -38,40 +42,14 @@ fn find_root(explicit: Option<PathBuf>) -> PathBuf {
     normalize_path(root.canonicalize().unwrap_or(root))
 }
 
-/// Bring an already running window to the front (single instance on Windows).
-#[cfg(target_os = "windows")]
-fn activate_existing_window() -> bool {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-
-    #[link(name = "user32")]
-    extern "system" {
-        fn FindWindowW(class: *const u16, title: *const u16) -> *mut std::ffi::c_void;
-        fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
-        fn SetForegroundWindow(hwnd: *mut std::ffi::c_void) -> i32;
+/// How the window opens. The sign-in entry always names its mode; a start
+/// without one is a click by the user, who expects to see the window.
+fn opening_mode(from_entry: Option<StartupMode>, saved: StartupMode) -> StartupMode {
+    match (from_entry, saved) {
+        (Some(mode), _) => mode,
+        (None, StartupMode::Maximized) => StartupMode::Maximized,
+        (None, _) => StartupMode::Normal,
     }
-    const SW_SHOW: i32 = 5;
-    const SW_RESTORE: i32 = 9;
-
-    let title: Vec<u16> = OsStr::new("Portfolio Console")
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if hwnd.is_null() {
-            return false;
-        }
-        ShowWindow(hwnd, SW_SHOW);
-        ShowWindow(hwnd, SW_RESTORE);
-        SetForegroundWindow(hwnd);
-        true
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn activate_existing_window() -> bool {
-    false
 }
 
 fn window_icon() -> eframe::egui::IconData {
@@ -98,15 +76,20 @@ fn main() -> eframe::Result<()> {
     // After an update the old window is still closing, so it is not looked for.
     if args.iter().any(|arg| arg == "--after-update") {
         std::thread::sleep(std::time::Duration::from_millis(800));
-    } else if activate_existing_window() {
-        return Ok(());
+    } else {
+        #[cfg(target_os = "windows")]
+        if window::activate_existing(TITLE)
+            || window::another_copy_runs(TITLE, std::time::Duration::from_secs(10))
+        {
+            return Ok(());
+        }
     }
 
     let mut settings = app::AppSettings::load(&paths);
     if let Some(mode) = cli_mode {
         settings.startup_mode = mode.label().to_string();
     }
-    let start_mode = settings.mode();
+    let start_mode = opening_mode(cli_mode, settings.mode());
     let effective_mode = if start_mode == StartupMode::Tray && !tray::supported() {
         // Linux build has no tray backend: fall back to a taskbar-minimized
         // window instead of starting permanently invisible.
@@ -116,7 +99,7 @@ fn main() -> eframe::Result<()> {
     };
 
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("Portfolio Console")
+        .with_title(TITLE)
         .with_app_id("portfolio-console")
         .with_icon(window_icon())
         .with_inner_size([1220.0, 800.0])
@@ -147,4 +130,19 @@ fn main() -> eframe::Result<()> {
             )))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_sign_in_entry_starts_hidden() {
+        use StartupMode::{Maximized, Minimized, Normal, Tray};
+        assert_eq!(opening_mode(Some(Tray), Normal), Tray);
+        assert_eq!(opening_mode(Some(Minimized), Tray), Minimized);
+        assert_eq!(opening_mode(None, Tray), Normal);
+        assert_eq!(opening_mode(None, Minimized), Normal);
+        assert_eq!(opening_mode(None, Maximized), Maximized);
+    }
 }

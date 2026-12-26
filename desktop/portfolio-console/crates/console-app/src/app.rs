@@ -261,6 +261,8 @@ pub struct ConsoleApp {
     tray: Option<Tray>,
     tray_error: Option<String>,
     hidden: bool,
+    #[cfg(target_os = "windows")]
+    native: Option<crate::window::NativeWindow>,
     allow_close: bool,
 
     config: Value,
@@ -358,6 +360,8 @@ impl ConsoleApp {
             tray,
             tray_error,
             hidden: false,
+            #[cfg(target_os = "windows")]
+            native: None,
             allow_close: false,
             config: Value::Object(Default::default()),
             watchdog: WatchdogConfig::default(),
@@ -667,12 +671,33 @@ impl ConsoleApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        #[cfg(target_os = "windows")]
+        if let Some(window) = self.native {
+            window.show();
+        }
+    }
+
+    /// Learn the real state: a second launch shows the window from outside.
+    fn sync_hidden(&mut self, frame: &eframe::Frame) {
+        #[cfg(target_os = "windows")]
+        {
+            self.native = crate::window::NativeWindow::of(frame);
+            if let Some(window) = self.native {
+                self.hidden = !window.is_visible();
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = frame;
     }
 
     fn hide_window(&mut self, ctx: &egui::Context) {
         if self.tray.is_some() {
             self.hidden = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            #[cfg(target_os = "windows")]
+            if let Some(window) = self.native {
+                window.hide();
+            }
             self.status = "Minimized to tray - use the tray icon to reopen".to_string();
         } else {
             self.status = "System tray is unavailable - window stays open".to_string();
@@ -1324,12 +1349,14 @@ fn snapshots_load(reports_dir: &Path) -> PortfolioSeries {
 }
 
 impl eframe::App for ConsoleApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.poll_tool(&ctx);
-        self.poll_tray(&ctx);
-        self.poll_update(&ctx);
-        self.follow_system_theme(&ctx);
+    /// Runs before every frame and also while the window is hidden or
+    /// minimized, when `ui` is not called: tray clicks and closing belong here.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.poll_tool(ctx);
+        self.sync_hidden(frame);
+        self.poll_tray(ctx);
+        self.poll_update(ctx);
+        self.follow_system_theme(ctx);
         if let Some(rx) = &self.python_rx {
             match rx.try_recv() {
                 Ok(state) => {
@@ -1356,7 +1383,7 @@ impl eframe::App for ConsoleApp {
                         // startup hidden until the user opens it.
                         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                     } else {
-                        self.show_window(&ctx);
+                        self.show_window(ctx);
                         self.status =
                             "System tray is unavailable - opened the main window".to_string();
                     }
@@ -1372,13 +1399,15 @@ impl eframe::App for ConsoleApp {
             && self.tray.is_some()
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.hide_window(&ctx);
+            self.hide_window(ctx);
         }
 
         if self.hidden {
             ctx.request_repaint_after(Duration::from_secs(30));
         }
+    }
 
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::left("sidebar")
             .exact_size(theme::SIDEBAR_WIDTH)
             .resizable(false)

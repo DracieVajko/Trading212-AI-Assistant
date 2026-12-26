@@ -685,6 +685,7 @@ dependencies = [
  "console-core",
  "eframe",
  "egui_kittest",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "tray-icon",

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+- The X button did nothing after the hidden window was opened from the Start
+  menu. Closing now always hides the window next to the clock.
+- Closing a minimized window (for example from the taskbar) ended the app even
+  when it should keep running next to the clock.
+- Opening the app by hand always shows its window. *Next to the clock* and
+  *Minimized* now apply only to the start after signing in.
+- Two quick clicks no longer start two copies on Windows.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added
