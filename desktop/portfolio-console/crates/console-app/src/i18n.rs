@@ -321,6 +321,13 @@ const SK: &[(&str, &str)] = &[
     ("Keys were not saved: {}", "Kľúče sa neuložili: {}"),
     ("Settings saved", "Nastavenia uložené"),
     ("Settings were not saved: {}", "Nastavenia sa neuložili: {}"),
+    // Icon next to the clock
+    ("Open Portfolio Console", "Otvoriť Portfolio Console"),
+    ("Hide window", "Skryť okno"),
+    ("Turn automatic runs on", "Zapnúť automatiku"),
+    ("Turn automatic runs off", "Vypnúť automatiku"),
+    ("Open reports folder", "Otvoriť priečinok so správami"),
+    ("Quit Portfolio Console", "Ukončiť Portfolio Console"),
     // Setup
     ("The program folder was not found", "Priečinok programu sa nenašiel"),
     ("Keep Portfolio Console inside the unpacked PortfolioAI folder and start it from there.", "Nechaj Portfolio Console v rozbalenom priečinku PortfolioAI a spúšťaj ju odtiaľ."),

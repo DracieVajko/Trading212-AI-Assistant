@@ -8,6 +8,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 /// Actions emitted by the tray icon or its context menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Linux has no tray yet, so nothing creates these there.
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub enum TrayAction {
     Toggle,
     Show,
@@ -77,37 +79,37 @@ impl Tray {
 
             let open = MenuItem::with_id(
                 "open",
-                "Open Portfolio Console",
+                crate::i18n::tr("Open Portfolio Console"),
                 true,
                 None::<tray_icon::menu::accelerator::Accelerator>,
             );
             let hide = MenuItem::with_id(
                 "hide",
-                "Hide window",
+                crate::i18n::tr("Hide window"),
                 true,
                 None::<tray_icon::menu::accelerator::Accelerator>,
             );
             let start = MenuItem::with_id(
                 "start-watchdog",
-                "Start watchdog",
+                crate::i18n::tr("Turn automatic runs on"),
                 true,
                 None::<tray_icon::menu::accelerator::Accelerator>,
             );
             let stop = MenuItem::with_id(
                 "stop-watchdog",
-                "Stop watchdog",
+                crate::i18n::tr("Turn automatic runs off"),
                 true,
                 None::<tray_icon::menu::accelerator::Accelerator>,
             );
             let reports = MenuItem::with_id(
                 "open-reports",
-                "Open reports folder",
+                crate::i18n::tr("Open reports folder"),
                 true,
                 None::<tray_icon::menu::accelerator::Accelerator>,
             );
             let quit = MenuItem::with_id(
                 "quit",
-                "Quit Portfolio Console",
+                crate::i18n::tr("Quit Portfolio Console"),
                 true,
                 None::<tray_icon::menu::accelerator::Accelerator>,
             );
@@ -148,7 +150,7 @@ impl Tray {
 
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
-            let _ = (sender, repaint);
+            let _ = (sender, receiver, repaint);
             Err("system tray is not available on this platform".to_string())
         }
     }

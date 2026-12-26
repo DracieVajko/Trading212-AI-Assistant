@@ -331,6 +331,8 @@ impl ConsoleApp {
         let launcher_state = launch_spec.launcher_state();
 
         let mut tray = None;
+        // The menu next to the clock is built once, so the language comes first.
+        crate::i18n::select(&settings.language);
         let mut tray_error = None;
         if settings.show_tray_icon && tray::supported() {
             let repaint_ctx = cc.egui_ctx.clone();
@@ -1287,6 +1289,7 @@ impl ConsoleApp {
 
 /// A child process without a console window.
 fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut process = Command::new(program);
     #[cfg(windows)]
     {
