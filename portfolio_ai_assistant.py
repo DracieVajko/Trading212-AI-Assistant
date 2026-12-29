@@ -734,6 +734,9 @@ def main() -> int:
                         # paper money and every completed trade becomes
                         # training data. Only this demo copy is tuned; the
                         # live branch keeps the user's budget settings.
+                        # ``unlimited`` lifts the guard caps/minimums/daily
+                        # limits for demo only (the guard ignores it for live).
+                        _demo_cfg.execution.unlimited = True
                         _demo_cfg.budget.max_trades_per_day = max(int(_demo_cfg.budget.max_trades_per_day), 8)
                         _demo_cfg.budget.max_loss_per_trade = max(float(_demo_cfg.budget.max_loss_per_trade), 25.0)
                         _demo_cfg.budget.max_daily_loss = max(float(_demo_cfg.budget.max_daily_loss), 100.0)
@@ -827,6 +830,9 @@ def main() -> int:
                         _live_cfg.execution.environment = "live"
                         _live_cfg.execution.enabled = True
                         _live_cfg.execution.auto_approve = True
+                        # Live stays the conservative branch: never unlimited,
+                        # keeps the configured budget caps and the sell-% cap.
+                        _live_cfg.execution.unlimited = False
                         _live_cfg.execution.live_buy_auto_approve = True
                         _live_cfg.execution.allowed_sides = _live_cfg.execution.resolved_live_sides()
                         _live_cfg.execution.max_order_eur = _live_cfg.execution.resolved_live_max_order()
