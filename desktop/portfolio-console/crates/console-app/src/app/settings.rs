@@ -224,6 +224,8 @@ impl ConsoleApp {
                 self.assistant_card(&mut cols[1]);
                 cols[1].add_space(12.0);
                 self.watchlist_card(&mut cols[1]);
+                cols[1].add_space(12.0);
+                self.symbol_profiles_card(&mut cols[1]);
             });
         } else {
             self.orders_card(ui);
@@ -231,6 +233,8 @@ impl ConsoleApp {
             self.assistant_card(ui);
             ui.add_space(12.0);
             self.watchlist_card(ui);
+            ui.add_space(12.0);
+            self.symbol_profiles_card(ui);
         }
         ui.add_space(12.0);
         self.api_keys_card(ui);
@@ -346,6 +350,15 @@ impl ConsoleApp {
                     " %",
                     false,
                 ),
+                (
+                    "Don't sell below net profit",
+                    "Blocks sells when estimated profit after FX/fees is below this (0 = off)",
+                    "min_sell_net_profit_eur",
+                    0.0,
+                    1e6,
+                    " EUR",
+                    false,
+                ),
             ] {
                 let low = if whole { 1.0 } else { 0.0 };
                 self.number_setting(
@@ -373,6 +386,152 @@ impl ConsoleApp {
                 &path("profit_trim_enabled"),
                 true,
             );
+        });
+    }
+
+    fn symbol_profiles_card(&mut self, ui: &mut egui::Ui) {
+        theme::card_fill(ui, |ui| {
+            theme::section_header(
+                ui,
+                "Symbol strategies",
+                Some("per-symbol aggressiveness / horizon / news / short"),
+            );
+            let path = "settings.day_trader.symbol_profiles";
+            let mut profiles = core_config::get_path(&self.config, path)
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut changed = false;
+            let mut remove: Option<usize> = None;
+            for (i, item) in profiles.iter_mut().enumerate() {
+                let Some(obj) = item.as_object_mut() else {
+                    continue;
+                };
+                let sym = obj
+                    .get("symbol")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(sym.clone()).strong());
+                    if ui.small_button("x").on_hover_text(tr("Remove")).clicked() {
+                        remove = Some(i);
+                    }
+                });
+                let mut aggr = obj
+                    .get("aggressiveness")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(50)
+                    .clamp(0, 100) as i32;
+                ui.horizontal(|ui| {
+                    ui.label(tr("Aggressiveness"));
+                    if ui
+                        .add(egui::DragValue::new(&mut aggr).range(0..=100).suffix(" %"))
+                        .changed()
+                    {
+                        obj.insert("aggressiveness".into(), serde_json::json!(aggr));
+                        changed = true;
+                    }
+                });
+                let mut horizon = obj
+                    .get("horizon")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("short_term")
+                    .to_string();
+                egui::ComboBox::from_id_salt(format!("hor-{i}-{sym}"))
+                    .selected_text(if horizon == "long_term" {
+                        tr("Long term")
+                    } else {
+                        tr("Short term")
+                    })
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(horizon == "short_term", tr("Short term"))
+                            .clicked()
+                        {
+                            horizon = "short_term".into();
+                            obj.insert("horizon".into(), serde_json::json!(horizon.clone()));
+                            changed = true;
+                        }
+                        if ui
+                            .selectable_label(horizon == "long_term", tr("Long term"))
+                            .clicked()
+                        {
+                            horizon = "long_term".into();
+                            obj.insert("horizon".into(), serde_json::json!(horizon.clone()));
+                            changed = true;
+                        }
+                    });
+                let mut news = obj
+                    .get("news_reactive")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                if ui.checkbox(&mut news, tr("React to news")).changed() {
+                    obj.insert("news_reactive".into(), serde_json::json!(news));
+                    changed = true;
+                }
+                let mut allow_short = obj
+                    .get("allow_short")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if ui
+                    .checkbox(&mut allow_short, tr("Allow short (manual)"))
+                    .changed()
+                {
+                    obj.insert("allow_short".into(), serde_json::json!(allow_short));
+                    changed = true;
+                }
+                let mut manual = obj
+                    .get("manual_override")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if ui.checkbox(&mut manual, tr("Manual override")).changed() {
+                    obj.insert("manual_override".into(), serde_json::json!(manual));
+                    changed = true;
+                }
+                let mut min_net = obj
+                    .get("min_sell_net_profit_eur")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
+                ui.horizontal(|ui| {
+                    ui.label(tr("Min net profit to sell"));
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut min_net)
+                                .range(0.0..=100000.0)
+                                .suffix(" EUR"),
+                        )
+                        .changed()
+                    {
+                        obj.insert("min_sell_net_profit_eur".into(), serde_json::json!(min_net));
+                        changed = true;
+                    }
+                });
+                ui.separator();
+            }
+            if let Some(i) = remove {
+                profiles.remove(i);
+                changed = true;
+            }
+            ui.horizontal(|ui| {
+                let mut new_sym = core_config::get_path(&self.config, "settings._new_symbol_profile")
+                    .and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let resp = ui.add(egui::TextEdit::singleline(&mut new_sym).desired_width(90.0).hint_text("NVDA").background_color(theme::input_bg()));
+                if resp.changed() { self.set_value("settings._new_symbol_profile", serde_json::json!(new_sym.clone())); }
+                if theme::secondary_button(ui, "Add symbol").clicked() && !new_sym.trim().is_empty() {
+                    let sym = new_sym.trim().to_uppercase();
+                    if !profiles.iter().any(|p| p.get("symbol").and_then(|v| v.as_str()).unwrap_or("") == sym) {
+                        profiles.push(serde_json::json!({"symbol": sym, "horizon":"short_term","aggressiveness":50,"news_reactive":true,"allow_short":false,"manual_override":false,"min_sell_net_profit_eur":0.0}));
+                        changed = true;
+                    }
+                    self.set_value("settings._new_symbol_profile", serde_json::json!(""));
+                }
+            });
+            ui.label(egui::RichText::new(tr("Higher aggressiveness = react to smaller moves (higher risk). Short requires broker support; spot sells remain protected by the fee/profit buffer.")).size(11.5).color(theme::muted()));
+            if changed {
+                core_config::set_path(&mut self.config, path, serde_json::Value::Array(profiles));
+                self.config_dirty = true;
+            }
         });
     }
 

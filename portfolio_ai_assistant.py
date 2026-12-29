@@ -737,6 +737,7 @@ def main() -> int:
                         # ``unlimited`` lifts the guard caps/minimums/daily
                         # limits for demo only (the guard ignores it for live).
                         _demo_cfg.execution.unlimited = True
+                        _demo_cfg.filters.enabled = False
                         _demo_cfg.budget.max_trades_per_day = max(int(_demo_cfg.budget.max_trades_per_day), 8)
                         _demo_cfg.budget.max_loss_per_trade = max(float(_demo_cfg.budget.max_loss_per_trade), 25.0)
                         _demo_cfg.budget.max_daily_loss = max(float(_demo_cfg.budget.max_daily_loss), 100.0)

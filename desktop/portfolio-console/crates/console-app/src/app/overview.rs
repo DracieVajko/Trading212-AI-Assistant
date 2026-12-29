@@ -17,6 +17,50 @@ struct Tile {
 const RANGE_WIDTH: f32 = 380.0;
 
 impl ConsoleApp {
+    pub(super) fn disclaimer_banner(&mut self, ui: &mut egui::Ui) {
+        if self.settings.hide_disclaimers || self.settings.disclaimer_acknowledged {
+            return;
+        }
+        theme::card_fill(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(tr("Risk warning"))
+                        .size(15.0)
+                        .color(theme::warn())
+                        .strong(),
+                );
+            });
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(tr(
+                        "Personal research tool, not investment advice. Trading can lose real money. Live orders, automation, bad data, fees/FX and bugs can cause unintended losses. You are responsible for every setting and order. No warranty, no liability for damages (see docs/DISCLAIMER.md).",
+                    ))
+                    .size(12.5)
+                    .color(theme::muted()),
+                )
+                .wrap(),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if theme::primary_button(ui, "I understand").clicked() {
+                    self.settings.disclaimer_acknowledged = true;
+                    self.save_settings();
+                }
+                if theme::secondary_button(ui, "Hide warnings").clicked() {
+                    self.settings.hide_disclaimers = true;
+                    self.save_settings();
+                }
+                ui.label(
+                    egui::RichText::new(tr("You can re-enable in App > Risks & manual."))
+                        .size(11.5)
+                        .color(theme::muted()),
+                );
+            });
+        });
+        ui.add_space(10.0);
+    }
+
     fn account_tile(&self, demo: bool) -> Tile {
         let (points, label) = if demo {
             (&self.series.demo, "Demo account")
@@ -121,6 +165,7 @@ impl ConsoleApp {
 
     pub(super) fn dashboard(&mut self, ui: &mut egui::Ui) {
         self.setup_card(ui);
+        self.disclaimer_banner(ui);
 
         let tiles = self.tiles();
         let columns = match ui.available_width() {

@@ -115,6 +115,10 @@ pub struct AppSettings {
     pub last_update_check: String,
     /// Raised when stored settings need a one-time change.
     pub revision: u32,
+    /// User confirmed they understand the risks (hides the startup banner).
+    pub disclaimer_acknowledged: bool,
+    /// Hide recurring disclaimer banners (manual/risk page still available).
+    pub hide_disclaimers: bool,
 }
 
 const SETTINGS_REVISION: u32 = 2;
@@ -136,6 +140,8 @@ impl Default for AppSettings {
             auto_update_check: false,
             last_update_check: String::new(),
             revision: 0,
+            disclaimer_acknowledged: false,
+            hide_disclaimers: false,
         }
     }
 }

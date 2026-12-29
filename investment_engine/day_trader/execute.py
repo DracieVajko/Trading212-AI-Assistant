@@ -200,6 +200,37 @@ def _count_placed_today(db_path: str | os.PathLike[str], session_date: str) -> i
         return -1
 
 
+def _position_row(client: Any, symbol: str) -> dict[str, Any] | None:
+    """Return the matching position row for symbol, or None."""
+    base = symbol.split("_")[0].upper()
+    get_positions = getattr(client, "get_positions", None)
+    if get_positions is None:
+        return None
+    try:
+        payload = get_positions() or {}
+    except Exception:
+        return None
+    if isinstance(payload, dict):
+        if payload.get("error") or payload.get("status") in ("error", "network_error", "auth_failed"):
+            return None
+        items = payload.get("items")
+    else:
+        items = payload
+    for row in items or []:
+        if not isinstance(row, dict):
+            continue
+        instrument = row.get("instrument")
+        ticker = str(
+            row.get("ticker")
+            or (instrument.get("ticker") if isinstance(instrument, dict) else "")
+            or ""
+        ).upper()
+        if ticker != symbol and ticker.split("_")[0] != base:
+            continue
+        return row
+    return None
+
+
 def _owned_quantity(client: Any, symbol: str, *, attempts: int = 5, delay: float = 2.0) -> float | None:
     """Return the quantity actually held in the account for ``symbol``.
 
@@ -211,41 +242,24 @@ def _owned_quantity(client: Any, symbol: str, *, attempts: int = 5, delay: float
     Returns ``None`` when the position cannot be read at all, so the caller can
     fall back to the requested size instead of silently skipping protection.
     """
-    base = symbol.split("_")[0].upper()
-
     def _read() -> float | None:
-        get_positions = getattr(client, "get_positions", None)
-        if get_positions is None:
-            return None
-        try:
-            payload = get_positions() or {}
-        except Exception:
-            return None
-        if isinstance(payload, dict):
-            if payload.get("error") or payload.get("status") in ("error", "network_error", "auth_failed"):
+        row = _position_row(client, symbol)
+        if row is None:
+            get_positions = getattr(client, "get_positions", None)
+            if get_positions is None:
                 return None
-            items = payload.get("items")
-        else:
-            items = payload
-        for row in items or []:
-            if not isinstance(row, dict):
-                continue
-            instrument = row.get("instrument")
-            ticker = str(
-                row.get("ticker")
-                or (instrument.get("ticker") if isinstance(instrument, dict) else "")
-                or ""
-            ).upper()
-            if ticker != symbol and ticker.split("_")[0] != base:
-                continue
-            # T212 reports the sellable size separately once orders are resting;
-            # that is the quantity the broker will actually accept for an exit.
-            raw_qty = row.get("quantityAvailableForTrading", row.get("quantity", 0))
             try:
-                return abs(float(raw_qty or 0))
-            except (TypeError, ValueError):
+                payload = get_positions() or {}
+            except Exception:
                 return None
-        return 0.0
+            if isinstance(payload, dict) and (payload.get("error") or payload.get("status") in ("error", "network_error", "auth_failed")):
+                return None
+            return 0.0
+        raw_qty = row.get("quantityAvailableForTrading", row.get("quantity", 0))
+        try:
+            return abs(float(raw_qty or 0))
+        except (TypeError, ValueError):
+            return None
 
     owned = _read()
     for _ in range(max(0, attempts - 1)):
@@ -254,6 +268,35 @@ def _owned_quantity(client: Any, symbol: str, *, attempts: int = 5, delay: float
         time.sleep(delay)
         owned = _read()
     return owned
+
+
+def _estimated_sell_net_profit_eur(client: Any, symbol: str, qty: float) -> tuple[float | None, str]:
+    """Best-effort net profit estimate for selling qty (EUR)."""
+    row = _position_row(client, symbol)
+    if row is None:
+        return None, "position not found"
+    try:
+        owned = abs(float(row.get("quantity") or 0))
+        ppl = row.get("ppl")
+        fx_ppl = row.get("fxPpl")
+        if owned <= 0:
+            return None, "owned quantity is zero"
+        if ppl is None:
+            return None, "ppl unavailable"
+        ppl_eur = float(ppl)
+        # fxPpl is reported separately by T212; when negative it is a
+        # conversion cost. Subtract it conservatively when present.
+        if fx_ppl is not None:
+            try:
+                fx = float(fx_ppl)
+                if fx < 0:
+                    ppl_eur = ppl_eur + fx
+            except (TypeError, ValueError):
+                pass
+        share = min(abs(float(qty)), owned) / owned
+        return ppl_eur * share, "ok"
+    except Exception:
+        return None, "profit estimate unavailable"
 
 
 def _record_reason(intent_id: int, db_path: str, event: str, reasons: list[str]) -> None:
@@ -373,6 +416,28 @@ def execute_demo_plan(
             if entry_price:
                 notional = round(qty * float(entry_price), 2)
             reason = f"{reason} (capped to {pct:.0f}% of position)"
+
+    # Safety: do not sell when estimated net profit is below a configured
+    # EUR buffer (covers FX conversion / fees / spread). Per-symbol profile
+    # can override the global value. Default 0 disables.
+    min_net = float(getattr(getattr(config, "execution", None), "min_sell_net_profit_eur", 0.0) or 0.0)
+    profile = config.profile_for(symbol) if hasattr(config, "profile_for") else None
+    if profile is not None and getattr(profile, "min_sell_net_profit_eur", 0.0):
+        min_net = float(profile.min_sell_net_profit_eur)
+    if side == "SELL" and min_net > 0:
+        est, why = _estimated_sell_net_profit_eur(client, symbol, qty)
+        if est is None:
+            return {
+                "status": "BLOCKED",
+                "order": None,
+                "reasons": [f"sell blocked: net-profit safety check could not read position ({why})"],
+            }
+        if est < min_net:
+            return {
+                "status": "BLOCKED",
+                "order": None,
+                "reasons": [f"sell blocked: estimated net {est:.2f} EUR is below min {min_net:.2f} EUR (fees/FX buffer)"],
+            }
 
     try:
         daily_orders = int(ticket.get("daily_orders", 0) or 0)

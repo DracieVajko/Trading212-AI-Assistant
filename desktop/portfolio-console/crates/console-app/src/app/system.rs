@@ -156,6 +156,8 @@ impl ConsoleApp {
         }
         ui.add_space(12.0);
         self.console_card(ui);
+        ui.add_space(12.0);
+        self.risks_manual_card(ui);
     }
 
     fn appearance_card(&mut self, ui: &mut egui::Ui) {
@@ -497,6 +499,59 @@ impl ConsoleApp {
                 }
             }
         });
+    }
+
+    fn risks_manual_card(&mut self, ui: &mut egui::Ui) {
+        let before = self.settings.clone();
+        theme::card_fill(ui, |ui| {
+            theme::section_header(
+                ui,
+                "Risks & manual",
+                Some("Read before enabling live trading or automation"),
+            );
+            theme::toggle_row(
+                ui,
+                "Hide disclaimer banners",
+                "Hides warning banners (this page stays available). You remain responsible for all trades.",
+                &mut self.settings.hide_disclaimers,
+            );
+            if self.settings.hide_disclaimers
+                && theme::secondary_button(ui, "Show warnings again").clicked()
+            {
+                self.settings.hide_disclaimers = false;
+                self.settings.disclaimer_acknowledged = false;
+            }
+            ui.add_space(8.0);
+            for line in [
+                "Not investment advice. Reports, signals, AI text and plans can be wrong.",
+                "Trading can lose real money. Live orders are hazardous (bugs, bad data, slippage, fees/FX, outages).",
+                "Backtests/simulations do not predict future results.",
+                "You are responsible for settings, caps, keys and every order. No warranty; no liability for losses (LICENSE, docs/DISCLAIMER.md).",
+            ] {
+                ui.label(egui::RichText::new(tr(line)).size(12.5).color(theme::muted()));
+                ui.add_space(2.0);
+            }
+            ui.add_space(6.0);
+            let disclaimer = self.paths.root().join("docs").join("DISCLAIMER.md");
+            let manual = self.paths.root().join("docs").join("MANUAL.md");
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new(trf("Disclaimer: {}", &[&disclaimer.to_string_lossy()]))
+                        .size(11.5)
+                        .color(theme::muted()),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new(trf("Manual: {}", &[&manual.to_string_lossy()]))
+                        .size(11.5)
+                        .color(theme::muted()),
+                );
+            });
+        });
+        if self.settings != before {
+            self.save_settings();
+        }
     }
 
     fn console_card(&mut self, ui: &mut egui::Ui) {

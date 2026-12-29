@@ -39,6 +39,10 @@ class ExecutionConfig:
     max_sell_eur: float = 100.0
     #: SELL tickets are capped to this share (%) of the held position; 100 = no cap.
     max_sell_pct_of_position: float = 100.0
+    #: Block a SELL when estimated net profit (after FX/conversion impact)
+    #: is below this EUR buffer. 0 disables the check. Protective stop exits
+    #: are placed as bracket orders and do not pass through this guard.
+    min_sell_net_profit_eur: float = 0.0
     #: Reject dust orders below this EUR notional (0 = no minimum).
     min_order_eur: float = 5.0
     #: Profit trim: sell part of a winning position to free cash for buys.
@@ -106,6 +110,24 @@ class FilterConfig:
 
 
 @dataclass
+class SymbolProfile:
+    """Per-symbol trading preferences (manual overrides / aggressiveness)."""
+    symbol: str = ""
+    # short_term or long_term
+    horizon: str = "short_term"
+    # 0 (conservative) .. 100 (max aggressive). Higher = react to smaller moves.
+    aggressiveness: int = 50
+    # React to fresh news for this symbol more aggressively.
+    news_reactive: bool = True
+    # Allow opening a short position (default False; requires broker support).
+    allow_short: bool = False
+    # Manual override: when True, this profile takes precedence over bot rules.
+    manual_override: bool = False
+    # Optional cap: never sell when estimated net profit is below this EUR buffer.
+    min_sell_net_profit_eur: float = 0.0
+
+
+@dataclass
 class DayTraderConfig:
     enabled: bool = False
     auto_run: bool = False
@@ -119,6 +141,7 @@ class DayTraderConfig:
     report: ReportConfig = field(default_factory=ReportConfig)
     universe: UniverseConfig = field(default_factory=UniverseConfig)
     filters: FilterConfig = field(default_factory=FilterConfig)
+    symbol_profiles: list[SymbolProfile] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if isinstance(self.scan, dict):
@@ -133,6 +156,15 @@ class DayTraderConfig:
             self.universe = UniverseConfig(**self.universe)
         if isinstance(self.filters, dict):
             self.filters = FilterConfig(**self.filters)
+        if isinstance(self.symbol_profiles, list):
+            parsed = []
+            for item in self.symbol_profiles:
+                if isinstance(item, SymbolProfile):
+                    parsed.append(item)
+                elif isinstance(item, dict):
+                    known = {k: v for k, v in item.items() if k in SymbolProfile.__dataclass_fields__}
+                    parsed.append(SymbolProfile(**known))
+            self.symbol_profiles = parsed
         self.validate()
 
     @classmethod
@@ -197,6 +229,7 @@ class DayTraderConfig:
                 live_max_order_eur=float(exec_raw.get("live_max_order_eur", 0.0) or 0.0),
                 live_max_sell_eur=float(exec_raw.get("live_max_sell_eur", 0.0) or 0.0),
                 max_sell_pct_of_position=float(exec_raw.get("max_sell_pct_of_position", 100.0) or 100.0),
+                min_sell_net_profit_eur=float(exec_raw.get("min_sell_net_profit_eur", 0.0) or 0.0),
             ),
             report=ReportConfig(
                 max_hits=int(report_raw.get("max_hits", 10) or 10),
@@ -214,7 +247,15 @@ class DayTraderConfig:
                 atr_multiple=float(filters_raw.get("atr_multiple", 1.5) or 1.5),
                 max_recent_drop_pct=float(filters_raw.get("max_recent_drop_pct", 8.0) or 8.0),
             ),
+            symbol_profiles=list(mapping.get("symbol_profiles", []) or []),
         )
+
+    def profile_for(self, symbol: str) -> SymbolProfile | None:
+        sym = str(symbol or "").upper().split("_")[0]
+        for p in self.symbol_profiles:
+            if str(p.symbol or "").upper().split("_")[0] == sym:
+                return p
+        return None
 
     def validate(self) -> None:
         if self.execution.environment not in ("demo", "live"):
