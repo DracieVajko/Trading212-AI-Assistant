@@ -792,6 +792,10 @@ def main() -> int:
                         _demo_env = dict(os.environ)
                         _demo_env["T212_ORDER_ENV"] = "demo"
                         _demo_env["T212_DEMO_ORDER_ENABLED"] = "1"
+                        # Demo (paper) branch: allow unverified recon per the
+                        # documented opt-in in day_trader/execute.py - without
+                        # it every demo ticket was blocked on UNKNOWN recon.
+                        _demo_env.setdefault("T212_DEMO_ALLOW_UNVERIFIED_RECON", "1")
                         _results = execute_demo_tickets(
                             _demo_cfg, _demo_payload, _demo_client, _known_instruments,
                             db_path=str(ROOT / "data" / "day_trader" / "audit.db"),
