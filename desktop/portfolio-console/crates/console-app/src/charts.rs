@@ -50,8 +50,8 @@ pub fn equity_charts(ui: &mut egui::Ui, series: &PortfolioSeries, range: EquityR
         theme::hint(
             ui,
             &trf(
-                "The saved history starts on {}, so longer periods look the same.",
-                &[&first.at.format("%d. %m. %Y").to_string()],
+                "History is saved only from {} ({} points). Longer ranges show the same because older snapshots do not exist yet. Keep daily runs enabled to build history.",
+                &[&first.at.format("%d. %m. %Y").to_string(), &series.live.len().to_string()],
             ),
         );
     }
@@ -60,7 +60,7 @@ pub fn equity_charts(ui: &mut egui::Ui, series: &PortfolioSeries, range: EquityR
         theme::hint(
             ui,
             &trf(
-                "The demo account was reset, so it is counted from {}.",
+                "Demo account was reset on {} (demo line starts there; live history is separate).",
                 &[&first.at.format("%d. %m. %Y").to_string()],
             ),
         );
