@@ -54,6 +54,7 @@ def run_planning(
     plan_symbol: str | None = None
     plan_status = "NO_TRIGGER"
     _filter = None
+    _extended = False
     tickets: dict[str, Any] = {}
 
     for sym in symbols:
@@ -71,6 +72,35 @@ def run_planning(
             entry = {}
         status = str(entry.get("status", "")).lower()
         if status != "triggered":
+            # 23/5 extended sessions: the vendor entry is core-anchored and
+            # reports waiting outside 09:30-16:00 ET. During overnight/early/
+            # late trading, evaluate the session's own opening range instead.
+            _ext_ticket = None
+            try:
+                from datetime import datetime as _dt, timezone as _tz
+                from . import extended_entry as _ext
+                from . import market_hours as _mh
+
+                _info = _mh.session_info(_dt.now(_tz.utc))
+                if _info["is_trading"] and not _info["is_core"] and cash_usd is not None:
+                    _ext_entry = _ext.evaluate_symbol(sym)
+                    if str(_ext_entry.get("status", "")).lower() == "triggered":
+                        _ext_ticket = _ext.build_ticket(
+                            _ext_entry,
+                            cash_usd=float(cash_usd),
+                            max_loss_eur=float(getattr(config.budget, "max_loss_per_trade", 0) or 0),
+                        )
+                        if _ext_ticket is not None:
+                            from .state import write_json as _wj
+                            _wj(trader_dir / "entry.json", _ext_entry)
+            except Exception:
+                _ext_ticket = None
+            if _ext_ticket is not None:
+                tickets[sym] = _ext_ticket
+                plan_symbol = sym
+                plan_status = "PLANNED"
+                _extended = True
+                break
             continue
 
         plan_symbol = sym
@@ -222,7 +252,7 @@ def run_planning(
     }
     write_json(state_root / "planning.json", payload)
 
-    if plan_symbol:
+    if plan_symbol and not _extended:
         try:
             from investment_engine.history import record_decision
             _plan = read_json(trader_dir / "plan.json", {}) or {}
