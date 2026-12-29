@@ -94,8 +94,8 @@ def test_planning_uses_extended_entry_outside_core(tmp_path, monkeypatch):
         return ToolResult(ok=True, exit_code=0,
                           payload={"status": "waiting", "symbol": "TEST"})
 
-    monkeypatch.setattr(market_hours, "session_info", lambda now: {
-        "session": "overnight", "trade_date": "2026-12-07",
+    monkeypatch.setattr(market_hours, "session_info", lambda now, *a: {
+        "market": "US", "session": "overnight", "trade_date": "2026-12-07",
         "anchor_et": datetime(2026, 12, 6, 21, 0, tzinfo=ET),
         "is_trading": True, "is_core": False})
     monkeypatch.setattr(extended_entry, "evaluate_symbol", lambda sym: {
@@ -110,3 +110,50 @@ def test_planning_uses_extended_entry_outside_core(tmp_path, monkeypatch):
     assert payload["plan_status"] == "PLANNED"
     assert payload["plan_symbol"] == "TEST"
     assert payload["tickets"]["TEST"]["quantity"] == 2.5
+
+def test_market_for_symbol_suffixes():
+    assert market_hours.market_for_symbol("AAPL") == "US"
+    assert market_hours.market_for_symbol("^GSPC") == "US"
+    assert market_hours.market_for_symbol("SAP.DE") == "XETRA"
+    assert market_hours.market_for_symbol("ASML.AS") == "EURONEXT_AS"
+    assert market_hours.market_for_symbol("MC.PA") == "EURONEXT_PA"
+    assert market_hours.market_for_symbol("IBE.MC") == "EURONEXT_MC"
+    assert market_hours.market_for_symbol("VWS.CO") == "NASDAQ_CPH"
+    assert market_hours.market_for_symbol("VOD.L") == "LSE"
+    assert market_hours.market_for_symbol("0700.HK") == "HKEX"
+
+
+def test_xetra_lse_copenhagen_boundaries_winter():
+    # Monday 2026-12-07, CET = UTC+1, London = GMT.
+    assert market_hours.session_info(_utc(2026, 12, 7, 8, 0), "XETRA")["is_trading"]
+    assert not market_hours.session_info(_utc(2026, 12, 7, 7, 59), "XETRA")["is_trading"]
+    assert market_hours.session_info(_utc(2026, 12, 7, 8, 0), "LSE")["is_trading"]
+    cph_close = market_hours.session_info(_utc(2026, 12, 7, 16, 0), "NASDAQ_CPH")
+    assert not cph_close["is_trading"]  # 17:00 CET close (exclusive)
+
+
+def test_hkex_lunch_break():
+    assert market_hours.session_info(_utc(2026, 12, 7, 1, 30), "HKEX")["session"] == "morning"
+    midday = market_hours.session_info(_utc(2026, 12, 7, 4, 30), "HKEX")
+    assert midday["session"] == "break" and not midday["is_trading"]
+    assert market_hours.session_info(_utc(2026, 12, 7, 5, 0), "HKEX")["session"] == "afternoon"
+
+
+def test_next_open_converts_to_user_local_time():
+    info = market_hours.session_info(_utc(2026, 12, 12, 12, 0), "XETRA")  # Saturday
+    assert "2026-12-14T09:00" in info["next_open_market"]
+    assert "2026-12-14 09:00" in info["next_open_user_local"]  # CET == Berlin offset
+
+
+def test_describe_shows_market_and_bratislava_times():
+    line = market_hours.describe("0700.HK", _utc(2026, 12, 7, 1, 30))
+    assert "HKEX" in line
+    assert "09:30" in line  # Hong Kong open
+    assert "02:30" in line  # same instant in Bratislava (CET)
+
+
+def test_us_session_info_keeps_anchor_et_compat():
+    info = market_hours.session_info(_utc(2026, 12, 7, 15, 0))
+    assert info["market"] == "US" and info["is_core"]
+    assert info["anchor_et"] == datetime(2026, 12, 7, 9, 30, tzinfo=ET)
+    assert info["anchor_local"] == info["anchor_et"]

@@ -70,6 +70,18 @@ pub fn trf(template: &str, values: &[&str]) -> String {
 }
 
 const SK: &[(&str, &str)] = &[
+    (
+        "Recommended for market hours",
+        "Odporúčané podľa obchodných hodín",
+    ),
+    (
+        "US times shift by an hour for a few weeks around DST changes (US and EU switch on different dates).",
+        "Časy pre USA sa na pár týždňov okolo zmien letného času posunú o hodinu (USA a EÚ menia čas v iných dátumoch).",
+    ),
+    (
+        "local time (Europe/Bratislava); click Add to schedule",
+        "lokálny čas (Europe/Bratislava); kliknite na Pridať",
+    ),
     // Pages
     ("Dashboard", "Prehľad"),
     ("Portfolio", "Portfólio"),

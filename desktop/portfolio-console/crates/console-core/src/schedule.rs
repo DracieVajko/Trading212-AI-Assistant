@@ -243,6 +243,33 @@ pub fn describe_next(next: Option<NaiveDateTime>, now: NaiveDateTime) -> String 
     }
 }
 
+/// Recommended run times in Europe/Bratislava local time (winter CET
+/// reference; the US/EU offset stays 6h in summer too, except the two
+/// DST-transition weeks when it shifts by an hour).
+///
+/// Anchored to market opens across the venues this project trades: HKEX
+/// morning open, US overnight/early/core/late sessions under 23/5, and the
+/// European cash opens. Times are (HH:MM, why).
+pub fn schedule_recommendations() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("02:35", "HKEX morning open 09:30 HKT (02:30 local)"),
+        ("03:15", "US overnight session 21:00 ET (03:00 local)"),
+        (
+            "09:05",
+            "EU cash open 09:00 (XETRA/Euronext) + LSE 08:00 London",
+        ),
+        ("10:05", "US early session 04:00 ET (10:00 local)"),
+        ("15:35", "US core open 09:30 ET (15:30 local)"),
+        (
+            "15:50",
+            "US opening range complete (09:45 ET) - first ORB entries",
+        ),
+        ("16:30", "US core mid-session"),
+        ("18:45", "US afternoon session"),
+        ("22:05", "US late session 16:00 ET (22:00 local)"),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +392,19 @@ mod tests {
         let now = at(2026, 12, 12, 9, 0); // Saturday
         let runs = vec!["08:00".to_string()];
         assert_eq!(next_run(&runs, &[], now), Some(at(2026, 12, 13, 8, 0)));
+    }
+
+    #[test]
+    fn schedule_recommendations_are_valid_times() {
+        let recs = schedule_recommendations();
+        assert!(recs.len() >= 5);
+        for (time, why) in &recs {
+            assert!(normalize_time(time).is_ok(), "{time}");
+            assert!(!why.is_empty());
+        }
+        // Core-open anchored entries must be present.
+        assert!(recs.iter().any(|(t, _)| *t == "15:50"));
+        assert!(recs.iter().any(|(t, _)| *t == "09:05"));
     }
 
     #[test]

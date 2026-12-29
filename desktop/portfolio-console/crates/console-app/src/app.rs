@@ -21,7 +21,7 @@ use console_core::news::{self, Headline};
 use console_core::python::{self, Launcher};
 use console_core::rules;
 use console_core::runs::{self, RunEntry, RunKind};
-use console_core::schedule::{WatchdogConfig, DAY_KEYS};
+use console_core::schedule::{self, WatchdogConfig, DAY_KEYS};
 use console_core::secrets::{self, KeyStatus};
 use console_core::snapshots::{EquityRange, PortfolioSeries, SeriesStats};
 use console_core::training::{self, TrainingPack};
@@ -1300,6 +1300,35 @@ impl ConsoleApp {
                             .background_color(theme::input_bg()),
                     );
                 });
+        });
+        ui.add_space(12.0);
+        theme::card_fill(ui, |ui| {
+            theme::section_header(
+                ui,
+                "Recommended for market hours",
+                Some("local time (Europe/Bratislava); click Add to schedule"),
+            );
+            for (time, why) in schedule::schedule_recommendations() {
+                let already = self
+                    .watchdog
+                    .sorted_runs()
+                    .iter()
+                    .any(|existing| existing == time);
+                ui.horizontal(|ui| {
+                    ui.label(format!("{time}  {why}"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if already {
+                            ui.label("scheduled");
+                        } else if theme::secondary_button(ui, "Add").clicked() {
+                            let _ = self.watchdog.add_run(time);
+                        }
+                    });
+                });
+            }
+            theme::hint(
+                ui,
+                "US times shift by an hour for a few weeks around DST changes (US and EU switch on different dates).",
+            );
         });
         // Text fields save when they lose focus, everything else at once.
         self.schedule_dirty |= self.watchdog != before;

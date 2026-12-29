@@ -81,8 +81,13 @@ def run_planning(
                 from . import extended_entry as _ext
                 from . import market_hours as _mh
 
-                _info = _mh.session_info(_dt.now(_tz.utc))
-                if _info["is_trading"] and not _info["is_core"] and cash_usd is not None:
+                _info = _mh.session_info(_dt.now(_tz.utc), _mh.market_for_symbol(sym))
+                # Core US keeps the vendor path; every other trading session
+                # (US extended, or any non-US market's session) uses the
+                # session-anchored extended entry.
+                _use_ext = _info["is_trading"] and (
+                    _info["market"] != "US" or not _info["is_core"])
+                if _use_ext and cash_usd is not None:
                     _ext_entry = _ext.evaluate_symbol(sym)
                     if str(_ext_entry.get("status", "")).lower() == "triggered":
                         _ext_ticket = _ext.build_ticket(

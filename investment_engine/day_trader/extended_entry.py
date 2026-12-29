@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 def evaluate_bars(symbol: str, bars: list[dict[str, Any]], info: dict,
                   now_utc: datetime, *, or_minutes: int = 15) -> dict[str, Any]:
     """Pure ORB evaluation over normalised bars ({ts,o,h,l,c,v}, ET-aware)."""
-    anchor = info.get("anchor_et")
+    anchor = info.get("anchor_local") or info.get("anchor_et")
+    tz_name = anchor.tzname() if anchor is not None else "ET"
     base = {
         "created_by": "portfolioai-extended-entry",
         "symbol": symbol.upper(),
@@ -36,6 +37,7 @@ def evaluate_bars(symbol: str, bars: list[dict[str, Any]], info: dict,
         "date": str(info.get("trade_date") or ""),
         "status": "waiting",
         "session": info.get("session", ""),
+        "market": info.get("market", "US"),
         "interval": "5m",
         "or_minutes": or_minutes,
         "opening_range": None,
@@ -46,18 +48,18 @@ def evaluate_bars(symbol: str, bars: list[dict[str, Any]], info: dict,
         return {**base, "status": "no-data", "reason": "not in a trading session"}
     range_end = anchor + timedelta(minutes=or_minutes)
     rows = [b for b in bars if anchor <= b["ts"] < range_end]
-    if now_utc.astimezone(market_hours.ET) < range_end:
-        return {**base, "reason": f"{info.get('session')} range is still forming (sets at {range_end:%H:%M} ET)"}
+    if now_utc.astimezone(anchor.tzinfo) < range_end:
+        return {**base, "reason": f"{info.get('session')} range is still forming (sets at {range_end:%H:%M} {tz_name})"}
     if not rows:
         return {**base, "status": "no-data", "reason": "no bars for the session range"}
     high = max(float(b["h"]) for b in rows)
     low = min(float(b["l"]) for b in rows)
     base["opening_range"] = {"high": high, "low": low, "minutes": or_minutes}
-    now_et = now_utc.astimezone(market_hours.ET)
+    now_local = now_utc.astimezone(anchor.tzinfo)
     for bar in bars:
         if bar["ts"] < range_end:
             continue
-        if bar["ts"] + timedelta(minutes=5) > now_et:
+        if bar["ts"] + timedelta(minutes=5) > now_local:
             continue  # still forming
         if float(bar["c"]) > high:
             return {
@@ -72,18 +74,19 @@ def evaluate_bars(symbol: str, bars: list[dict[str, Any]], info: dict,
     return {**base, "reason": f"no close above the {info.get('session')} range high {high:.2f} yet"}
 
 
-def fetch_bars(symbol: str) -> list[dict[str, Any]]:
-    """5m Yahoo bars (pre/post included), normalised to ET-aware dicts."""
+def fetch_bars(symbol: str, tz=None) -> list[dict[str, Any]]:
+    """5m Yahoo bars (pre/post included), normalised to market-tz dicts."""
     import yfinance as yf
 
     frame = yf.Ticker(symbol).history(period="2d", interval="5m", prepost=True, auto_adjust=False)
     bars: list[dict[str, Any]] = []
     if frame is None:
         return bars
+    target_tz = tz or market_hours.ET
     for ts, row in frame.iterrows():
         try:
             bars.append({
-                "ts": ts.astimezone(market_hours.ET),
+                "ts": ts.astimezone(target_tz),
                 "o": float(row["Open"]), "h": float(row["High"]),
                 "l": float(row["Low"]), "c": float(row["Close"]),
                 "v": float(row.get("Volume", 0) or 0),
@@ -94,11 +97,12 @@ def fetch_bars(symbol: str) -> list[dict[str, Any]]:
 
 
 def evaluate_symbol(symbol: str, now_utc: datetime | None = None) -> dict[str, Any]:
-    """Fetch + evaluate one symbol in the current session. Never raises."""
+    """Fetch + evaluate one symbol in its market's current session. Never raises."""
     now_utc = now_utc or datetime.now(timezone.utc)
-    info = market_hours.session_info(now_utc)
+    market = market_hours.market_for_symbol(symbol)
+    info = market_hours.session_info(now_utc, market)
     try:
-        bars = fetch_bars(symbol)
+        bars = fetch_bars(symbol, tz=market_hours.market_tz(market))
     except Exception as exc:  # fail soft: no extended entry, vendor path unaffected
         logger.debug("extended entry fetch failed for %s: %s", symbol, type(exc).__name__)
         return {"status": "no-data", "reason": f"fetch failed: {type(exc).__name__}"}
