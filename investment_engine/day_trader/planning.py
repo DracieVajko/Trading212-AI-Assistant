@@ -49,7 +49,16 @@ def run_planning(
 
     watchlist = read_json(trader_dir / "watchlist.json", {}) or {}
     hits = [h for h in (watchlist.get("hits") or []) if isinstance(h, dict) and h.get("symbol")]
+
+    def _sym_priority(sym: str) -> tuple:
+        p = config.profile_for(sym) if hasattr(config, "profile_for") else None
+        aggr = int(getattr(p, "aggressiveness", 50) or 50) if p else 50
+        manual = 1 if (p and getattr(p, "manual_override", False)) else 0
+        news = 1 if (p is None or getattr(p, "news_reactive", True)) else 0
+        return (manual, aggr, news)
+
     symbols = [str(h["symbol"]).upper() for h in hits[: config.watchlist_limit]]
+    symbols = sorted(symbols, key=_sym_priority, reverse=True)
 
     plan_symbol: str | None = None
     plan_status = "NO_TRIGGER"
@@ -90,10 +99,13 @@ def run_planning(
                 if _use_ext and cash_usd is not None:
                     _ext_entry = _ext.evaluate_symbol(sym)
                     if str(_ext_entry.get("status", "")).lower() == "triggered":
+                        _p = config.profile_for(sym) if hasattr(config, "profile_for") else None
+                        _aggr = int(getattr(_p, "aggressiveness", 50) or 50) if _p else 50
                         _ext_ticket = _ext.build_ticket(
                             _ext_entry,
                             cash_usd=float(cash_usd),
                             max_loss_eur=float(getattr(config.budget, "max_loss_per_trade", 0) or 0),
+                            aggressiveness=_aggr,
                         )
                         if _ext_ticket is not None:
                             from .state import write_json as _wj

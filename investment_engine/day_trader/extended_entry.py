@@ -109,7 +109,8 @@ def evaluate_symbol(symbol: str, now_utc: datetime | None = None) -> dict[str, A
     return evaluate_bars(symbol, bars, info, now_utc)
 
 
-def build_ticket(entry: dict[str, Any], *, cash_usd: float, max_loss_eur: float) -> dict[str, Any] | None:
+def build_ticket(entry: dict[str, Any], *, cash_usd: float, max_loss_eur: float,
+                 aggressiveness: int = 50) -> dict[str, Any] | None:
     """Risk-sized bracket ticket from a triggered extended entry, or None."""
     price = float(entry.get("price") or 0)
     rng = entry.get("opening_range") or {}
@@ -121,8 +122,12 @@ def build_ticket(entry: dict[str, Any], *, cash_usd: float, max_loss_eur: float)
     risk = price - stop
     if risk <= 0:
         return None
+    # Aggressiveness 0..100 scales risk budget (0.5x..1.5x) so aggressive
+    # profiles take a bit more size on the same setup.
+    aggr = max(0, min(100, int(aggressiveness or 50)))
+    risk_mult = 0.5 + (aggr / 100.0)
     by_cash = max(float(cash_usd), 0.0) / price
-    by_risk = max(float(max_loss_eur), 0.0) / risk
+    by_risk = max(float(max_loss_eur) * risk_mult, 0.0) / risk
     qty = int(min(by_cash, by_risk) * 10_000) / 10_000
     if qty <= 0:
         return None
@@ -134,6 +139,6 @@ def build_ticket(entry: dict[str, Any], *, cash_usd: float, max_loss_eur: float)
         "entry_price": price,
         "stop_price": stop,
         "target_price": round(price + risk, 2),  # 1R, mirroring the vendor planning default
-        "reason": f"extended-hours ORB ({entry.get('session')}) triggered at {entry.get('time')}",
+        "reason": f"extended-hours ORB ({entry.get('session')}, aggr {aggr}) triggered at {entry.get('time')}",
         "extended_session": entry.get("session", ""),
     }
