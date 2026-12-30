@@ -317,6 +317,7 @@ pub struct ConsoleApp {
     python_rx: Option<Receiver<PythonState>>,
     update: UpdateState,
     restart_needed: bool,
+    last_watchdog_ensure: std::time::Instant,
 }
 
 impl ConsoleApp {
@@ -410,6 +411,7 @@ impl ConsoleApp {
             python_rx: None,
             update: UpdateState::Idle,
             restart_needed: false,
+            last_watchdog_ensure: std::time::Instant::now() - Duration::from_secs(120),
         };
         app.apply_look(&cc.egui_ctx);
         app.secrets_path = secrets::secrets_path(app.paths.root());
@@ -531,6 +533,12 @@ impl ConsoleApp {
     }
 
     // ------------------------------------------------------ process control
+    fn ensure_watchdog(&mut self) {
+        if self.watchdog.sorted_runs().is_empty() { return; }
+        if self.automation_running() { return; }
+        self.spawn_watchdog("ensure", false);
+    }
+
     fn spawn_watchdog(&mut self, action: &str, wait: bool) {
         let launcher = Launcher::parse(&self.settings.python_launcher);
         let command = launcher.watchdog_command(&self.paths.watchdog_script(), action);
@@ -1392,6 +1400,10 @@ impl eframe::App for ConsoleApp {
         self.poll_tray(ctx);
         self.poll_update(ctx);
         self.follow_system_theme(ctx);
+        if self.last_watchdog_ensure.elapsed() >= Duration::from_secs(60) {
+            self.last_watchdog_ensure = std::time::Instant::now();
+            self.ensure_watchdog();
+        }
         if let Some(rx) = &self.python_rx {
             match rx.try_recv() {
                 Ok(state) => {

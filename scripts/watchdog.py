@@ -404,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     remove.add_argument("time")
     sub.add_parser("list")
     sub.add_parser("start")
+    sub.add_parser("ensure")
     sub.add_parser("stop")
     sub.add_parser("status")
     sub.add_parser("run-now")
@@ -460,6 +461,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"startup: {entry_state}")
         else:
             print(f"startup: {entry_state} ({entry_path})")
+        return 0
+    if args.command == "ensure":
+        # Idempotent: start only when not already running (cleans stale pid).
+        pid, running = _read_pid()
+        if running:
+            print(f"watchdog: running pid={pid}")
+            return 0
+        _spawn_daemon()
         return 0
     if args.command == "start":
         return daemon(config)
