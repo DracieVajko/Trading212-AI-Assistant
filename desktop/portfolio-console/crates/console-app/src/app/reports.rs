@@ -20,7 +20,99 @@ fn report_title(name: &str) -> String {
 }
 
 impl ConsoleApp {
+    fn last_run_summary(&self, mode: &str) -> Option<(String, String, Color32)> {
+        let path = self
+            .paths
+            .root()
+            .join("data/day_trader/trader")
+            .join(format!("last_{}_run.json", mode));
+        let text = std::fs::read_to_string(path).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let when = v.get("generated_at").and_then(|x| x.as_str()).unwrap_or("");
+        let plan = v
+            .get("plan")
+            .and_then(|p| p.get("plan_status"))
+            .and_then(|x| x.as_str())
+            .or_else(|| v.get("plan_status").and_then(|x| x.as_str()))
+            .unwrap_or("no plan");
+        let sym = v
+            .get("plan")
+            .and_then(|p| p.get("plan_symbol"))
+            .and_then(|x| x.as_str())
+            .or_else(|| v.get("plan_symbol").and_then(|x| x.as_str()))
+            .unwrap_or("-");
+        let results = v.get("results").and_then(|x| x.as_array());
+        let (status, color) = if let Some(arr) = results {
+            let placed = arr
+                .iter()
+                .filter(|r| {
+                    r.get("result")
+                        .and_then(|x| x.get("status"))
+                        .and_then(|s| s.as_str())
+                        == Some("PLACED")
+                })
+                .count();
+            let blocked = arr
+                .iter()
+                .filter(|r| {
+                    r.get("result")
+                        .and_then(|x| x.get("status"))
+                        .and_then(|s| s.as_str())
+                        == Some("BLOCKED")
+                })
+                .count();
+            if placed > 0 {
+                (format!("{placed} placed, {blocked} blocked"), theme::ok())
+            } else if blocked > 0 {
+                (format!("0 placed, {blocked} blocked"), theme::warn())
+            } else {
+                ("no orders".to_string(), theme::muted())
+            }
+        } else {
+            ("no orders".to_string(), theme::muted())
+        };
+        let short_when = when.get(0..16).unwrap_or(when).replace('T', " ");
+        Some((
+            format!("{} � {} � {}", short_when, sym, plan),
+            status,
+            color,
+        ))
+    }
+
+    fn last_runs_card(&self, ui: &mut egui::Ui) {
+        theme::card_fill(ui, |ui| {
+            theme::section_header(ui, "Last day-trader runs", Some("demo / live"));
+            ui.horizontal_wrapped(|ui| {
+                for mode in ["demo", "live"] {
+                    ui.group(|ui| {
+                        ui.set_min_width(260.0);
+                        ui.label(theme::title(
+                            if mode == "demo" {
+                                tr("Demo")
+                            } else {
+                                tr("Live")
+                            },
+                            13.0,
+                        ));
+                        if let Some((detail, status, color)) = self.last_run_summary(mode) {
+                            ui.label(
+                                egui::RichText::new(detail)
+                                    .size(12.0)
+                                    .color(theme::ink_soft()),
+                            );
+                            ui.label(egui::RichText::new(status).size(12.5).color(color));
+                        } else {
+                            theme::hint(ui, "No run saved yet.");
+                        }
+                    });
+                }
+            });
+        });
+    }
+
     pub(super) fn runs_tab(&mut self, ui: &mut egui::Ui) {
+        self.last_runs_card(ui);
+        ui.add_space(8.0);
         let filtered = runs::filter_entries(&self.runs, self.kind_filter, &self.run_query);
         ui.horizontal_wrapped(|ui| {
             ui.add(
