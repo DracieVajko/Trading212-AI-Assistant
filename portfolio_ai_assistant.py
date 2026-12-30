@@ -479,6 +479,8 @@ def main() -> int:
     parser.add_argument("--branches", choices=["both", "live", "demo"], default=None,
                         help="Which branch(es) to run: both (live recommendations + demo execution), "
                              "live only, or demo only. Defaults to settings.run_branches or 'both'.")
+    parser.add_argument("--mode", choices=["analyze", "execute"], default="execute",
+                        help="Mode: analyze (plan only, no orders) or execute (plan + place orders). Default: execute.")
     args = parser.parse_args()
 
     # Auto-update from GitHub (opt-in via flag or AUTO_UPDATE=1 env).
@@ -560,6 +562,11 @@ def main() -> int:
     _branches = str(args.branches or raw_settings.get("run_branches") or "both").lower()
     if _branches not in ("both", "live", "demo"):
         _branches = "both"
+    # Mode: analyze (plan only) or execute (plan + place orders)
+    _mode_arg = str(args.mode or "execute").lower()
+    if _mode_arg not in ("analyze", "execute"):
+        _mode_arg = "execute"
+    _analyze_only = (_mode_arg == "analyze")
     _demo_branch = None
 
     try:
@@ -720,7 +727,7 @@ def main() -> int:
                     execute_demo_tickets,
                     live_preflight_recon,
                 )
-                if branch_execution_enabled(_branches, _dt_cfg, "demo", args.day_trader_allow_orders):
+                if not _analyze_only and branch_execution_enabled(_branches, _dt_cfg, "demo", args.day_trader_allow_orders):
                     try:
                         import copy as _copy
                         _demo_cfg = _copy.deepcopy(_dt_cfg)
@@ -820,7 +827,7 @@ def main() -> int:
                         print(f"Demo execution skipped: {_ex}")
                 # Live execution: buys (bracket with stop + take profit) and
                 # plain sells. Gated by live_enabled + the T212 kill switches.
-                if branch_execution_enabled(_branches, _dt_cfg, "live", args.day_trader_allow_orders):
+                if not _analyze_only and branch_execution_enabled(_branches, _dt_cfg, "live", args.day_trader_allow_orders):
                     try:
                         import copy as _copy
                         import os as _os
