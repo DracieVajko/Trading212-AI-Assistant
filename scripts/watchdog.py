@@ -242,27 +242,48 @@ def run_once(config: dict) -> int:
 
 def daemon(config: dict, *, max_wait_seconds: int = 10) -> int:
     if not _acquire_lock():
-        print("watchdog: already running")
-        return 1
+        # Stale pid files should not block restart forever.
+        pid, alive = _read_pid()
+        if pid and not alive:
+            try:
+                PID_PATH.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if not _acquire_lock():
+                print("watchdog: already running")
+                return 1
+        else:
+            print("watchdog: already running")
+            return 1
     STOP_PATH.unlink(missing_ok=True)
-    tz = ZoneInfo(str(config.get("timezone") or DEFAULT_CONFIG["timezone"]))
+    tz_name = str(config.get("timezone") or DEFAULT_CONFIG["timezone"])
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = datetime.now().astimezone().tzinfo or ZoneInfo("UTC")
+        _log(f"watchdog: bad timezone {tz_name!r}, falling back to local")
     _log("watchdog started")
     try:
         while not STOP_PATH.exists():
-            now = datetime.now(tz)
-            target = next_run(now, config)
-            if target is None:
-                _log("no runs configured; exiting")
-                return 0
-            wait = max(1.0, (target - now).total_seconds())
-            _log(f"next run: {target.isoformat()}")
-            while wait > 0 and not STOP_PATH.exists():
-                chunk = min(wait, max_wait_seconds)
-                time.sleep(chunk)
-                wait -= chunk
-            if STOP_PATH.exists():
-                break
-            run_once(config)
+            try:
+                now = datetime.now(tz)
+                target = next_run(now, config)
+                if target is None:
+                    _log("no runs configured; sleeping 60s")
+                    time.sleep(60)
+                    continue
+                wait = max(1.0, (target - now).total_seconds())
+                _log(f"next run: {target.isoformat()}")
+                while wait > 0 and not STOP_PATH.exists():
+                    chunk = min(wait, max_wait_seconds)
+                    time.sleep(chunk)
+                    wait -= chunk
+                if STOP_PATH.exists():
+                    break
+                run_once(config)
+            except Exception as exc:
+                _log(f"watchdog loop error: {type(exc).__name__}: {exc}")
+                time.sleep(30)
         _log("watchdog stopped")
         return 0
     finally:
