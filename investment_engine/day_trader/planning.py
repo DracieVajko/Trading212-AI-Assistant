@@ -57,8 +57,18 @@ def run_planning(
         news = 1 if (p is None or getattr(p, "news_reactive", True)) else 0
         return (manual, aggr, news)
 
-    symbols = [str(h["symbol"]).upper() for h in hits[: config.watchlist_limit]]
-    symbols = sorted(symbols, key=_sym_priority, reverse=True)
+    strict = [str(s).upper() for s in (getattr(config, "strict_symbols", None) or []) if str(s).strip()]
+    strict_file = trader_dir / "strict_watchlist.json"
+    strict_data = read_json(strict_file, None)
+    if isinstance(strict_data, list):
+        strict += [str(s).upper() for s in strict_data if str(s).strip()]
+    elif isinstance(strict_data, dict):
+        strict += [str(s).upper() for s in (strict_data.get("symbols") or []) if str(s).strip()]
+    seen = set(); merged = []
+    for sym in strict + [str(h["symbol"]).upper() for h in hits]:
+        if sym and sym not in seen:
+            seen.add(sym); merged.append(sym)
+    symbols = sorted(merged[: max(config.watchlist_limit, len(strict))], key=_sym_priority, reverse=True)
 
     plan_symbol: str | None = None
     plan_status = "NO_TRIGGER"

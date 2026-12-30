@@ -481,6 +481,8 @@ def main() -> int:
                              "live only, or demo only. Defaults to settings.run_branches or 'both'.")
     parser.add_argument("--mode", choices=["analyze", "execute"], default="execute",
                         help="Mode: analyze (plan only, no orders) or execute (plan + place orders). Default: execute.")
+    parser.add_argument("--last-run", choices=["demo", "live", "both"], default=None,
+                        help="Show last saved day-trader run result for demo/live/both and exit.")
     args = parser.parse_args()
 
     # Auto-update from GitHub (opt-in via flag or AUTO_UPDATE=1 env).
@@ -532,6 +534,28 @@ def main() -> int:
     log_folder = ROOT / raw_settings.get("log_folder", "logs") / _mode
     run_log = setup_logging(log_folder)
     logger = logging.getLogger(__name__)
+
+    if getattr(args, "last_run", None):
+        from investment_engine.day_trader.state import read_json
+        modes = ["demo", "live"] if args.last_run == "both" else [args.last_run]
+        for m in modes:
+            path = ROOT / "data" / "day_trader" / "trader" / f"last_{m}_run.json"
+            payload = read_json(path, None)
+            print(f"=== Last {m} day-trader run ===")
+            if not payload:
+                print("  (none)")
+                continue
+            # compact summary
+            for k in ("status","plan_status","plan_symbol","generated_at","session_date","symbol","side","quantity","reason"):
+                if k in payload:
+                    print(f"  {k}: {payload.get(k)}")
+            tickets = payload.get("tickets") or {}
+            if tickets:
+                print(f"  tickets: {list(tickets.keys())}")
+            res = payload.get("results") or payload.get("result")
+            if res:
+                print(f"  result: {str(res)[:400]}")
+        return 0
 
     if args.history:
         from investment_engine.history import query_decisions, query_trades
@@ -823,6 +847,11 @@ def main() -> int:
                                 if _bad:
                                     _extra += f" exit_errors={_bad}"
                             print(f"Demo execute {_r['symbol']}: {_res['status']} {_res.get('reasons') or _res.get('error') or ''}{_extra}")
+                        try:
+                            from investment_engine.day_trader.state import write_json as _wj
+                            _wj(_state_root / "trader" / "last_demo_run.json", {"generated_at": datetime.now().isoformat(), "plan": _payload, "results": _results})
+                        except Exception:
+                            pass
                     except Exception as _ex:
                         print(f"Demo execution skipped: {_ex}")
                 # Live execution: buys (bracket with stop + take profit) and
@@ -914,6 +943,11 @@ def main() -> int:
                         for _r in _live_results:
                             _res = _r["result"]
                             print(f"Live execute {_r['symbol']}: {_res['status']} {_res.get('reasons') or _res.get('error') or ''}")
+                        try:
+                            from investment_engine.day_trader.state import write_json as _wj
+                            _wj(_state_root / "trader" / "last_live_run.json", {"generated_at": datetime.now().isoformat(), "plan": _payload, "results": _live_results})
+                        except Exception:
+                            pass
                     except Exception as _lex:
                         print(f"Live execution skipped: {_lex}")
             except Exception as _dt_exc:

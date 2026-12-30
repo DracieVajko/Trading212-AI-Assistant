@@ -142,6 +142,8 @@ class DayTraderConfig:
     universe: UniverseConfig = field(default_factory=UniverseConfig)
     filters: FilterConfig = field(default_factory=FilterConfig)
     symbol_profiles: list[SymbolProfile] = field(default_factory=list)
+    # Strict/nonstop symbols: always evaluated (in addition to scanner hits).
+    strict_symbols: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if isinstance(self.scan, dict):
@@ -248,6 +250,7 @@ class DayTraderConfig:
                 max_recent_drop_pct=float(filters_raw.get("max_recent_drop_pct", 8.0) or 8.0),
             ),
             symbol_profiles=list(mapping.get("symbol_profiles", []) or []),
+            strict_symbols=[str(x).upper() for x in (mapping.get("strict_symbols", []) or []) if str(x).strip()],
         )
 
     def profile_for(self, symbol: str) -> SymbolProfile | None:

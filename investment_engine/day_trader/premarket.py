@@ -123,7 +123,20 @@ def run_premarket(
         watchlist = {}
 
     hits = [h for h in (watchlist.get("hits") or []) if isinstance(h, dict) and h.get("symbol")]
-    symbols = [str(h["symbol"]).upper() for h in hits[: config.watchlist_limit]]
+    # Strict/nonstop watchlist: always tracked regardless of scanner output.
+    strict = [str(s).upper() for s in (getattr(config, "strict_symbols", None) or []) if str(s).strip()]
+    strict_file = trader_dir / "strict_watchlist.json"
+    strict_data = read_json(strict_file, None)
+    if isinstance(strict_data, list):
+        strict += [str(s).upper() for s in strict_data if str(s).strip()]
+    elif isinstance(strict_data, dict):
+        strict += [str(s).upper() for s in (strict_data.get("symbols") or []) if str(s).strip()]
+    seen = set()
+    merged_symbols = []
+    for sym in strict + [str(h["symbol"]).upper() for h in hits]:
+        if sym and sym not in seen:
+            seen.add(sym); merged_symbols.append(sym)
+    symbols = merged_symbols[: max(config.watchlist_limit, len(strict))]
 
     # 2. news
     news: dict[str, Any] = {}
@@ -175,6 +188,11 @@ def run_premarket(
             errors.append({"stage": "pelosi", "error": (res.stderr or "pelosi failed")[:300]})
 
     status = "OK" if not errors else "DEGRADED"
+    
+    # Load last run results for display
+    last_demo = read_json(trader_dir / "last_demo_run.json", {})
+    last_live = read_json(trader_dir / "last_live_run.json", {})
+    
     payload = {
         "status": status,
         "universe": len(symbols_list),
@@ -185,6 +203,8 @@ def run_premarket(
         "pelosi": pelosi,
         "errors": errors,
         "generated_at": datetime.now().isoformat(),
+        "last_demo_run": last_demo,
+        "last_live_run": last_live,
     }
     write_json(state_root / "premarket.json", payload)
     return payload
