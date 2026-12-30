@@ -177,6 +177,10 @@ const SK: &[(&str, &str)] = &[
     ("Unsaved changes", "Neuložené zmeny"),
     ("Save", "Uložiť"),
     ("Discard", "Zahodiť"),
+    // Watchdog status messages (spawn_watchdog)
+    ("watchdog ensure launched", "watchdog ensure spustený"),
+    ("watchdog start launched", "watchdog start spustený"),
+    ("watchdog stop launched", "watchdog stop spustený"),
     // Dashboard
     ("Live account", "Živý účet"),
     ("Demo account", "Demo účet"),

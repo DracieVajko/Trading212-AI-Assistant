@@ -119,6 +119,8 @@ pub struct AppSettings {
     pub disclaimer_acknowledged: bool,
     /// Hide recurring disclaimer banners (manual/risk page still available).
     pub hide_disclaimers: bool,
+    /// Keep the watchdog scheduler running (auto-restart when killed).
+    pub watchdog_enabled: bool,
 }
 
 const SETTINGS_REVISION: u32 = 2;
@@ -142,6 +144,7 @@ impl Default for AppSettings {
             revision: 0,
             disclaimer_acknowledged: false,
             hide_disclaimers: false,
+            watchdog_enabled: true,
         }
     }
 }
@@ -534,8 +537,15 @@ impl ConsoleApp {
 
     // ------------------------------------------------------ process control
     fn ensure_watchdog(&mut self) {
-        if self.watchdog.sorted_runs().is_empty() { return; }
-        if self.automation_running() { return; }
+        if !self.settings.watchdog_enabled {
+            return;
+        }
+        if self.watchdog.sorted_runs().is_empty() {
+            return;
+        }
+        if self.automation_running() {
+            return;
+        }
         self.spawn_watchdog("ensure", false);
     }
 
