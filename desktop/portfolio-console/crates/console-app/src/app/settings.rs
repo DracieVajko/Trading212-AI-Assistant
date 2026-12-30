@@ -237,6 +237,8 @@ impl ConsoleApp {
             self.symbol_profiles_card(ui);
         }
         ui.add_space(12.0);
+        self.llm_services_card(ui);
+        ui.add_space(12.0);
         self.api_keys_card(ui);
         ui.add_space(12.0);
         self.all_settings_card(ui);
@@ -649,6 +651,99 @@ impl ConsoleApp {
                     self.config_dirty = true;
                 }
             });
+        });
+    }
+
+    fn llm_services_card(&mut self, ui: &mut egui::Ui) {
+        theme::card_fill(ui, |ui| {
+            theme::section_header(
+                ui,
+                "LLM services",
+                Some("enable/disable each service and set its model"),
+            );
+            let providers: [(&str, &str, &str, &str); 9] = [
+                (
+                    "Gemini",
+                    "settings.gemini_enabled",
+                    "settings.gemini_model",
+                    "gemma-4-31b-it",
+                ),
+                (
+                    "OpenRouter",
+                    "settings.openrouter_enabled",
+                    "settings.openrouter_model",
+                    "openrouter/free",
+                ),
+                (
+                    "Groq",
+                    "settings.groq_enabled",
+                    "settings.groq_model",
+                    "llama-3.1-8b-instant",
+                ),
+                (
+                    "OmniRoute",
+                    "settings.omniroute_enabled",
+                    "settings.omniroute_model",
+                    "s3-pro-free",
+                ),
+                (
+                    "OpenCode Zen",
+                    "settings.opencode_zen_enabled",
+                    "settings.opencode_zen_model",
+                    "opencode-zen-free",
+                ),
+                (
+                    "LM Studio (local)",
+                    "settings.lmstudio_enabled",
+                    "settings.lm_studio_model",
+                    "prism-ml/bonsai-27b",
+                ),
+                (
+                    "Unsloth (local)",
+                    "settings.unsloth_enabled",
+                    "settings.unsloth_model",
+                    "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
+                ),
+                (
+                    "Ollama (local)",
+                    "settings.ollama_enabled",
+                    "settings.ollama_model",
+                    "ministral-3b-top",
+                ),
+                (
+                    "Custom OpenAI",
+                    "settings.custom_openai_enabled",
+                    "settings.custom_openai_model",
+                    "",
+                ),
+            ];
+            for (name, enabled_key, model_key, hint) in providers {
+                ui.horizontal(|ui| {
+                    // Default true when unset so existing configs keep working.
+                    let mut on = core_config::get_path(&self.config, enabled_key)
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    if ui.checkbox(&mut on, tr(name)).changed() {
+                        self.set_value(enabled_key, serde_json::json!(on));
+                    }
+                    ui.label(tr("model"));
+                    let mut model = core_config::get_path(&self.config, model_key)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(&mut model)
+                            .desired_width(260.0)
+                            .hint_text(hint)
+                            .background_color(theme::input_bg()),
+                    );
+                    if edit.changed() {
+                        self.set_value(model_key, serde_json::json!(model));
+                    }
+                });
+                ui.add_space(2.0);
+            }
+            theme::hint(ui, "Turn on the services you want. For API runs the stage model names must match the provider's model ids.");
         });
     }
 
