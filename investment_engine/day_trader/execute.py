@@ -355,6 +355,13 @@ def execute_demo_plan(
     env = dict(env) if env is not None else dict(os.environ)
     if history_mode not in ("demo", "live"):
         history_mode = "demo"
+    # Hard isolation: demo and live are distinct accounts and must never share
+    # an audit DB or history stream. Refuse mismatched wiring.
+    db_name = str(db_path).replace("\\", "/").lower()
+    if history_mode == "live" and db_name.endswith("/audit.db"):
+        return {"status": "BLOCKED", "error": "live mode cannot use demo audit db", "order": None, "reasons": ["account isolation: live->demo db"]}
+    if history_mode == "demo" and "audit_live" in db_name:
+        return {"status": "BLOCKED", "error": "demo mode cannot use live audit db", "order": None, "reasons": ["account isolation: demo->live db"]}
     symbol = str(ticket.get("ticker") or ticket.get("symbol") or "").upper()
     side = str(ticket.get("side", "BUY")).upper()
     try:
