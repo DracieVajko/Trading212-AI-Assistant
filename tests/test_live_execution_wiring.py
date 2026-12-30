@@ -80,12 +80,14 @@ TICKET = {
 
 
 def _run(tmp_path: Path, client: FakeClient, env: dict, recon, cfg=None):
+    # Match the account-isolation guard: live must not use the demo-named audit DB.
+    db_name = "audit_live.db" if client.environment == "live" else "audit.db"
     return ex.execute_demo_plan(
         cfg or Cfg(),
         TICKET,
         client,
         env,
-        db_path=str(tmp_path / "audit.db"),
+        db_path=str(tmp_path / db_name),
         history_mode=client.environment,
         recon_status=recon,
     )
@@ -116,7 +118,7 @@ def test_live_blocks_and_records_reason_when_recon_unknown(tmp_path) -> None:
     assert "reconciliation UNKNOWN" in result["reasons"]
     assert client.orders == []
 
-    conn = sqlite3.connect(str(tmp_path / "audit.db"))
+    conn = sqlite3.connect(str(tmp_path / "audit_live.db"))
     try:
         events = conn.execute(
             "SELECT event, payload_json FROM order_events"
