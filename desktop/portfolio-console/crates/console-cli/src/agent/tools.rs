@@ -102,7 +102,7 @@ pub const TOOLS: &[Tool] = &[
         schema: || obj(json!({"rules": {"type": "object", "description": "Full custom_rules.json content"}, "confirm": confirm_prop()}), &["rules"]),
         description: "Replace the custom alert/strategy rules. Needs confirm:true; without it returns the validated plan. Example: {\"rules\":{...},\"confirm\":true}" },
     Tool { name: "providers_status", risk: Risk::Read, schema: none,
-        description: "Which API providers have keys (names only, never values). Keys are set by the user with `console-cli agent providers set`. Example: {}" },
+        description: "Which API providers have keys (names only, never values). Keys are set by the user with `portfolio-ai agent providers set`. Example: {}" },
     Tool { name: "report_generate", risk: Risk::Confirm,
         schema: || obj(json!({"confirm": confirm_prop()}), &[]),
         description: "Start a full analysis report (uses the configured AI providers, may cost API credits, ~5-30 min). Never places orders: order switches are forced off. Returns job_id. Example: {\"confirm\":true}" },

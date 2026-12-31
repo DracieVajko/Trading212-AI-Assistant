@@ -20,7 +20,7 @@ pub const TARGETS: &[&str] = &[
 
 pub const SKILL: &str = include_str!("../../../../../../skills/portfolio-ai/SKILL.md");
 
-const CODEX_BEGIN: &str = "# >>> portfolio-ai (managed by console-cli agent integrate)";
+const CODEX_BEGIN: &str = "# >>> portfolio-ai (managed by portfolio-ai agent integrate)";
 const CODEX_END: &str = "# <<< portfolio-ai";
 
 fn config_path(home: &Path, target: &str) -> Option<PathBuf> {

@@ -1,4 +1,4 @@
-//! `console-cli agent …`: the interface for AI harnesses (doctor, setup,
+//! `portfolio-ai agent …`: the interface for AI harnesses (doctor, setup,
 //! providers, integrate, mcp). Output is JSON. No command places trades.
 
 pub mod common;
@@ -16,11 +16,11 @@ use crate::Outcome;
 
 pub fn usage() -> String {
     [
-        "console-cli agent doctor",
-        "console-cli agent setup [--profile minimal|recommended|full] [--yes]",
-        "console-cli agent providers list|set|test [name|KEY] [--key-env VAR | --key-file PATH | --ask]",
-        "console-cli agent integrate [claude-desktop|claude-code|codex|opencode|cursor|windsurf|all] [--write] [--remove]",
-        "console-cli agent mcp [--http [--port N]]",
+        "portfolio-ai agent doctor",
+        "portfolio-ai agent setup [--profile minimal|recommended|full] [--yes]",
+        "portfolio-ai agent providers list|set|test [name|KEY] [--key-env VAR | --key-file PATH | --ask]",
+        "portfolio-ai agent integrate [claude-desktop|claude-code|codex|opencode|cursor|windsurf|all] [--write] [--remove]",
+        "portfolio-ai agent mcp [--http [--port N]]",
     ]
     .join("\n")
 }

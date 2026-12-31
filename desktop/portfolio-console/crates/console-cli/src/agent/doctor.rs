@@ -36,7 +36,7 @@ pub fn doctor(paths: &RepoPaths, check_python: bool) -> Value {
         problem(
             "repo",
             "This folder is not a Portfolio AI installation",
-            "console-cli --repo <path-to-app> agent doctor",
+            "portfolio-ai --repo <path-to-app> agent doctor",
         );
     }
     let launcher = common::python_launcher(paths);
@@ -63,7 +63,7 @@ pub fn doctor(paths: &RepoPaths, check_python: bool) -> Value {
             problem(
                 &format!("file:{real}"),
                 &format!("{real} is missing"),
-                "console-cli agent setup --profile minimal --yes",
+                "portfolio-ai agent setup --profile minimal --yes",
             );
         }
     }
@@ -89,7 +89,7 @@ pub fn doctor(paths: &RepoPaths, check_python: bool) -> Value {
         problem(
             "provider",
             "No AI provider key is set (reports fall back to rules only)",
-            "console-cli agent providers set openrouter --ask",
+            "portfolio-ai agent providers set openrouter --ask",
         );
     }
 
@@ -263,7 +263,7 @@ pub fn setup(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
     if !yes {
         return Ok(
             json!({"ok": true, "dry_run": true, "profile": profile, "plan": listed,
-                         "run": format!("console-cli agent setup --profile {profile} --yes")}),
+                         "run": format!("portfolio-ai agent setup --profile {profile} --yes")}),
         );
     }
     let mut results = Vec::new();

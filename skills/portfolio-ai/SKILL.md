@@ -12,15 +12,15 @@ forced off.
 
 ## Set up (first run)
 
-Run these with the app's `console-cli` (next to the app, or
+Run these with `portfolio-ai` (shipped in every package; see AGENTS.md for the path, or
 `desktop/portfolio-console/target/release/console-cli` in a source checkout):
 
-1. `console-cli agent doctor` - read `problems[]`; each has a `fix` command.
-2. `console-cli agent setup --profile recommended` - shows the plan; add `--yes` to run it.
-3. `console-cli agent providers list` - which API keys are set. Ask the **user** to set
-   a key with `console-cli agent providers set openrouter --ask` (a window opens for
+1. `portfolio-ai agent doctor` - read `problems[]`; each has a `fix` command.
+2. `portfolio-ai agent setup --profile recommended` - shows the plan; add `--yes` to run it.
+3. `portfolio-ai agent providers list` - which API keys are set. Ask the **user** to set
+   a key with `portfolio-ai agent providers set openrouter --ask` (a window opens for
    them). Never ask the user to paste a key into the chat.
-4. `console-cli agent integrate all --write` - registers the MCP server (backups made).
+4. `portfolio-ai agent integrate all --write` - registers the MCP server (backups made).
 
 ## MCP tools
 
