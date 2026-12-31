@@ -11,7 +11,10 @@
 //! console-cli schedule [list|add|remove] [HH:MM]
 //! console-cli autostart [status|enable|disable] [--mode MODE] [--exe PATH]
 //! console-cli launcher [status|install|remove] [--exe PATH]
+//! console-cli agent doctor|setup|providers|integrate|mcp
 //! ```
+
+pub mod agent;
 
 use std::path::{Path, PathBuf};
 
@@ -56,6 +59,7 @@ fn usage() -> String {
         "console-cli schedule [list|add|remove] [HH:MM]",
         "console-cli autostart [status|enable|disable] [--mode MODE] [--exe PATH]",
         "console-cli launcher [status|install|remove] [--exe PATH]",
+        "console-cli agent doctor|setup|providers|integrate|mcp  (see: console-cli agent help)",
     ]
     .join("\n")
 }
@@ -474,6 +478,7 @@ pub fn run(args: &[String], paths: &RepoPaths) -> Outcome {
         "schedule" => schedule_command(paths, rest),
         "autostart" => autostart_command(paths, rest),
         "launcher" => launcher_command(paths, rest),
+        "agent" => agent::run(paths, rest),
         other => Outcome::err(format!("unknown command {other}\n{}", usage())),
     }
 }
