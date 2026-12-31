@@ -155,6 +155,8 @@ impl ConsoleApp {
             self.launcher_card(ui);
         }
         ui.add_space(12.0);
+        self.temp_card(ui);
+        ui.add_space(12.0);
         self.console_card(ui);
         ui.add_space(12.0);
         self.risks_manual_card(ui);

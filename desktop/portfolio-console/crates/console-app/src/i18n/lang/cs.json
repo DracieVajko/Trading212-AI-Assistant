@@ -380,5 +380,14 @@
  "Chart height": "Výška grafu",
  "Both accounts": "Oba účty",
  "Switch between live, demo, or both accounts across charts and tables.": "Přepínejte mezi živým, demo nebo oběma účty v grafech i tabulkách.",
- "Show typed keys": "Zobrazit zadané klíče"
+ "Show typed keys": "Zobrazit zadané klíče",
+ "Remove temporary files": "Odstranit dočasné soubory",
+ "Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.": "Odstraní jen dočasné soubory a mezipaměť této aplikace. Přehledy, historie, databáze, nastavení, klíče a modely zůstanou.",
+ "Temporary files": "Dočasné soubory",
+ "Freed {}": "Uvolněno: {}",
+ "{} items are in use or too new and were kept": "{} položek se používá nebo je příliš nových, a proto zůstaly",
+ "Available when the running task ends.": "Dostupné po skončení běžící úlohy.",
+ "Check size": "Zjistit velikost",
+ "Remove temporary files?": "Odstranit dočasné soubory?",
+ "{} will be freed. Files newer than an hour are kept.": "Uvolní se {}. Soubory mladší než hodina zůstanou."
 }

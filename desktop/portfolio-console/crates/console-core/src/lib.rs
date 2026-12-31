@@ -14,5 +14,6 @@ pub mod runs;
 pub mod schedule;
 pub mod secrets;
 pub mod snapshots;
+pub mod tempclean;
 pub mod training;
 pub mod update;

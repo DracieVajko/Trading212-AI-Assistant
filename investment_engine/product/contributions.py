@@ -15,6 +15,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -131,12 +132,14 @@ def export_contribution(
 
 def _unpack(source: Path) -> tuple[Path, Path | None]:
     if source.is_file() and source.suffix == ".zip":
-        temp = source.parent / (source.stem + "_unpacked")
-        if temp.exists():
-            shutil.rmtree(temp)
-        temp.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(source) as archive:
-            archive.extractall(temp)
+        # App-owned temp folder (portfolio-*), never next to the user's zip.
+        temp = Path(tempfile.mkdtemp(prefix="portfolio-contrib-"))
+        try:
+            with zipfile.ZipFile(source) as archive:
+                archive.extractall(temp)
+        except BaseException:
+            shutil.rmtree(temp, ignore_errors=True)
+            raise
         return temp, temp
     return source, None
 

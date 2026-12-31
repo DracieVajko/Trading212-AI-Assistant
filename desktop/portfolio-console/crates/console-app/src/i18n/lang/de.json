@@ -380,5 +380,14 @@
  "Chart height": "Diagrammhöhe",
  "Both accounts": "Beide Konten",
  "Switch between live, demo, or both accounts across charts and tables.": "Wechseln Sie in Diagrammen und Tabellen zwischen Live-, Demo- oder beiden Konten.",
- "Show typed keys": "Eingegebene Schlüssel anzeigen"
+ "Show typed keys": "Eingegebene Schlüssel anzeigen",
+ "Remove temporary files": "Temporäre Dateien entfernen",
+ "Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.": "Entfernt nur die temporären Dateien und den Cache dieser App. Berichte, Verlauf, Datenbanken, Einstellungen, Schlüssel und Modelle bleiben erhalten.",
+ "Temporary files": "Temporäre Dateien",
+ "Freed {}": "Freigegeben: {}",
+ "{} items are in use or too new and were kept": "{} Einträge sind in Gebrauch oder zu neu und wurden behalten",
+ "Available when the running task ends.": "Verfügbar, wenn die laufende Aufgabe beendet ist.",
+ "Check size": "Größe prüfen",
+ "Remove temporary files?": "Temporäre Dateien entfernen?",
+ "{} will be freed. Files newer than an hour are kept.": "{} werden freigegeben. Dateien, die jünger als eine Stunde sind, bleiben erhalten."
 }

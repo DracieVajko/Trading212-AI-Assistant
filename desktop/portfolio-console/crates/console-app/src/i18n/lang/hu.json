@@ -380,5 +380,14 @@
  "Chart height": "Diagram magassága",
  "Both accounts": "Mindkét fiók",
  "Switch between live, demo, or both accounts across charts and tables.": "Váltás az éles, a demó vagy mindkét fiók között a diagramokon és táblázatokban.",
- "Show typed keys": "Beírt kulcsok megjelenítése"
+ "Show typed keys": "Beírt kulcsok megjelenítése",
+ "Remove temporary files": "Ideiglenes fájlok törlése",
+ "Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.": "Csak az alkalmazás saját ideiglenes és gyorsítótár-fájljait törli. A jelentések, az előzmények, az adatbázisok, a beállítások, a kulcsok és a modellek megmaradnak.",
+ "Temporary files": "Ideiglenes fájlok",
+ "Freed {}": "Felszabadítva: {}",
+ "{} items are in use or too new and were kept": "{} elem használatban van vagy túl új, ezért megmaradt",
+ "Available when the running task ends.": "Elérhető, amikor a futó feladat befejeződik.",
+ "Check size": "Méret ellenőrzése",
+ "Remove temporary files?": "Törli az ideiglenes fájlokat?",
+ "{} will be freed. Files newer than an hour are kept.": "{} szabadul fel. Az egy óránál újabb fájlok megmaradnak."
 }

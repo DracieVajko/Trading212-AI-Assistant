@@ -380,5 +380,14 @@
  "Chart height": "Висота графіка",
  "Both accounts": "Обидва рахунки",
  "Switch between live, demo, or both accounts across charts and tables.": "Перемикайте між реальним, демо чи обома рахунками в графіках і таблицях.",
- "Show typed keys": "Показувати введені ключі"
+ "Show typed keys": "Показувати введені ключі",
+ "Remove temporary files": "Видалити тимчасові файли",
+ "Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.": "Видаляє лише тимчасові файли та кеш цієї програми. Звіти, історія, бази даних, налаштування, ключі та моделі залишаються.",
+ "Temporary files": "Тимчасові файли",
+ "Freed {}": "Звільнено: {}",
+ "{} items are in use or too new and were kept": "Елементи, що використовуються або надто нові, залишено: {}",
+ "Available when the running task ends.": "Доступно після завершення поточного завдання.",
+ "Check size": "Перевірити розмір",
+ "Remove temporary files?": "Видалити тимчасові файли?",
+ "{} will be freed. Files newer than an hour are kept.": "Буде звільнено {}. Файли, новіші за годину, залишаться."
 }

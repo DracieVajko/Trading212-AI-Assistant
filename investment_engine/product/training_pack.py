@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import tempfile
 import sqlite3
 import zipfile
 from datetime import datetime, timezone
@@ -241,15 +242,28 @@ def import_pack(
 ) -> dict[str, Any]:
     """Import a pack directory or zip into a local training DB (idempotent)."""
     source = Path(pack_path)
-    temp_dir = None
-    if source.is_file() and source.suffix == ".zip":
-        temp_dir = source.parent / (source.stem + "_unpacked")
-        if temp_dir.exists():
-            shutil.rmtree(temp_dir)
-        temp_dir.mkdir(parents=True, exist_ok=True)
+    if not (source.is_file() and source.suffix == ".zip"):
+        return _import_source(source, target_db=target_db, dry_run=dry_run,
+                              license_path=license_path)
+    # App-owned temp folder (portfolio-*), never next to the user's zip, and
+    # removed on every exit path, including validation errors and dry runs.
+    temp_dir = Path(tempfile.mkdtemp(prefix="portfolio-pack-"))
+    try:
         with zipfile.ZipFile(source) as archive:
             archive.extractall(temp_dir)
-        source = temp_dir
+        return _import_source(temp_dir, target_db=target_db, dry_run=dry_run,
+                              license_path=license_path)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _import_source(
+    source: Path,
+    *,
+    target_db: str | Path,
+    dry_run: bool,
+    license_path: str | Path | None,
+) -> dict[str, Any]:
     manifest_path = source / "manifest.json"
     if not manifest_path.is_file():
         raise ValueError("pack has no manifest.json")
@@ -328,6 +342,4 @@ def import_pack(
         summary["inserted"] = int(inserted)
     finally:
         conn.close()
-        if temp_dir is not None and temp_dir.exists():
-            shutil.rmtree(temp_dir)
     return summary
