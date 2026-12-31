@@ -266,7 +266,7 @@ impl ConsoleApp {
         };
         let answer = egui::Modal::new(egui::Id::unique("confirm-live")).show(ctx, |ui| {
             ui.set_max_width(420.0);
-            ui.label(theme::title(tr("Trade with real money?"), 18.0));
+            ui.label(theme::title(tr("Trade with real money?"), crate::theme::FS_LG));
             ui.add_space(4.0);
             theme::hint(
                 ui,
@@ -529,7 +529,7 @@ impl ConsoleApp {
                     self.set_value("settings._new_symbol_profile", serde_json::json!(""));
                 }
             });
-            ui.label(egui::RichText::new(tr("Higher aggressiveness = react to smaller moves (higher risk). Short requires broker support; spot sells remain protected by the fee/profit buffer.")).size(11.5).color(theme::muted()));
+            ui.label(egui::RichText::new(tr("Higher aggressiveness = react to smaller moves (higher risk). Short requires broker support; spot sells remain protected by the fee/profit buffer.")).size(crate::theme::FS_XS).color(theme::muted()));
             if changed {
                 core_config::set_path(&mut self.config, path, serde_json::Value::Array(profiles));
                 self.config_dirty = true;

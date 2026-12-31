@@ -905,8 +905,12 @@ impl ConsoleApp {
             theme::app_mark(ui);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(theme::title("Portfolio", 15.0));
-                ui.label(RichText::new("Console").size(12.5).color(theme::muted()));
+                ui.label(theme::title("Portfolio", crate::theme::FS_SM));
+                ui.label(
+                    RichText::new("Console")
+                        .size(crate::theme::FS_XS)
+                        .color(theme::muted()),
+                );
             });
         });
         ui.add_space(14.0);
@@ -945,7 +949,7 @@ impl ConsoleApp {
             ui.horizontal(|ui| {
                 let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 18.0), egui::Sense::hover());
                 ui.painter().circle_filled(dot.center(), 4.0, color);
-                ui.label(RichText::new(tr(text)).size(13.0));
+                ui.label(RichText::new(tr(text)).size(crate::theme::FS_SM));
             });
         });
     }
@@ -954,7 +958,7 @@ impl ConsoleApp {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(theme::title(tr(self.tab.label()), 22.0));
+                ui.label(theme::title(tr(self.tab.label()), crate::theme::FS_XL));
                 theme::hint(ui, self.tab.subtitle());
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1029,7 +1033,7 @@ impl ConsoleApp {
             egui::pos2(rect.left() + 38.0, rect.center().y),
             Align2::LEFT_CENTER,
             tr(tab.label()),
-            FontId::proportional(13.5),
+            FontId::proportional(crate::theme::FS_SM),
             color,
         );
         response
@@ -1197,7 +1201,7 @@ impl ConsoleApp {
                             if self.tool_output.is_empty() {
                                 ui.label(
                                     RichText::new("Command output appears here.")
-                                        .size(12.5)
+                                        .size(crate::theme::FS_XS)
                                         .color(theme::muted()),
                                 );
                             } else {
@@ -1205,7 +1209,7 @@ impl ConsoleApp {
                                     egui::Label::new(
                                         RichText::new(&self.tool_output)
                                             .monospace()
-                                            .size(12.5)
+                                            .size(crate::theme::FS_XS)
                                             .color(theme::terminal_ink()),
                                     )
                                     .wrap_mode(egui::TextWrapMode::Extend),

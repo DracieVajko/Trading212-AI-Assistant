@@ -8,32 +8,13 @@ use std::sync::OnceLock;
 
 static SLOVAK: AtomicBool = AtomicBool::new(false);
 
-/// `en`, `sk` or `system` (Slovak when the system language is Slovak).
+pub mod extra;
+
+/// A language code from `extra::LANGUAGES`, or `system` for the system language.
 pub fn select(choice: &str) {
-    let slovak = match choice {
-        "sk" => true,
-        "en" => false,
-        _ => system_is_slovak(),
-    };
-    SLOVAK.store(slovak, Ordering::Relaxed);
-}
-
-#[cfg(windows)]
-fn system_is_slovak() -> bool {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetUserDefaultUILanguage() -> u16;
-    }
-    // Low ten bits are the primary language; 0x1b is LANG_SLOVAK.
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x1b }
-}
-
-#[cfg(not(windows))]
-fn system_is_slovak() -> bool {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
-        .is_some_and(|value| value.starts_with("sk"))
+    let code = extra::resolve(choice);
+    SLOVAK.store(code == "sk", Ordering::Relaxed);
+    extra::set(code);
 }
 
 /// Texts asked for but not found, collected only in tests.
@@ -43,6 +24,13 @@ pub static MISSING: std::sync::Mutex<std::collections::BTreeSet<String>> =
 
 /// Translate `text`, or return it unchanged.
 pub fn tr(text: &str) -> &str {
+    if let Some(found) = extra::lookup(text) {
+        #[cfg(test)]
+        if found.is_none() {
+            MISSING.lock().unwrap().insert(text.to_string());
+        }
+        return found.unwrap_or(text);
+    }
     if !SLOVAK.load(Ordering::Relaxed) {
         return text;
     }

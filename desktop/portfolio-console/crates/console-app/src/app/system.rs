@@ -194,15 +194,24 @@ impl ConsoleApp {
             );
             ui.add_space(6.0);
             theme::field(ui, "Language");
-            theme::segmented(
-                ui,
-                &mut self.settings.language,
-                &[
-                    ("system", "System"),
-                    ("en", "English"),
-                    ("sk", "Slovenčina"),
-                ],
-            );
+            // Language names stay in their own language, so they skip tr().
+            let languages = i18n::extra::LANGUAGES;
+            let shown = languages
+                .iter()
+                .find(|(code, _)| *code == self.settings.language)
+                .map_or_else(|| tr("System").to_string(), |(_, name)| name.to_string());
+            egui::ComboBox::from_id_salt("ui-language")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.settings.language,
+                        "system".to_string(),
+                        tr("System"),
+                    );
+                    for (code, name) in languages {
+                        ui.selectable_value(&mut self.settings.language, code.to_string(), *name);
+                    }
+                });
             ui.add_space(6.0);
             theme::toggle_row(
                 ui,
@@ -528,7 +537,7 @@ impl ConsoleApp {
                 "Backtests/simulations do not predict future results.",
                 "You are responsible for settings, caps, keys and every order. No warranty; no liability for losses (LICENSE, docs/DISCLAIMER.md).",
             ] {
-                ui.label(egui::RichText::new(tr(line)).size(12.5).color(theme::muted()));
+                ui.label(egui::RichText::new(tr(line)).size(crate::theme::FS_XS).color(theme::muted()));
                 ui.add_space(2.0);
             }
             ui.add_space(6.0);
@@ -537,14 +546,14 @@ impl ConsoleApp {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     egui::RichText::new(trf("Disclaimer: {}", &[&disclaimer.to_string_lossy()]))
-                        .size(11.5)
+                        .size(crate::theme::FS_XS)
                         .color(theme::muted()),
                 );
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     egui::RichText::new(trf("Manual: {}", &[&manual.to_string_lossy()]))
-                        .size(11.5)
+                        .size(crate::theme::FS_XS)
                         .color(theme::muted()),
                 );
             });
