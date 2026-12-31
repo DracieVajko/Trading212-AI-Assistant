@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to the same ref supersedes an older run (saves macOS queue slots).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # Least privilege: tests only read the repository.
 permissions:
   contents: read
@@ -13,6 +18,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       matrix:
         python-version: ["3.12"]
@@ -55,6 +61,7 @@ jobs:
   rust-core:
     # The desktop app's UI-free core: no GUI system libraries needed.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -67,6 +74,7 @@ jobs:
 
   rust-app:
     # Renders every page of the desktop app without opening a window.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
