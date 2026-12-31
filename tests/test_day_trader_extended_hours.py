@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-import pytest
 
 from investment_engine.day_trader import extended_entry, market_hours, planning
 from investment_engine.day_trader.state import write_json
