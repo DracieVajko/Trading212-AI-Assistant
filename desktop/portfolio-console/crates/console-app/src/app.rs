@@ -2,6 +2,7 @@
 //! charts, runs/news browser, configuration, schedule, tools and system
 //! settings (tray, startup, launcher).
 
+mod cleanup;
 mod overview;
 mod reports;
 mod settings;
@@ -321,6 +322,7 @@ pub struct ConsoleApp {
     update: UpdateState,
     restart_needed: bool,
     last_watchdog_ensure: std::time::Instant,
+    temp: cleanup::TempState,
 }
 
 impl ConsoleApp {
@@ -415,6 +417,7 @@ impl ConsoleApp {
             update: UpdateState::Idle,
             restart_needed: false,
             last_watchdog_ensure: std::time::Instant::now() - Duration::from_secs(120),
+            temp: cleanup::TempState::default(),
         };
         app.apply_look(&cc.egui_ctx);
         app.secrets_path = secrets::secrets_path(app.paths.root());
@@ -433,6 +436,7 @@ impl ConsoleApp {
         // Screen tests render fixed states; they must not start processes.
         if !cfg!(test) {
             console_core::update::clean_old(&python::current_exe());
+            cleanup::clean_at_start(app.paths.root());
             app.recheck_python();
             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
             if app.settings.auto_update_check && app.settings.last_update_check != today {

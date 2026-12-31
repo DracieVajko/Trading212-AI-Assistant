@@ -135,3 +135,33 @@ def test_import_cli_merges_multiple_packs(tmp_path: Path, monkeypatch) -> None:
     assert import_cli.main(["--pack", "a.zip", "b.zip", "--db", str(db)]) == 0
     assert [c[0] for c in calls] == ["a.zip", "b.zip"]
     assert all(c[1] == str(db) for c in calls)
+
+
+def test_zip_unpacks_to_app_temp_and_is_removed_on_error(tmp_path: Path, monkeypatch) -> None:
+    import tempfile
+    import zipfile
+
+    fake_temp = tmp_path / "systemp"
+    fake_temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(fake_temp))
+    bad = tmp_path / "user" / "nomanifest.zip"
+    bad.parent.mkdir()
+    with zipfile.ZipFile(bad, "w") as archive:
+        archive.writestr("readme.txt", "x")
+    keep = tmp_path / "user" / "nomanifest_unpacked"
+    keep.mkdir()
+    (keep / "mine.txt").write_text("user file", encoding="utf-8")
+    seen: list[str] = []
+    real_mkdtemp = tempfile.mkdtemp
+
+    def spy(*args, **kwargs):
+        path = real_mkdtemp(*args, **kwargs)
+        seen.append(path)
+        return path
+
+    monkeypatch.setattr(tempfile, "mkdtemp", spy)
+    with pytest.raises(ValueError):
+        training_pack.import_pack(bad, target_db=tmp_path / "t.db")
+    assert seen and Path(seen[0]).name.startswith("portfolio-pack-")
+    assert list(fake_temp.iterdir()) == []
+    assert (keep / "mine.txt").is_file()

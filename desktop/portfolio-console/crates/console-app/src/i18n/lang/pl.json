@@ -380,5 +380,14 @@
  "Chart height": "Wysokość wykresu",
  "Both accounts": "Oba konta",
  "Switch between live, demo, or both accounts across charts and tables.": "Przełączaj między kontem rzeczywistym, demo lub oboma na wykresach i w tabelach.",
- "Show typed keys": "Pokaż wpisane klucze"
+ "Show typed keys": "Pokaż wpisane klucze",
+ "Remove temporary files": "Usuń pliki tymczasowe",
+ "Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.": "Usuwa tylko pliki tymczasowe i pamięć podręczną tej aplikacji. Raporty, historia, bazy danych, ustawienia, klucze i modele pozostają.",
+ "Temporary files": "Pliki tymczasowe",
+ "Freed {}": "Zwolniono: {}",
+ "{} items are in use or too new and were kept": "Elementy w użyciu lub zbyt nowe zostały zachowane: {}",
+ "Available when the running task ends.": "Dostępne po zakończeniu bieżącego zadania.",
+ "Check size": "Sprawdź rozmiar",
+ "Remove temporary files?": "Usunąć pliki tymczasowe?",
+ "{} will be freed. Files newer than an hour are kept.": "Zostanie zwolnione {}. Pliki nowsze niż godzina zostaną zachowane."
 }

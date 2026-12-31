@@ -122,7 +122,7 @@ def send_desktop(title: str, body: str) -> bool:
     xml_path = None
     try:
         with tempfile.NamedTemporaryFile(
-            "w", suffix=".xml", delete=False, encoding="utf-8"
+            "w", prefix="portfolio-toast-", suffix=".xml", delete=False, encoding="utf-8"
         ) as handle:
             handle.write(_toast_xml(title, body))
             xml_path = handle.name
@@ -139,7 +139,7 @@ def send_desktop(title: str, body: str) -> bool:
             f"CreateToastNotifier('{_TOAST_APP_ID}').Show($toast)"
         )
         with tempfile.NamedTemporaryFile(
-            "w", suffix=".ps1", delete=False, encoding="utf-8"
+            "w", prefix="portfolio-toast-", suffix=".ps1", delete=False, encoding="utf-8"
         ) as handle:
             handle.write(script)
             script_path = handle.name

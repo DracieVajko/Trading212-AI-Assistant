@@ -485,6 +485,15 @@ const SK: &[(&str, &str)] = &[
     ("Not found", "Nenájdený"),
     ("Program folder", "Priečinok programu"),
     ("Open program folder", "Otvoriť priečinok programu"),
+    ("Remove temporary files", "Odstrániť dočasné súbory"),
+    ("Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.", "Odstráni len dočasné súbory a vyrovnávaciu pamäť tejto aplikácie. Prehľady, história, databázy, nastavenia, kľúče a modely zostanú."),
+    ("Temporary files", "Dočasné súbory"),
+    ("Freed {}", "Uvoľnené: {}"),
+    ("{} items are in use or too new and were kept", "{} položiek sa používa alebo je príliš nových, a preto zostali"),
+    ("Available when the running task ends.", "Dostupné po skončení bežiacej úlohy."),
+    ("Check size", "Zistiť veľkosť"),
+    ("Remove temporary files?", "Odstrániť dočasné súbory?"),
+    ("{} will be freed. Files newer than an hour are kept.", "Uvoľní sa {}. Súbory mladšie ako hodina zostanú."),
 ];
 
 #[cfg(test)]

@@ -380,5 +380,14 @@
  "Chart height": "Hauteur du graphique",
  "Both accounts": "Les deux comptes",
  "Switch between live, demo, or both accounts across charts and tables.": "Basculer entre réel, démo ou les deux dans les graphiques et tableaux.",
- "Show typed keys": "Afficher les clés saisies"
+ "Show typed keys": "Afficher les clés saisies",
+ "Remove temporary files": "Supprimer les fichiers temporaires",
+ "Removes only this app's temporary and cache files. Reports, history, databases, settings, keys and models stay.": "Supprime uniquement les fichiers temporaires et le cache de cette application. Les rapports, l'historique, les bases de données, les réglages, les clés et les modèles sont conservés.",
+ "Temporary files": "Fichiers temporaires",
+ "Freed {}": "Libéré : {}",
+ "{} items are in use or too new and were kept": "{} éléments en cours d'utilisation ou trop récents ont été conservés",
+ "Available when the running task ends.": "Disponible à la fin de la tâche en cours.",
+ "Check size": "Vérifier la taille",
+ "Remove temporary files?": "Supprimer les fichiers temporaires ?",
+ "{} will be freed. Files newer than an hour are kept.": "{} seront libérés. Les fichiers de moins d'une heure sont conservés."
 }
