@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### Added
+- Installers for Windows (setup.exe), macOS (.dmg) and Linux (.deb) that bring
+  their own Python, so nothing has to be installed by hand.
 - Your own money in the live account: paid in, withdrawn, what is left and the
   profit or loss, on the dashboard, in Portfolio and as a dashed line in the
   chart.
