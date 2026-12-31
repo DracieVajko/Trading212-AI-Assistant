@@ -319,6 +319,14 @@ fn integrate_backs_up_merges_and_removes() {
     std::fs::create_dir_all(codex.parent().unwrap()).unwrap();
     std::fs::write(&codex, "model = \"o4\"\n").unwrap();
 
+    // The installed binary in the app folder is preferred, by absolute path.
+    let cli = f.root.join(if cfg!(windows) {
+        "portfolio-ai.exe"
+    } else {
+        "portfolio-ai"
+    });
+    std::fs::write(&cli, "").unwrap();
+
     // Dry run writes nothing.
     let dry = run(&args(&["agent", "integrate", "all"]), &f.paths);
     assert_eq!(dry.code, 0);
@@ -331,6 +339,11 @@ fn integrate_backs_up_merges_and_removes() {
     assert_eq!(out.code, 0, "{}", out.stdout);
     let merged = read_json(&cursor);
     assert!(merged["mcpServers"]["other"].is_object());
+    let command = merged["mcpServers"]["portfolio-ai"]["command"]
+        .as_str()
+        .unwrap();
+    assert!(Path::new(command).is_absolute(), "{command}");
+    assert!(command.contains("portfolio-ai"), "{command}");
     let args_list = merged["mcpServers"]["portfolio-ai"]["args"]
         .as_array()
         .unwrap();

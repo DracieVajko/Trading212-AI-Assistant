@@ -142,9 +142,21 @@ pub fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
-/// Command line that starts the MCP server (this binary).
+/// The installed agent CLI in the app folder (`portfolio-ai[.exe]`), if any.
+pub fn installed_cli(paths: &RepoPaths) -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "portfolio-ai.exe"
+    } else {
+        "portfolio-ai"
+    };
+    let path = paths.root().join(name);
+    path.is_file().then(|| path.canonicalize().unwrap_or(path))
+}
+
+/// Command line that starts the MCP server: the installed `portfolio-ai`
+/// binary by absolute path when the app is installed, else this binary.
 pub fn server_command(paths: &RepoPaths) -> (String, Vec<String>) {
-    let exe = console_core::python::current_exe();
+    let exe = installed_cli(paths).unwrap_or_else(console_core::python::current_exe);
     let root = paths
         .root()
         .canonicalize()

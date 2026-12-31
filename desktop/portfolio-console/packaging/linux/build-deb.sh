@@ -22,6 +22,8 @@ trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/portfolio-console" "$root/usr/share/applications"
 cp -R "$app" "$root/usr/share/portfolio-console/PortfolioAI"
 install -m 755 "$here/../portfolio-console-launch.sh" "$root/usr/bin/portfolio-console"
+# Agent CLI on PATH: /usr/bin/portfolio-ai (see AGENTS.md).
+install -m 755 "$here/../portfolio-console-launch.sh" "$root/usr/bin/portfolio-ai"
 install -m 644 "$here/portfolio-console.desktop" "$root/usr/share/applications/"
 for size in 16 32 48 64 128 256; do
   dir="$root/usr/share/icons/hicolor/${size}x${size}/apps"
