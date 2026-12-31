@@ -100,14 +100,8 @@ class Trading212Auth:
                 if params:
                     kwargs["params"] = params
 
-                if method.upper() == "GET":
-                    response = self.session.get(url, **kwargs)
-                elif method.upper() == "POST":
-                    response = self.session.post(url, json=data, **kwargs)
-                elif method.upper() == "DELETE":
-                    response = self.session.delete(url, **kwargs)
-                else:
-                    response = self.session.request(method, url, json=data, **kwargs)
+                # Only GET reaches here (non-GET is refused above).
+                response = self.session.get(url, **kwargs)
 
                 if response.status_code == 429:
                     try:

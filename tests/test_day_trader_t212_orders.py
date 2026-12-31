@@ -33,6 +33,17 @@ def test_disallowed_path_blocked():
     assert res.get("status") == "forbidden"
 
 
+def test_order_id_path_must_be_numeric():
+    client = T212OrderClient("demo", "key", "secret")
+    sess, _ = _fake_session()
+    client.session = sess
+    for bad in ("/api/v0/equity/orders/../../other", "/api/v0/equity/orders/1?x=1",
+                "/api/v0/equity/orders/%2e%2e/x", "/api/v0/equity/orders/1/2"):
+        assert client._request("GET", bad).get("status") == "forbidden", bad
+    assert client._request("GET", "/api/v0/equity/orders/123").get("status") != "forbidden"
+    assert not sess.delete.called
+
+
 def test_place_market_order_payload():
     client = T212OrderClient("demo", "key", "secret")
     sess, resp = _fake_session(200, {"id": 42, "status": "NEW"})
