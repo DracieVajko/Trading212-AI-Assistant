@@ -47,10 +47,46 @@ impl Launcher {
     }
 
     /// Parse a user-supplied string like `py -3.12` or `/usr/bin/python3`.
+    /// A program path with spaces is written in double quotes.
     pub fn parse(text: &str) -> Self {
+        let text = text.trim();
+        if let Some(rest) = text.strip_prefix('"') {
+            if let Some((program, args)) = rest.split_once('"') {
+                return Launcher::new(
+                    program,
+                    args.split_whitespace().map(str::to_string).collect(),
+                );
+            }
+        }
         let mut parts = text.split_whitespace();
         let program = parts.next().unwrap_or("python3").to_string();
         Launcher::new(program, parts.map(str::to_string).collect())
+    }
+
+    /// The Python runtime shipped inside an installed app (`python/` next to
+    /// the program), if this copy has one. `-s` keeps packages from another
+    /// Python in the user's profile out of it.
+    pub fn bundled(root: &Path) -> Option<Self> {
+        let exe = if cfg!(windows) {
+            root.join("python").join("python.exe")
+        } else {
+            root.join("python").join("bin").join("python3")
+        };
+        exe.is_file()
+            .then(|| Launcher::new(exe.display().to_string(), vec!["-s".to_string()]))
+    }
+
+    /// Text for the settings field; quotes a program path with spaces.
+    pub fn to_setting(&self) -> String {
+        let program = if self.program.contains(' ') {
+            format!("\"{}\"", self.program)
+        } else {
+            self.program.clone()
+        };
+        std::iter::once(program)
+            .chain(self.args.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     pub fn display(&self) -> String {
@@ -112,6 +148,32 @@ mod tests {
         assert_eq!(launcher.program, "py");
         assert_eq!(launcher.args, vec!["-3.12"]);
         assert_eq!(Launcher::parse("").program, "python3");
+        let quoted = Launcher::parse(r#""C:\Program Files\App\python\python.exe" -X utf8"#);
+        assert_eq!(quoted.program, r"C:\Program Files\App\python\python.exe");
+        assert_eq!(quoted.args, vec!["-X", "utf8"]);
+        assert_eq!(Launcher::parse(&quoted.to_setting()), quoted);
+    }
+
+    #[test]
+    fn bundled_runtime_is_found_next_to_the_app() {
+        let root = std::env::temp_dir().join(format!("pc-bundled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(Launcher::bundled(&root).is_none());
+        let exe = if cfg!(windows) {
+            "python/python.exe"
+        } else {
+            "python/bin/python3"
+        };
+        std::fs::create_dir_all(root.join(exe).parent().unwrap()).unwrap();
+        std::fs::write(root.join(exe), b"").unwrap();
+        assert!(
+            Launcher::bundled(&root)
+                .unwrap()
+                .program
+                .ends_with("python3")
+                || cfg!(windows)
+        );
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

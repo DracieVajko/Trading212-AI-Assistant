@@ -101,11 +101,53 @@ The pictures show invented data.
 
 ## Install (no building)
 
+### Installer (recommended)
+
+Download the installer for your system from
+[Releases](https://github.com/DracieVajko/Trading212-AI-Assistant/releases/latest).
+It contains its own Python 3.12 with all analysis packages, so nothing else
+has to be installed.
+
+| System | File | How |
+|---|---|---|
+| Windows 10/11 | `portfolio-console-<version>-windows-x86_64-setup.exe` | Run it. Installs for your user only (no admin), adds *Portfolio Console* to the Start menu and *Settings → Apps*; optional start at sign-in. |
+| macOS, Apple chip | `portfolio-console-<version>-macos-aarch64.dmg` | Open it and drag *Portfolio Console* to *Applications*. |
+| macOS, Intel | `portfolio-console-<version>-macos-x86_64.dmg` | Same as above. |
+| Linux (Debian/Ubuntu), PC | `portfolio-console_<version>_amd64.deb` | `sudo apt install ./portfolio-console_<version>_amd64.deb` |
+| Linux (Debian/Ubuntu), ARM | `portfolio-console_<version>_arm64.deb` | Same as above. |
+
+Start **Portfolio Console** from the Start menu, Launchpad or app menu. The app
+shows a short checklist: create the settings file and add your broker and AI
+keys, then press **Run analysis**. The browser used by a few sources
+(Playwright Chromium, about 150 MB) is optional and not included; without it
+those sources are skipped. To add it, run `python -m playwright install
+chromium` with the bundled Python (`python\python.exe` on Windows,
+`python/bin/python3` elsewhere, in the folder below).
+
+Where your files are: Windows `%LOCALAPPDATA%\Programs\Portfolio Console`,
+macOS `~/Library/Application Support/Portfolio Console`, Linux
+`~/.local/share/portfolio-console`. Settings, keys, reports and history live
+there and are kept by updates and by uninstalling.
+
+**Update:** App → Updates → *Check for updates* → *Update now*, or install a
+newer installer over the old one.
+
+**Remove:** Windows: *Settings → Apps → Portfolio Console → Uninstall* (also
+removes the Start menu, sign-in and watchdog entries). macOS: delete the app
+from *Applications*. Linux: `sudo apt remove portfolio-console`. To remove your
+data too, delete the folder named above.
+
+The downloads are not signed. Windows SmartScreen may ask for *More info → Run
+anyway*; on macOS right-click the app → *Open* the first time, or allow it in
+*System Settings → Privacy & Security*. Every download has a `.sha256` file to
+compare with.
+
+### Portable archive
+
 1. Install [Python 3.12](https://www.python.org/downloads/). On Windows keep the
    *py launcher* option ticked.
-2. Download the archive for your system from
-   [Releases](https://github.com/DracieVajko/Trading212-AI-Assistant/releases/latest)
-   and unpack it where you want to keep it. Do not run it from inside the ZIP.
+2. Download the archive for your system and unpack it where you want to keep
+   it. Do not run it from inside the ZIP.
 
    | System | File | Start |
    |---|---|---|
@@ -115,16 +157,10 @@ The pictures show invented data.
    | Linux, PC | `portfolio-ai-linux-x86_64.tar.gz` | `./portfolio-console` |
    | Linux, ARM | `portfolio-ai-linux-aarch64.tar.gz` | `./portfolio-console` |
 
-3. The app shows a short checklist: install the analysis components, create the
-   settings file, add your broker and AI keys. Then press **Run analysis**.
+3. In the checklist install the analysis components, create the settings file
+   and add your keys.
 
-The downloads are not signed. Windows SmartScreen may ask for *More info → Run
-anyway*; on macOS allow the app in *System Settings → Privacy & Security*. Each
-archive has a `.sha256` file to compare with.
-
-**Update:** App → Updates → *Check for updates* → *Update now*. The download is
-checked against its published checksum, and settings, keys, reports and history
-stay. A copy made with `git clone` is updated with `git pull` instead.
+**Update:** as above. A copy made with `git clone` is updated with `git pull`.
 
 **Remove:** turn off *Start when I sign in*, press *Remove from search*, then
 delete the folder. Your keys and reports are inside it.

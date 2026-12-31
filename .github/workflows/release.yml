@@ -1,6 +1,7 @@
 name: Release
 
-# A tag such as v0.2.0 builds ready-to-use archives for every system. Without a
+# A tag such as v0.2.0 builds ready-to-use archives and installers (Windows
+# setup.exe, macOS .dmg, Linux .deb) for every system. Without a
 # tag ("Run workflow") the same archives are built but nothing is published.
 on:
   push:
@@ -75,10 +76,40 @@ jobs:
           if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > "$file.sha256"
           cat "$file.sha256"
 
+      # Installers are extra downloads next to the archives above, which the
+      # in-app updater keeps using. They carry their own Python, so users do
+      # not install it by hand.
+      - name: Installer
+        env:
+          TARGET: ${{ matrix.target }}
+          NAME: ${{ matrix.name }}
+        run: |
+          version=$(cat dist/PortfolioAI/RELEASE_VERSION)
+          pack=desktop/portfolio-console/packaging
+          "$pack/bundle-python.sh" "$TARGET" dist/PortfolioAI
+          case "$RUNNER_OS" in
+            Windows)
+              iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+              [ -x "$iscc" ] || { choco install innosetup -y --no-progress > /dev/null; }
+              "$iscc" //Q "//DAppVersion=$version" "//DAppDir=$(cygpath -w "$PWD/dist/PortfolioAI")" \
+                "//DOutDir=$(cygpath -w "$PWD/dist")" "$pack/windows/portfolio-console.iss"
+              file="portfolio-console-$version-$NAME-setup.exe" ;;
+            Linux)
+              sudo apt-get install -y -qq imagemagick > /dev/null
+              "$pack/linux/build-deb.sh" dist/PortfolioAI "$version" dist
+              file=$(cd dist && ls portfolio-console_*.deb) ;;
+            macOS)
+              file="portfolio-console-$version-$NAME.dmg"
+              "$pack/macos/build-dmg.sh" dist/PortfolioAI "$version" "dist/$file" ;;
+          esac
+          cd dist
+          if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > "$file.sha256"
+          cat "$file.sha256"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.name }}
-          path: dist/portfolio-ai-*
+          path: dist/portfolio-*
           if-no-files-found: error
 
   publish:

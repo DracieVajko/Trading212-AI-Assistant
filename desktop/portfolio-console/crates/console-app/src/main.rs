@@ -52,6 +52,22 @@ fn opening_mode(from_entry: Option<StartupMode>, saved: StartupMode) -> StartupM
     }
 }
 
+/// Installers ship their own Python in `python/`. Use it unless the user chose
+/// another interpreter; a path to an older install location is replaced too.
+fn use_bundled_python(settings: &mut app::AppSettings, root: &std::path::Path) {
+    use console_core::python::{Launcher, Platform};
+    let Some(bundled) = Launcher::bundled(root) else {
+        return;
+    };
+    let saved = Launcher::parse(&settings.python_launcher);
+    let default = Launcher::default_for(Platform::current());
+    let stale_bundle = !std::path::Path::new(&saved.program).is_file()
+        && saved.program.replace('\\', "/").contains("/python/");
+    if saved == default || stale_bundle || settings.python_launcher.trim().is_empty() {
+        settings.python_launcher = bundled.to_setting();
+    }
+}
+
 fn window_icon() -> eframe::egui::IconData {
     eframe::egui::IconData {
         rgba: WINDOW_ICON_RGBA.to_vec(),
@@ -86,6 +102,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let mut settings = app::AppSettings::load(&paths);
+    use_bundled_python(&mut settings, paths.root());
     if let Some(mode) = cli_mode {
         settings.startup_mode = mode.label().to_string();
     }

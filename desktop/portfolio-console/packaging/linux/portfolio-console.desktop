@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Portfolio Console
+Comment=Portfolio assistant for Trading 212
+Exec=portfolio-console %U
+Icon=portfolio-console
+Terminal=false
+Categories=Office;Finance;
+StartupWMClass=portfolio-console
