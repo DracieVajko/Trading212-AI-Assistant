@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Added
+- *Remove temporary files* in the App tab shows how much space leftovers take,
+  asks before deleting and reports what was freed. Leftovers older than a day
+  are removed automatically at start.
+- The interface is now also available in Czech, German, Polish, Hungarian,
+  Ukrainian, Spanish, French and Italian. The first start uses your system
+  language.
+- Text sizes are consistent across the whole app.
+
+### Fixed
+- Unpacking a training or contribution pack no longer deletes a folder next to
+  your zip file; temporary files are cleaned up even when something fails.
+- Security: stricter checks of order ids sent to Trading 212 and updated
+  libraries with known security issues.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
