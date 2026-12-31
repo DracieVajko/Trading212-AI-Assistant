@@ -37,7 +37,9 @@ pub fn handle(ctx: &Ctx, message: &Value) -> Option<Value> {
     let id = id?; // notifications get no reply
     let result = match method {
         "initialize" => {
-            let version = message["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL);
+            let version = message["params"]["protocolVersion"]
+                .as_str()
+                .unwrap_or(PROTOCOL);
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
@@ -49,7 +51,10 @@ pub fn handle(ctx: &Ctx, message: &Value) -> Option<Value> {
         "tools/list" => Ok(tool_list()),
         "tools/call" => {
             let name = message["params"]["name"].as_str().unwrap_or("");
-            let args = message["params"].get("arguments").cloned().unwrap_or(json!({}));
+            let args = message["params"]
+                .get("arguments")
+                .cloned()
+                .unwrap_or(json!({}));
             let (value, is_error) = match tools::call(ctx, name, &args) {
                 Ok(value) => (value, false),
                 Err(exc) => (json!({"error": exc}), true),
@@ -82,7 +87,10 @@ pub fn serve_stdio(ctx: &Ctx) -> i32 {
                                   "error": {"code": -32700, "message": "parse error"}})),
         };
         if let Some(reply) = reply {
-            if writeln!(stdout, "{reply}").and_then(|_| stdout.flush()).is_err() {
+            if writeln!(stdout, "{reply}")
+                .and_then(|_| stdout.flush())
+                .is_err()
+            {
                 break;
             }
         }
@@ -109,8 +117,12 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
     {
         use std::os::unix::fs::OpenOptionsExt;
         let mut file = std::fs::OpenOptions::new()
-            .write(true).create(true).truncate(true).mode(0o600)
-            .open(path).map_err(|e| e.to_string())?;
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|e| e.to_string())?;
         return file.write_all(text.as_bytes()).map_err(|e| e.to_string());
     }
     #[allow(unreachable_code)]
@@ -119,9 +131,13 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
 
 /// Allowed Host header values for this port.
 pub fn host_ok(host: &str, port: u16) -> bool {
-    [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")]
-        .iter()
-        .any(|allowed| allowed.eq_ignore_ascii_case(host.trim()))
+    [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ]
+    .iter()
+    .any(|allowed| allowed.eq_ignore_ascii_case(host.trim()))
 }
 
 pub fn origin_ok(origin: Option<&str>) -> bool {
@@ -145,7 +161,10 @@ struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -181,7 +200,12 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     }
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body).ok()?;
-    Some(Request { method, path, headers, body })
+    Some(Request {
+        method,
+        path,
+        headers,
+        body,
+    })
 }
 
 fn respond(mut stream: &TcpStream, status: &str, body: &str) {
@@ -198,12 +222,23 @@ pub fn handle_http(ctx: &Ctx, stream: &TcpStream, port: u16, token: &str) {
         return;
     };
     if !host_ok(req.header("host").unwrap_or(""), port) || !origin_ok(req.header("origin")) {
-        respond(stream, "403 Forbidden", "{\"error\":\"host or origin not allowed\"}");
+        respond(
+            stream,
+            "403 Forbidden",
+            "{\"error\":\"host or origin not allowed\"}",
+        );
         return;
     }
-    let presented = req.header("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let presented = req
+        .header("authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
     if !same(presented.as_bytes(), token.as_bytes()) {
-        respond(stream, "401 Unauthorized", "{\"error\":\"missing or wrong token\"}");
+        respond(
+            stream,
+            "401 Unauthorized",
+            "{\"error\":\"missing or wrong token\"}",
+        );
         return;
     }
     if req.path != "/mcp" {
@@ -211,7 +246,11 @@ pub fn handle_http(ctx: &Ctx, stream: &TcpStream, port: u16, token: &str) {
         return;
     }
     if req.method != "POST" {
-        respond(stream, "405 Method Not Allowed", "{\"error\":\"POST only\"}");
+        respond(
+            stream,
+            "405 Method Not Allowed",
+            "{\"error\":\"POST only\"}",
+        );
         return;
     }
     match serde_json::from_slice::<Value>(&req.body) {
@@ -235,7 +274,10 @@ pub fn serve_http(ctx: &Ctx, port: u16) -> Result<i32, String> {
                            "token_file": token_file.display().to_string(),
                            "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION")});
     write_private(&dir.join("agent.json"), &common::pretty(&discovery))?;
-    eprintln!("Portfolio AI MCP on http://127.0.0.1:{port}/mcp (token in {})", token_file.display());
+    eprintln!(
+        "Portfolio AI MCP on http://127.0.0.1:{port}/mcp (token in {})",
+        token_file.display()
+    );
     for stream in listener.incoming().flatten() {
         let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
         handle_http(ctx, &stream, port, &token);

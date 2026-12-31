@@ -19,9 +19,21 @@ pub const PROVIDERS: &[(&str, &[&str], &str)] = &[
     ("unsloth", &["UNSLOTH_API_KEY"], "ai"),
     ("custom-openai", &["CUSTOM_OPENAI_API_KEY"], "ai"),
     ("openfigi", &["OPENFIGI_API_KEY"], "data"),
-    ("trading212", &["TRADING212_API_KEY", "TRADING212_API_SECRET"], "broker"),
-    ("trading212-demo", &["T212_DEMO_API_KEY", "T212_DEMO_API_SECRET"], "broker"),
-    ("alpaca", &["ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY"], "broker"),
+    (
+        "trading212",
+        &["TRADING212_API_KEY", "TRADING212_API_SECRET"],
+        "broker",
+    ),
+    (
+        "trading212-demo",
+        &["T212_DEMO_API_KEY", "T212_DEMO_API_SECRET"],
+        "broker",
+    ),
+    (
+        "alpaca",
+        &["ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY"],
+        "broker",
+    ),
     ("ibkr", &["IBKR_GATEWAY_TOKEN"], "broker"),
     ("saxo", &["SAXO_ACCESS_TOKEN"], "broker"),
 ];
@@ -68,7 +80,9 @@ fn resolve_key(name: &str) -> Result<String, String> {
     if secrets::KNOWN_KEYS.iter().any(|(key, _)| *key == name) {
         return Ok(name.to_string());
     }
-    Err(format!("unknown provider or key {name}; see agent providers list"))
+    Err(format!(
+        "unknown provider or key {name}; see agent providers list"
+    ))
 }
 
 fn read_key_file(path: &Path) -> Result<String, String> {
@@ -116,9 +130,12 @@ pub fn set(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--key-env" => {
-                let var = args.get(index + 1).ok_or("--key-env needs a variable name")?;
+                let var = args
+                    .get(index + 1)
+                    .ok_or("--key-env needs a variable name")?;
                 value = Some(
-                    std::env::var(var).map_err(|_| format!("environment variable {var} is not set"))?,
+                    std::env::var(var)
+                        .map_err(|_| format!("environment variable {var} is not set"))?,
                 );
                 source = "env";
                 index += 2;
@@ -134,9 +151,10 @@ pub fn set(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
                 source = "prompt";
                 index += 1;
             }
-            "--key" | "--value" => {
-                return Err("a key value is never accepted as an argument; use --key-env, --key-file or --ask".into())
-            }
+            "--key" | "--value" => return Err(
+                "a key value is never accepted as an argument; use --key-env, --key-file or --ask"
+                    .into(),
+            ),
             other => return Err(format!("unknown providers set option {other}")),
         }
     }
@@ -149,7 +167,12 @@ pub fn set(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
         std::fs::create_dir_all(parent).map_err(|exc| exc.to_string())?;
     }
     secrets::update(&file, &[(key.clone(), value)])?;
-    common::audit(paths, "providers.set", &json!({"key": key, "source": source}), "ok");
+    common::audit(
+        paths,
+        "providers.set",
+        &json!({"key": key, "source": source}),
+        "ok",
+    );
     Ok(json!({"ok": true, "key": key, "set": true, "source": source}))
 }
 

@@ -80,7 +80,10 @@ pub fn doctor(paths: &RepoPaths, check_python: bool) -> Value {
         .unwrap_or_default();
     let has_ai = providers["providers"]
         .as_array()
-        .map(|list| list.iter().any(|p| p["kind"] == json!("ai") && p["configured"] == json!(true)))
+        .map(|list| {
+            list.iter()
+                .any(|p| p["kind"] == json!("ai") && p["configured"] == json!(true))
+        })
         .unwrap_or(false);
     if !has_ai {
         problem(
@@ -113,19 +116,41 @@ pub fn doctor(paths: &RepoPaths, check_python: bool) -> Value {
 
 /// Steps for a profile. `(id, description)`.
 fn plan(profile: &str) -> Result<Vec<(&'static str, &'static str)>, String> {
-    let mut steps = vec![("examples", "Copy example config files that are missing (never overwrites)")];
+    let mut steps = vec![(
+        "examples",
+        "Copy example config files that are missing (never overwrites)",
+    )];
     match profile {
         "minimal" => {}
         "recommended" => {
-            steps.push(("pip", "pip install -r requirements.txt into the app's Python (~300 MB download)"));
-            steps.push(("agent-files", "Create agent_data files from examples (scripts/setup_agent.py)"));
+            steps.push((
+                "pip",
+                "pip install -r requirements.txt into the app's Python (~300 MB download)",
+            ));
+            steps.push((
+                "agent-files",
+                "Create agent_data files from examples (scripts/setup_agent.py)",
+            ));
         }
         "full" => {
-            steps.push(("pip", "pip install -r requirements.txt into the app's Python (~300 MB download)"));
-            steps.push(("agent-files", "Create agent_data files from examples (scripts/setup_agent.py)"));
-            steps.push(("verify", "Run the offline environment check (scripts/verify_environment.py)"));
+            steps.push((
+                "pip",
+                "pip install -r requirements.txt into the app's Python (~300 MB download)",
+            ));
+            steps.push((
+                "agent-files",
+                "Create agent_data files from examples (scripts/setup_agent.py)",
+            ));
+            steps.push((
+                "verify",
+                "Run the offline environment check (scripts/verify_environment.py)",
+            ));
         }
-        other => return Err(format!("unknown profile {other}; use minimal, recommended or full")),
+        other => {
+            return Err(format!(
+                "unknown profile {other}; use minimal, recommended or full"
+            ))
+        }
     }
     steps.push(("doctor", "Run agent doctor"));
     Ok(steps)
@@ -143,7 +168,14 @@ fn run_step(paths: &RepoPaths, id: &str) -> Result<String, String> {
                     copied.push(*real);
                 }
             }
-            Ok(format!("copied: {}", if copied.is_empty() { "nothing".into() } else { copied.join(", ") }))
+            Ok(format!(
+                "copied: {}",
+                if copied.is_empty() {
+                    "nothing".into()
+                } else {
+                    copied.join(", ")
+                }
+            ))
         }
         "pip" => {
             let launcher = common::python_launcher(paths);
@@ -154,15 +186,25 @@ fn run_step(paths: &RepoPaths, id: &str) -> Result<String, String> {
                 .stdout(std::process::Stdio::inherit_stderr())
                 .status()
                 .map_err(|exc| exc.to_string())?;
-            status.success().then(|| "installed".to_string()).ok_or_else(|| "pip install failed".into())
+            status
+                .success()
+                .then(|| "installed".to_string())
+                .ok_or_else(|| "pip install failed".into())
         }
         "agent-files" | "verify" => {
-            let script = if id == "verify" { "verify_environment.py" } else { "setup_agent.py" };
+            let script = if id == "verify" {
+                "verify_environment.py"
+            } else {
+                "setup_agent.py"
+            };
             let status = common::script_process(paths, script, &[])
                 .stdout(std::process::Stdio::inherit_stderr())
                 .status()
                 .map_err(|exc| exc.to_string())?;
-            status.success().then(|| "done".to_string()).ok_or_else(|| format!("{script} failed"))
+            status
+                .success()
+                .then(|| "done".to_string())
+                .ok_or_else(|| format!("{script} failed"))
         }
         _ => Ok(String::new()),
     }
@@ -199,7 +241,10 @@ pub fn setup(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--profile" => {
-                profile = args.get(index + 1).cloned().ok_or("--profile needs a value")?;
+                profile = args
+                    .get(index + 1)
+                    .cloned()
+                    .ok_or("--profile needs a value")?;
                 index += 2;
             }
             "--yes" | "-y" => {
@@ -211,10 +256,15 @@ pub fn setup(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
         }
     }
     let steps = plan(&profile)?;
-    let listed: Vec<Value> = steps.iter().map(|(id, text)| json!({"id": id, "does": text})).collect();
+    let listed: Vec<Value> = steps
+        .iter()
+        .map(|(id, text)| json!({"id": id, "does": text}))
+        .collect();
     if !yes {
-        return Ok(json!({"ok": true, "dry_run": true, "profile": profile, "plan": listed,
-                         "run": format!("console-cli agent setup --profile {profile} --yes")}));
+        return Ok(
+            json!({"ok": true, "dry_run": true, "profile": profile, "plan": listed,
+                         "run": format!("console-cli agent setup --profile {profile} --yes")}),
+        );
     }
     let mut results = Vec::new();
     for (id, text) in &steps {

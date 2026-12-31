@@ -44,9 +44,17 @@ fn json_outcome(result: Result<Value, String>) -> Outcome {
 }
 
 pub fn run(paths: &RepoPaths, args: &[String]) -> Outcome {
-    let args: Vec<String> = args.iter().filter(|a| a.as_str() != "--json").cloned().collect();
+    let args: Vec<String> = args
+        .iter()
+        .filter(|a| a.as_str() != "--json")
+        .cloned()
+        .collect();
     let Some(command) = args.first().map(String::as_str) else {
-        return Outcome { code: 0, stdout: usage(), stderr: String::new() };
+        return Outcome {
+            code: 0,
+            stdout: usage(),
+            stderr: String::new(),
+        };
     };
     let rest = &args[1..];
     match command {
@@ -69,14 +77,30 @@ pub fn run(paths: &RepoPaths, args: &[String]) -> Outcome {
                     .and_then(|p| p.parse().ok())
                     .unwrap_or(8791);
                 match server::serve_http(&ctx, port) {
-                    Ok(code) => Outcome { code, stdout: String::new(), stderr: String::new() },
-                    Err(exc) => Outcome { code: 1, stdout: String::new(), stderr: exc },
+                    Ok(code) => Outcome {
+                        code,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    },
+                    Err(exc) => Outcome {
+                        code: 1,
+                        stdout: String::new(),
+                        stderr: exc,
+                    },
                 }
             } else {
-                Outcome { code: server::serve_stdio(&ctx), stdout: String::new(), stderr: String::new() }
+                Outcome {
+                    code: server::serve_stdio(&ctx),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                }
             }
         }
-        "help" | "--help" => Outcome { code: 0, stdout: usage(), stderr: String::new() },
+        "help" | "--help" => Outcome {
+            code: 0,
+            stdout: usage(),
+            stderr: String::new(),
+        },
         other => json_outcome(Err(format!("unknown agent command {other}\n{}", usage()))),
     }
 }

@@ -45,16 +45,28 @@ fn config_path(home: &Path, target: &str) -> Option<PathBuf> {
         "codex" => home.join(".codex").join("config.toml"),
         "opencode" => home.join(".config").join("opencode").join("opencode.json"),
         "cursor" => home.join(".cursor").join("mcp.json"),
-        "windsurf" => home.join(".codeium").join("windsurf").join("mcp_config.json"),
+        "windsurf" => home
+            .join(".codeium")
+            .join("windsurf")
+            .join("mcp_config.json"),
         _ => return None,
     })
 }
 
 fn skill_path(home: &Path, target: &str) -> Option<PathBuf> {
     match target {
-        "claude-code" => Some(home.join(".claude").join("skills").join(SERVER_NAME).join("SKILL.md")),
+        "claude-code" => Some(
+            home.join(".claude")
+                .join("skills")
+                .join(SERVER_NAME)
+                .join("SKILL.md"),
+        ),
         "opencode" => Some(
-            home.join(".config").join("opencode").join("skills").join(SERVER_NAME).join("SKILL.md"),
+            home.join(".config")
+                .join("opencode")
+                .join("skills")
+                .join(SERVER_NAME)
+                .join("SKILL.md"),
         ),
         _ => None,
     }
@@ -130,7 +142,10 @@ fn read_json(path: &Path) -> Result<Value, String> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(json!({})),
         Ok(text) => serde_json::from_str(&text).map_err(|exc| {
-            format!("{} is not plain JSON ({exc}); add the snippet by hand", path.display())
+            format!(
+                "{} is not plain JSON ({exc}); add the snippet by hand",
+                path.display()
+            )
         }),
         Err(_) => Ok(json!({})),
     }
@@ -143,7 +158,9 @@ fn backup(path: &Path) -> Result<Option<PathBuf>, String> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let name = format!(
         "{}.bak-portfolio-{stamp}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("config")
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config")
     );
     let dest = path.with_file_name(name);
     std::fs::copy(path, &dest).map_err(|exc| exc.to_string())?;
@@ -158,7 +175,11 @@ fn is_registered(path: &Path, target: &str) -> bool {
     }
     read_json(path)
         .ok()
-        .and_then(|v| v.get(servers_key(target)).and_then(|s| s.get(SERVER_NAME)).cloned())
+        .and_then(|v| {
+            v.get(servers_key(target))
+                .and_then(|s| s.get(SERVER_NAME))
+                .cloned()
+        })
         .is_some()
 }
 
@@ -179,7 +200,13 @@ pub fn status(_paths: &RepoPaths) -> Value {
     Value::Object(out)
 }
 
-fn apply(path: &Path, target: &str, exe: &str, args: &[String], remove: bool) -> Result<Value, String> {
+fn apply(
+    path: &Path,
+    target: &str,
+    exe: &str,
+    args: &[String],
+    remove: bool,
+) -> Result<Value, String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|exc| exc.to_string())?;
     }
@@ -235,7 +262,9 @@ pub fn run(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
             "--write" => write = true,
             "--remove" => remove = true,
             "--json" => {}
-            other if other.starts_with("--") => return Err(format!("unknown integrate option {other}")),
+            other if other.starts_with("--") => {
+                return Err(format!("unknown integrate option {other}"))
+            }
             other => target = other.to_string(),
         }
     }
@@ -243,7 +272,10 @@ pub fn run(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
     let explicit = target != "all";
     let targets: Vec<&str> = if explicit {
         if !TARGETS.contains(&target.as_str()) {
-            return Err(format!("unknown target {target}; use one of {} or all", TARGETS.join(", ")));
+            return Err(format!(
+                "unknown target {target}; use one of {} or all",
+                TARGETS.join(", ")
+            ));
         }
         vec![TARGETS.iter().find(|t| **t == target).copied().unwrap()]
     } else {
@@ -254,7 +286,8 @@ pub fn run(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
     for target in targets {
         let path = config_path(&home, target).unwrap();
         let present = installed(&home, target, &path);
-        let mut item = json!({"target": target, "file": path.display().to_string(), "installed": present});
+        let mut item =
+            json!({"target": target, "file": path.display().to_string(), "installed": present});
         if !write {
             item["snippet"] = if target == "codex" {
                 json!(codex_block(&exe, &server_args))
@@ -275,16 +308,24 @@ pub fn run(paths: &RepoPaths, args: &[String]) -> Result<Value, String> {
                         let _ = std::fs::remove_dir(dir);
                     }
                 } else if let Some(dir) = skill.parent() {
-                    if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&skill, SKILL).is_ok() {
+                    if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&skill, SKILL).is_ok()
+                    {
                         item["skill"] = json!(skill.display().to_string());
                     }
                 }
             }
-            common::audit(paths, "integrate", &json!({"target": target, "remove": remove}), "done");
+            common::audit(
+                paths,
+                "integrate",
+                &json!({"target": target, "remove": remove}),
+                "done",
+            );
         }
         results.push(item);
     }
     let ok = results.iter().all(|r| r.get("error").is_none());
-    Ok(json!({"ok": ok, "write": write, "remove": remove, "results": results,
-              "hint": if write { "Restart the harness to load the server." } else { "Add --write to merge these entries (a backup is made first)." }}))
+    Ok(
+        json!({"ok": ok, "write": write, "remove": remove, "results": results,
+              "hint": if write { "Restart the harness to load the server." } else { "Add --write to merge these entries (a backup is made first)." }}),
+    )
 }

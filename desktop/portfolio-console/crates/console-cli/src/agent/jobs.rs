@@ -27,13 +27,23 @@ pub struct Jobs {
 }
 
 impl Jobs {
-    pub fn start(&self, paths: &RepoPaths, kind: &str, mut command: Command) -> Result<Value, String> {
+    pub fn start(
+        &self,
+        paths: &RepoPaths,
+        kind: &str,
+        mut command: Command,
+    ) -> Result<Value, String> {
         let dir = common::data_dir(paths).join("agent-jobs");
         std::fs::create_dir_all(&dir).map_err(|exc| exc.to_string())?;
         let id = {
             let mut counter = self.counter.lock().unwrap();
             *counter += 1;
-            format!("{}-{}-{}", kind, chrono::Local::now().format("%Y%m%d%H%M%S"), *counter)
+            format!(
+                "{}-{}-{}",
+                kind,
+                chrono::Local::now().format("%Y%m%d%H%M%S"),
+                *counter
+            )
         };
         let log = dir.join(format!("{id}.log"));
         let out = std::fs::File::create(&log).map_err(|exc| exc.to_string())?;
@@ -81,7 +91,9 @@ impl Jobs {
 
     pub fn status(&self, id: &str) -> Result<Value, String> {
         let mut jobs = self.inner.lock().unwrap();
-        let job = jobs.get_mut(id).ok_or_else(|| format!("unknown job {id}"))?;
+        let job = jobs
+            .get_mut(id)
+            .ok_or_else(|| format!("unknown job {id}"))?;
         Ok(Self::describe(id, job))
     }
 
@@ -112,7 +124,9 @@ impl Jobs {
     pub fn cancel(&self, id: &str) -> Result<Value, String> {
         {
             let mut jobs = self.inner.lock().unwrap();
-            let job = jobs.get_mut(id).ok_or_else(|| format!("unknown job {id}"))?;
+            let job = jobs
+                .get_mut(id)
+                .ok_or_else(|| format!("unknown job {id}"))?;
             if job.exit.is_none() {
                 let _ = job.child.kill();
                 let _ = job.child.wait();

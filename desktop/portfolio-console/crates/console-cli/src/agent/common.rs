@@ -42,9 +42,17 @@ pub fn home_dir() -> Option<PathBuf> {
 /// True when the key name looks like it holds a secret.
 pub fn is_secret_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    ["key", "secret", "token", "password", "passwd", "credential", "auth"]
-        .iter()
-        .any(|needle| lower.contains(needle))
+    [
+        "key",
+        "secret",
+        "token",
+        "password",
+        "passwd",
+        "credential",
+        "auth",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 /// Copy of `value` with every secret-looking field replaced.
@@ -117,9 +125,12 @@ pub fn script_process(paths: &RepoPaths, script: &str, args: &[String]) -> std::
 pub fn inside(base: &Path, relative: &str) -> Result<PathBuf, String> {
     let rel = Path::new(relative);
     if rel.is_absolute()
-        || rel
-            .components()
-            .any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::Prefix(_)))
+        || rel.components().any(|part| {
+            matches!(
+                part,
+                std::path::Component::ParentDir | std::path::Component::Prefix(_)
+            )
+        })
     {
         return Err(format!("path must stay inside {}", base.display()));
     }
