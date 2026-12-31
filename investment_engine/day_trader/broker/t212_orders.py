@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 import time
 from typing import Any
 
@@ -23,6 +24,9 @@ ALLOWED_PATHS = {
     "/api/v0/equity/orders/stop",
     "/api/v0/equity/orders/stop_limit",
 }
+
+# Only a numeric order id may follow /orders/ (no "..", query or encoded chars).
+_ORDER_ID_PATH = re.compile(r"/api/v0/equity/orders/[0-9]{1,20}")
 
 
 class T212OrderClient:
@@ -58,7 +62,7 @@ class T212OrderClient:
         timeout: int = 30,
         max_retries: int = 5,
     ) -> dict[str, Any]:
-        if path not in ALLOWED_PATHS and not path.startswith("/api/v0/equity/orders/"):
+        if path not in ALLOWED_PATHS and not _ORDER_ID_PATH.fullmatch(path):
             return {"error": f"disallowed path: {path}", "status": "forbidden"}
         if method.upper() in ("POST", "DELETE") and self.environment == "live":
             if os.getenv("T212_LIVE_ORDER_ENABLED", "0") != "1" or os.getenv("T212_LIVE_ACK", "") != "I_UNDERSTAND_LIVE_TRADING":

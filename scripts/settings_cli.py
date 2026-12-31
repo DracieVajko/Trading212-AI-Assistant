@@ -20,7 +20,6 @@ The cmd/sh wrappers (settings.bat, settings.sh) just call this file.
 from __future__ import annotations
 
 import argparse
-import os
 import subprocess
 import sys
 from datetime import datetime
