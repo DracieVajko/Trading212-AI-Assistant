@@ -135,6 +135,13 @@ pub const RADIUS_CTRL: u8 = 7;
 pub const SIDEBAR_WIDTH: f32 = 212.0;
 
 /// Semi-bold face for headings and figures.
+/// Font size tokens from docs/UI-STANDARD.md; no other text sizes are used.
+pub const FS_XS: f32 = 12.0;
+pub const FS_SM: f32 = 14.0;
+pub const FS_MD: f32 = 16.0;
+pub const FS_LG: f32 = 20.0;
+pub const FS_XL: f32 = 24.0;
+
 pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
@@ -251,11 +258,11 @@ pub fn apply(ctx: &egui::Context) {
     style.spacing.scroll.bar_width = 8.0;
     style.animation_time = if calm() { 0.0 } else { 0.16 };
     for (kind, font) in [
-        (TextStyle::Heading, FontId::new(20.0, semibold())),
-        (TextStyle::Body, FontId::proportional(14.0)),
-        (TextStyle::Button, FontId::proportional(13.5)),
-        (TextStyle::Monospace, FontId::monospace(12.5)),
-        (TextStyle::Small, FontId::proportional(12.0)),
+        (TextStyle::Heading, FontId::new(FS_LG, semibold())),
+        (TextStyle::Body, FontId::proportional(FS_MD)),
+        (TextStyle::Button, FontId::proportional(FS_MD)),
+        (TextStyle::Monospace, FontId::monospace(FS_XS)),
+        (TextStyle::Small, FontId::proportional(FS_XS)),
     ] {
         style.text_styles.insert(kind, font);
     }
@@ -292,9 +299,9 @@ pub fn card_with_margin<R>(
 /// Section title with an optional muted caption, used at the top of every card.
 pub fn section_header(ui: &mut egui::Ui, title: &str, caption: Option<&str>) {
     ui.horizontal(|ui| {
-        ui.label(self::title(tr(title), 16.0));
+        ui.label(self::title(tr(title), FS_MD));
         if let Some(caption) = caption {
-            ui.label(RichText::new(tr(caption)).size(12.5).color(muted()));
+            ui.label(RichText::new(tr(caption)).size(FS_XS).color(muted()));
         }
     });
     ui.add_space(4.0);
@@ -308,7 +315,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
         .corner_radius(CornerRadius::same(99))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(tr(text)).size(12.0).color(color));
+            ui.label(RichText::new(tr(text)).size(FS_XS).color(color));
         });
 }
 
@@ -323,7 +330,7 @@ pub fn pill_dot(ui: &mut egui::Ui, text: &str, color: Color32) {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(6.0, 6.0), Sense::hover());
                 ui.painter().circle_filled(rect.center(), 3.0, color);
-                ui.label(RichText::new(tr(text)).size(12.0).color(color));
+                ui.label(RichText::new(tr(text)).size(FS_XS).color(color));
             });
         });
 }
@@ -333,16 +340,16 @@ pub fn pill_dot(ui: &mut egui::Ui, text: &str, color: Color32) {
 pub fn kv(ui: &mut egui::Ui, key: &str, value: impl Into<String>) {
     let value: String = value.into();
     if value.chars().count() > 42 {
-        ui.label(RichText::new(tr(key)).size(12.5).color(muted()));
+        ui.label(RichText::new(tr(key)).size(FS_XS).color(muted()));
         ui.add(
-            egui::Label::new(RichText::new(&value).size(13.0).color(ink_soft()))
+            egui::Label::new(RichText::new(&value).size(FS_SM).color(ink_soft()))
                 .wrap_mode(egui::TextWrapMode::Wrap),
         );
     } else {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr(key)).size(13.0).color(muted()));
+            ui.label(RichText::new(tr(key)).size(FS_SM).color(muted()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(value).size(13.5).color(ink_soft()));
+                ui.label(RichText::new(value).size(FS_SM).color(ink_soft()));
             });
         });
     }
@@ -352,7 +359,7 @@ pub fn kv(ui: &mut egui::Ui, key: &str, value: impl Into<String>) {
 /// Muted helper line.
 pub fn hint(ui: &mut egui::Ui, text: &str) {
     ui.add(
-        egui::Label::new(RichText::new(tr(text)).size(12.5).color(muted()))
+        egui::Label::new(RichText::new(tr(text)).size(FS_XS).color(muted()))
             .wrap_mode(egui::TextWrapMode::Wrap),
     );
 }
@@ -381,7 +388,7 @@ pub fn preview(ui: &mut egui::Ui, id: &str, text: &str, height: f32) {
                         egui::Label::new(
                             RichText::new(text)
                                 .monospace()
-                                .size(12.5)
+                                .size(FS_XS)
                                 .color(terminal_ink()),
                         )
                         .wrap_mode(egui::TextWrapMode::Extend),
@@ -395,7 +402,7 @@ pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
         egui::Button::new(
             RichText::new(tr(label))
-                .font(FontId::new(13.5, semibold()))
+                .font(FontId::new(FS_SM, semibold()))
                 .color(on_accent()),
         )
         .fill(accent())
@@ -408,7 +415,7 @@ pub fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
         egui::Button::new(
             RichText::new(tr(label))
-                .size(13.5)
+                .size(FS_SM)
                 .strong()
                 .color(ink_soft()),
         )
@@ -429,7 +436,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
         (surface_alt(), Stroke::new(1.0, border()), muted())
     };
     ui.add(
-        egui::Button::new(RichText::new(tr(label)).size(12.0).strong().color(color))
+        egui::Button::new(RichText::new(tr(label)).size(FS_XS).strong().color(color))
             .fill(fill)
             .stroke(stroke)
             .min_size(Vec2::new(0.0, 22.0)),
@@ -502,12 +509,12 @@ pub fn toggle_row(ui: &mut egui::Ui, title: &str, description: &str, on: &mut bo
 
 /// Label above a control.
 pub fn field(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(tr(text)).size(13.0).color(muted()));
+    ui.label(RichText::new(tr(text)).size(FS_SM).color(muted()));
 }
 
 pub fn error(ui: &mut egui::Ui, text: &str) {
     ui.add(
-        egui::Label::new(RichText::new(tr(text)).size(13.0).color(err()))
+        egui::Label::new(RichText::new(tr(text)).size(FS_SM).color(err()))
             .wrap_mode(egui::TextWrapMode::Wrap),
     );
 }
@@ -515,7 +522,7 @@ pub fn error(ui: &mut egui::Ui, text: &str) {
 /// Button for actions that can cost money or data.
 pub fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let text = RichText::new(tr(label))
-        .font(FontId::new(13.5, semibold()))
+        .font(FontId::new(FS_SM, semibold()))
         .color(if is_dark() {
             Color32::from_rgb(40, 8, 6)
         } else {
@@ -596,14 +603,14 @@ pub fn list_item(ui: &mut egui::Ui, title: &str, note: &str, selected: bool) -> 
         egui::pos2(left, rect.top() + 6.0),
         egui::Align2::LEFT_TOP,
         title,
-        FontId::proportional(14.0),
+        FontId::proportional(FS_SM),
         ink(),
     );
     clip.text(
         egui::pos2(left, rect.bottom() - 6.0),
         egui::Align2::LEFT_BOTTOM,
         note,
-        FontId::proportional(12.0),
+        FontId::proportional(FS_XS),
         muted(),
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -674,7 +681,7 @@ pub fn table(
 }
 
 pub fn cell(ui: &mut egui::Ui, text: &str, color: Color32) {
-    ui.label(RichText::new(text).size(13.5).color(color));
+    ui.label(RichText::new(text).size(FS_SM).color(color));
 }
 
 pub fn number_cell(ui: &mut egui::Ui, text: &str, color: Color32) {

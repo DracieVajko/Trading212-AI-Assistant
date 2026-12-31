@@ -25,7 +25,7 @@ impl ConsoleApp {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(tr("Risk warning"))
-                        .size(15.0)
+                        .size(crate::theme::FS_SM)
                         .color(theme::warn())
                         .strong(),
                 );
@@ -36,7 +36,7 @@ impl ConsoleApp {
                     egui::RichText::new(tr(
                         "Personal research tool, not investment advice. Trading can lose real money. Live orders, automation, bad data, fees/FX and bugs can cause unintended losses. You are responsible for every setting and order. No warranty, no liability for damages (see docs/DISCLAIMER.md).",
                     ))
-                    .size(12.5)
+                    .size(crate::theme::FS_XS)
                     .color(theme::muted()),
                 )
                 .wrap(),
@@ -53,7 +53,7 @@ impl ConsoleApp {
                 }
                 ui.label(
                     egui::RichText::new(tr("You can re-enable in App > Risks & manual."))
-                        .size(11.5)
+                        .size(crate::theme::FS_XS)
                         .color(theme::muted()),
                 );
             });
@@ -182,13 +182,15 @@ impl ConsoleApp {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         ui.label(
                             RichText::new(tr(tile.label))
-                                .size(13.0)
+                                .size(crate::theme::FS_SM)
                                 .color(theme::muted()),
                         );
-                        ui.label(theme::title(&tile.value, 23.0));
+                        ui.label(theme::title(&tile.value, crate::theme::FS_XL));
                         ui.add(
                             egui::Label::new(
-                                RichText::new(&tile.note).size(12.5).color(tile.color),
+                                RichText::new(&tile.note)
+                                    .size(crate::theme::FS_XS)
+                                    .color(tile.color),
                             )
                             .wrap_mode(egui::TextWrapMode::Wrap),
                         );
@@ -264,7 +266,7 @@ impl ConsoleApp {
                     id.to_string(),
                     theme::drag_handle,
                 );
-                ui.label(theme::title(tr(widget_label(id)), 16.0));
+                ui.label(theme::title(tr(widget_label(id)), crate::theme::FS_MD));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if theme::icon_button(ui, theme::IconKind::Close, "Hide this panel").clicked() {
                         self.settings.widgets.retain(|w| w != id);
@@ -382,7 +384,7 @@ impl ConsoleApp {
         theme::card_fill(ui, |ui| {
             let one_row = ui.available_width() > RANGE_WIDTH + 200.0;
             ui.horizontal(|ui| {
-                ui.label(theme::title(tr("Portfolio value"), 16.0));
+                ui.label(theme::title(tr("Portfolio value"), crate::theme::FS_MD));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if one_row {
                         self.range_control(ui);
@@ -509,10 +511,14 @@ fn holdings_table(ui: &mut egui::Ui, holdings: &[Holding], limit: Option<usize>)
                 for item in holdings.iter().take(limit.unwrap_or(usize::MAX)) {
                     ui.horizontal(|ui| {
                         ui.set_min_width(name_width);
-                        ui.label(theme::title(&item.ticker, 14.0));
+                        ui.label(theme::title(&item.ticker, crate::theme::FS_SM));
                         if wide {
                             let name: String = item.company.chars().take(34).collect();
-                            ui.label(RichText::new(name).size(13.0).color(theme::muted()));
+                            ui.label(
+                                RichText::new(name)
+                                    .size(crate::theme::FS_SM)
+                                    .color(theme::muted()),
+                            );
                         }
                     });
                     let money = |v: Option<f64>| v.map(theme::euro).unwrap_or_else(|| "—".into());

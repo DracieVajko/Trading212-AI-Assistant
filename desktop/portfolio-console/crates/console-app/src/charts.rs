@@ -129,7 +129,7 @@ pub fn series_chart(
         ui.painter().circle_filled(dot.center(), 4.0, color);
         ui.label(
             egui::RichText::new(tr(label))
-                .size(13.5)
+                .size(crate::theme::FS_SM)
                 .strong()
                 .color(color),
         );
@@ -137,7 +137,7 @@ pub fn series_chart(
             if let Some(last) = points.last() {
                 ui.label(
                     egui::RichText::new(theme::euro(last.equity))
-                        .size(20.0)
+                        .size(crate::theme::FS_LG)
                         .strong()
                         .color(theme::ink()),
                 );
@@ -269,7 +269,7 @@ pub fn series_chart(
             egui::pos2(plot.left() - 6.0, y),
             Align2::RIGHT_CENTER,
             format!("{value:.0}"),
-            FontId::proportional(12.0),
+            FontId::proportional(crate::theme::FS_XS),
             theme::muted(),
         );
     }
@@ -334,7 +334,7 @@ pub fn series_chart(
             ),
             Align2::CENTER_BOTTOM,
             label,
-            FontId::proportional(12.0),
+            FontId::proportional(crate::theme::FS_XS),
             color,
         );
     }
@@ -353,7 +353,7 @@ pub fn series_chart(
             ),
             Align2::CENTER_TOP,
             label,
-            FontId::proportional(12.0),
+            FontId::proportional(crate::theme::FS_XS),
             theme::muted(),
         );
     }
@@ -374,7 +374,7 @@ pub fn series_chart(
         DateTime::from_timestamp(min_t, 0)
             .map(|dt| dt.with_timezone(&Local).format(date_format).to_string())
             .unwrap_or_default(),
-        FontId::proportional(12.0),
+        FontId::proportional(crate::theme::FS_XS),
         theme::muted(),
     );
     painter.text(
@@ -383,7 +383,7 @@ pub fn series_chart(
         DateTime::from_timestamp(max_t, 0)
             .map(|dt| dt.with_timezone(&Local).format(date_format).to_string())
             .unwrap_or_default(),
-        FontId::proportional(12.0),
+        FontId::proportional(crate::theme::FS_XS),
         theme::muted(),
     );
 
@@ -426,7 +426,7 @@ pub fn series_chart(
             }
             let galley = painter.layout(
                 text,
-                FontId::proportional(12.5),
+                FontId::proportional(crate::theme::FS_XS),
                 theme::ink(),
                 f32::INFINITY,
             );
@@ -474,7 +474,7 @@ pub fn draw_activity_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
             egui::pos2(plot.left() - 6.0, y),
             Align2::RIGHT_CENTER,
             value.to_string(),
-            FontId::proportional(12.0),
+            FontId::proportional(crate::theme::FS_XS),
             theme::muted(),
         );
     }
@@ -527,7 +527,7 @@ pub fn draw_activity_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
                 egui::pos2((left + right) / 2.0, plot.bottom() + 3.0),
                 Align2::CENTER_TOP,
                 day.date.format("%d").to_string(),
-                FontId::proportional(12.0),
+                FontId::proportional(crate::theme::FS_XS),
                 theme::muted(),
             );
         }
@@ -539,7 +539,7 @@ pub fn draw_activity_chart(ui: &mut egui::Ui, entries: &[RunEntry]) {
                 egui::pos2(plot.left(), rect.top()),
                 Align2::LEFT_TOP,
                 format!("{}: {}", day.date.format("%d. %m."), day.count),
-                FontId::proportional(12.5),
+                FontId::proportional(crate::theme::FS_XS),
                 theme::ink(),
             );
         }

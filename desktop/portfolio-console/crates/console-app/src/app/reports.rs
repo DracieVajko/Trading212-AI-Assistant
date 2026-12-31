@@ -97,10 +97,14 @@ impl ConsoleApp {
                         if let Some((detail, status, color)) = self.last_run_summary(mode) {
                             ui.label(
                                 egui::RichText::new(detail)
-                                    .size(12.0)
+                                    .size(crate::theme::FS_XS)
                                     .color(theme::ink_soft()),
                             );
-                            ui.label(egui::RichText::new(status).size(12.5).color(color));
+                            ui.label(
+                                egui::RichText::new(status)
+                                    .size(crate::theme::FS_XS)
+                                    .color(color),
+                            );
                         } else {
                             theme::hint(ui, "No run saved yet.");
                         }
@@ -212,7 +216,7 @@ impl ConsoleApp {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            ui.label(theme::title(report_title(&name), 16.0));
+            ui.label(theme::title(report_title(&name), crate::theme::FS_MD));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if theme::secondary_button(ui, "Copy").clicked() {
                     ui.ctx().copy_text(self.preview.clone());
@@ -271,7 +275,7 @@ impl ConsoleApp {
                             .to_string()
                     })
                     .unwrap_or_default();
-                let text = theme::title(&item.title, 14.5);
+                let text = theme::title(&item.title, theme::FS_SM);
                 if item.url.is_empty() {
                     ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Wrap));
                 } else {
@@ -298,7 +302,7 @@ impl ConsoleApp {
                     .collect();
                 ui.label(
                     RichText::new(details.join(" · "))
-                        .size(12.5)
+                        .size(crate::theme::FS_XS)
                         .color(theme::muted()),
                 );
             }

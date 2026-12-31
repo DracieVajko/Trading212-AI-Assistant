@@ -55,7 +55,11 @@ pub fn show(ui: &mut egui::Ui, id: &str, text: &str) {
                 index += 1;
             }
             index += 1;
-            ui.label(RichText::new(code.join("\n")).monospace().size(12.5));
+            ui.label(
+                RichText::new(code.join("\n"))
+                    .monospace()
+                    .size(crate::theme::FS_XS),
+            );
             continue;
         }
         if trimmed.starts_with('|') {
@@ -74,7 +78,11 @@ pub fn show(ui: &mut egui::Ui, id: &str, text: &str) {
         let level = trimmed.chars().take_while(|c| *c == '#').count();
         if (1..=6).contains(&level) && trimmed.chars().nth(level) == Some(' ') {
             ui.add_space(if level < 3 { 8.0 } else { 4.0 });
-            let size = [20.0, 17.0, 15.0][level.min(3) - 1];
+            let size = [
+                crate::theme::FS_XL,
+                crate::theme::FS_LG,
+                crate::theme::FS_MD,
+            ][level.min(3) - 1];
             let heading = trimmed[level..].trim().replace("**", "");
             ui.add(egui::Label::new(theme::title(heading, size)).wrap_mode(TextWrapMode::Wrap));
             continue;
@@ -98,7 +106,9 @@ pub fn show(ui: &mut egui::Ui, id: &str, text: &str) {
             if !marker.is_empty() {
                 ui.label(RichText::new(marker).color(theme::muted()));
             }
-            ui.add(egui::Label::new(inline(body, 14.0)).wrap_mode(TextWrapMode::Wrap));
+            ui.add(
+                egui::Label::new(inline(body, crate::theme::FS_SM)).wrap_mode(TextWrapMode::Wrap),
+            );
         });
     }
 }
@@ -118,11 +128,11 @@ fn table(ui: &mut egui::Ui, id: &str, lines: &[&str]) {
                         let label = if row == 0 && has_header {
                             egui::Label::new(
                                 RichText::new(cell.replace("**", ""))
-                                    .size(12.5)
+                                    .size(crate::theme::FS_XS)
                                     .color(theme::muted()),
                             )
                         } else {
-                            egui::Label::new(inline(&cell, 13.5))
+                            egui::Label::new(inline(&cell, crate::theme::FS_SM))
                         };
                         ui.add(label.wrap_mode(TextWrapMode::Extend));
                     }
