@@ -1,7 +1,7 @@
 ; Portfolio Console for Windows - Inno Setup script
 ;
 ; Build (CI does this in release.yml):
-;   iscc /DAppVersion=0.3.0 /DAppDir=<staged PortfolioAI folder> /DOutDir=<dist> portfolio-console.iss
+;   iscc /DAppVersion=0.4.0 /DAppDir=<staged PortfolioAI folder> /DOutDir=<dist> portfolio-console.iss
 ; AppDir is the same folder that goes into the ZIP, plus python\ from
 ; packaging/bundle-python.sh, so no separate Python install is needed.
 ;
@@ -12,7 +12,7 @@
 
 #define AppName "Portfolio Console"
 #ifndef AppVersion
-  #define AppVersion "0.3.0"
+  #define AppVersion "0.4.0"
 #endif
 #define AppPublisher "DracieVajko"
 #define AppURL "https://github.com/DracieVajko/Trading212-AI-Assistant"
