@@ -45,6 +45,32 @@ libx11-dev`, macOS the Xcode command line tools.
 
 If Windows has no Visual Studio linker, `build.ps1` tries the GNU toolchain.
 
+### Windows installer (same steps as `release.yml`)
+
+Needs Rust, Git Bash (for `bash`, `curl`, `tar`) and
+[Inno Setup 6](https://jrsoftware.org/isdl.php) (`ISCC.exe`, in
+`C:\Program Files (x86)\Inno Setup 6` or `%LOCALAPPDATA%\Programs\Inno Setup 6`).
+From the repository root, in Git Bash:
+
+```sh
+cargo build --locked --release -p console-app -p console-cli --manifest-path desktop/portfolio-console/Cargo.toml
+rm -rf dist && mkdir dist
+git archive --prefix=PortfolioAI/ HEAD -- . ':!tests' ':!desktop' ':!.github' ':!docs/superpowers' ':!docs/archive' | tar -x -C dist
+sed -n 's/^version = "\(.*\)"/\1/p' desktop/portfolio-console/Cargo.toml | head -1 > dist/PortfolioAI/RELEASE_VERSION
+r=desktop/portfolio-console/target/release
+cp $r/console-app.exe "dist/PortfolioAI/Portfolio Console.exe"
+cp $r/console-cli.exe dist/PortfolioAI/portfolio-ai.exe
+desktop/portfolio-console/packaging/bundle-python.sh x86_64-pc-windows-msvc dist/PortfolioAI
+"<path to>/ISCC.exe" //Q "//DAppVersion=$(cat dist/PortfolioAI/RELEASE_VERSION)" \
+  "//DAppDir=$(cygpath -w "$PWD/dist/PortfolioAI")" "//DOutDir=$(cygpath -w "$PWD/dist")" \
+  desktop/portfolio-console/packaging/windows/portfolio-console.iss
+```
+
+Result: `dist\portfolio-console-<version>-windows-x86_64-setup.exe` (about
+110 MB; roughly 8 min build, 2 min Python bundle, 2.5 min Inno on a desktop PC).
+Run the Python tests as CI does, `python -m pytest tests/` (the repository root
+also collects `vendor/` tests, which need their own setup).
+
 Arguments:
 
 | Flag | Meaning |
