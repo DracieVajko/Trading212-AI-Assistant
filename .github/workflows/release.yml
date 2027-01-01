@@ -49,7 +49,7 @@ jobs:
         working-directory: desktop/portfolio-console
         env:
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=app
-        run: cargo build --locked --release -p console-app --target ${{ matrix.target }}
+        run: cargo build --locked --release -p console-app -p console-cli --target ${{ matrix.target }}
 
       - name: Pack
         env:
@@ -65,11 +65,14 @@ jobs:
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then
             cp "../$release/console-app.exe" "PortfolioAI/Portfolio Console.exe"
+            # Agent interface CLI (console-cli), see AGENTS.md.
+            cp "../$release/console-cli.exe" PortfolioAI/portfolio-ai.exe
             7z a -tzip "$NAME.zip" PortfolioAI > /dev/null
             file="$NAME.zip"
           else
             cp "../$release/console-app" PortfolioAI/portfolio-console
-            chmod +x PortfolioAI/portfolio-console PortfolioAI/*.sh
+            cp "../$release/console-cli" PortfolioAI/portfolio-ai
+            chmod +x PortfolioAI/portfolio-console PortfolioAI/portfolio-ai PortfolioAI/*.sh
             tar -czf "$NAME.tar.gz" PortfolioAI
             file="$NAME.tar.gz"
           fi

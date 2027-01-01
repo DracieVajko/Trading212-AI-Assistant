@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+- Agent interface: `console-cli agent doctor|setup|providers|integrate|mcp`.
+  AI agents (Claude Desktop, Claude Code, OpenCode, Codex, Cursor, Windsurf)
+  can set the app up and use reports, watchlist, schedule, rules and settings
+  through an MCP server. No tool can place trades. See `AGENTS.md` and
+  `docs/agent-quickstart.md`.
+- Every package (setup.exe, zip, .dmg, .deb, tar.gz) includes the agent CLI
+  as `portfolio-ai`; the Windows installer can add it to your PATH, the .deb
+  puts it in /usr/bin.
+- `AGENTS.md`, which `opencode.json` already expected.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

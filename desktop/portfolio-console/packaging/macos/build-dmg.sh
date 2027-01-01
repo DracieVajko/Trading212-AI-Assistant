@@ -30,6 +30,8 @@ iconutil -c icns "$set_dir" -o "$bundle/Contents/Resources/AppIcon.icns"
 
 cp -R "$app" "$bundle/Contents/Resources/PortfolioAI"
 install -m 755 "$here/../portfolio-console-launch.sh" "$bundle/Contents/MacOS/portfolio-console"
+# Agent CLI: "/Applications/Portfolio Console.app/Contents/MacOS/portfolio-ai".
+install -m 755 "$here/../portfolio-console-launch.sh" "$bundle/Contents/MacOS/portfolio-ai"
 sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$bundle/Contents/Info.plist"
 plutil -lint "$bundle/Contents/Info.plist"
 

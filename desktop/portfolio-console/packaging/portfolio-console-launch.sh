@@ -9,6 +9,13 @@
 # is not downgraded.
 set -eu
 
+# Installed twice: as portfolio-console (the app) and portfolio-ai (the agent
+# CLI, console-cli). Both run the copy in the user's folder.
+case "$(basename "$0")" in
+  portfolio-ai) bin=portfolio-ai ;;
+  *) bin=portfolio-console ;;
+esac
+
 here=$(cd "$(dirname "$0")" && pwd)
 src=${PORTFOLIO_CONSOLE_PACKAGE:-"$here/../share/portfolio-console/PortfolioAI"}
 [ -d "$src" ] || src="$here/../Resources/PortfolioAI"   # macOS .app
@@ -24,4 +31,4 @@ if [ ! -x "$dest/portfolio-console" ] || { [ "$have" != "$want" ] && [ "$newest"
   mkdir -p "$dest"
   cp -R "$src/." "$dest/"
 fi
-exec "$dest/portfolio-console" --repo "$dest" "$@"
+exec "$dest/$bin" --repo "$dest" "$@"

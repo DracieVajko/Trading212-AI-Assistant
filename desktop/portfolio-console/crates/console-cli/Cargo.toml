@@ -9,3 +9,4 @@ description = "Headless CLI for Portfolio Console (config, runs, schedule, autos
 console-core = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
+getrandom = "0.4"

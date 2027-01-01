@@ -61,6 +61,7 @@ PrivilegesRequired=lowest
 ; The app hides to the tray when asked to close, so an update has to insist.
 CloseApplications=force
 RestartApplications=no
+ChangesEnvironment=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -75,11 +76,16 @@ english.AutoStart=Start Portfolio Console when I sign in
 slovak.AutoStart=Spustiť Portfolio Console po prihlásení
 english.Startup=Startup:
 slovak.Startup=Spúšťanie:
+english.AddPath=Add the portfolio-ai command (for AI agents) to my PATH
+slovak.AddPath=Pridať príkaz portfolio-ai (pre AI agentov) do PATH
+english.Agents=AI agents:
+slovak.Agents=AI agenti:
 english.Launch=Start Portfolio Console
 slovak.Launch=Spustiť Portfolio Console
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"; Flags: unchecked
+Name: "addtopath"; Description: "{cm:AddPath}"; GroupDescription: "{cm:Agents}"; Flags: unchecked
 Name: "startupicon"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:Startup}"; Flags: unchecked
 
 [Files]
@@ -111,7 +117,40 @@ Type: filesandordirs; Name: "{app}\.update-*"
 Type: files; Name: "{app}\*.old"
 Type: dirifempty; Name: "{app}"
 
+[Registry]
+; Per-user PATH entry for portfolio-ai.exe (agent CLI); removed on uninstall.
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
+
 [Code]
+function NeedsAddPath(Dir: String): Boolean;
+var
+  Current: String;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Current) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Result := Pos(';' + Lowercase(Dir) + ';', ';' + Lowercase(Current) + ';') = 0;
+end;
+
+procedure RemoveFromPath(Dir: String);
+var
+  Current, Needle: String;
+  P: Integer;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Current) then
+    Exit;
+  Needle := ';' + Lowercase(Dir) + ';';
+  Current := ';' + Current + ';';
+  P := Pos(Needle, Lowercase(Current));
+  if P = 0 then
+    Exit;
+  Delete(Current, P, Length(Needle) - 1);
+  Current := Copy(Current, 2, Length(Current) - 2);
+  RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Current);
+end;
+
 { Entries the app or its scripts may have created after installation
   (sign-in, search, watchdog). They are removed only when they point into
   this installation, so a second, portable copy keeps its own entries. }
@@ -148,5 +187,6 @@ begin
     RemoveOwnShortcut(ExpandConstant('{userstartup}\PortfolioAI-Watchdog.lnk'));
     RemoveOwnShortcut(ExpandConstant('{userprograms}\{#AppName}.lnk'));
     RemoveOwnShortcut(ExpandConstant('{autodesktop}\{#AppName}.lnk'));
+    RemoveFromPath(ExpandConstant('{app}'));
   end;
 end;
